@@ -187,6 +187,9 @@ def group(c, min_size=None):
             cid = k["id"]
             c.execute("UPDATE kampanie SET pierwsza=MIN(pierwsza,?), ostatnia=MAX(ostatnia,?) WHERE id=?", (r["a"], r["b"], cid))
         c.execute("UPDATE wyslane SET kampania=?, rodzaj='kampania' WHERE klucz=? AND kampania=0", (cid, r["klucz"]))
+    # 2.40: maile o kluczu zaplanowanej (zaimportowanej) podkampanii — bez progu liczby
+    c.execute("UPDATE wyslane SET kampania=(SELECT k.id FROM kampanie k WHERE k.klucz=wyslane.klucz), rodzaj='kampania' "
+              "WHERE kampania=0 AND klucz<>'' AND klucz IN (SELECT klucz FROM kampanie)")
     # osoby z kampanii (kampanie scalone przez Andrzeja wskazują docelową przez status 'scalona:<id>')
     for r in c.execute("SELECT w.email, MAX(w.nazwa) nazwa, MAX(w.kiedy) kiedy, w.kampania FROM wyslane w JOIN kampanie k ON k.id=w.kampania "
                        "WHERE w.rodzaj='kampania' AND k.status<>'ukryta' GROUP BY w.email").fetchall():
@@ -197,6 +200,58 @@ def group(c, min_size=None):
     for r in c.execute("SELECT w.msgid, w.email, w.kiedy, w.temat FROM wyslane w JOIN osoby o ON o.email=w.email "
                        "WHERE w.rodzaj='osobisty'").fetchall():
         R.event(c, "mail-out:" + r["msgid"], r["email"], r["kiedy"], "moj_mail", 0, r["temat"])
+
+
+def import_plan(c, plan):
+    """Plan wysyłki (lista kampanii z wariantami, np. z Wysylka_WSZYSTKO_inPartners.bat) → kampanie główne + podkampanie.
+    Paczki, które Sebastian już znalazł w Wysłanych, trafiają pod właściwą kampanię (bez dublowania). → (główne, podkampanie)."""
+    mains = subs = 0
+    for k in plan:
+        name = str(k.get("nazwa") or k.get("id") or "Kampania")[:100]
+        typ = k.get("typ") if k.get("typ") in R.TYPY else R.guess_type(f"{k.get('id', '')} {name}")
+        pkey = "plan:" + R.plain(str(k.get("id") or name))[:60]
+        row = c.execute("SELECT id FROM kampanie WHERE klucz=?", (pkey,)).fetchone()
+        if row:
+            pid = row[0]
+            c.execute("UPDATE kampanie SET nazwa=?, status=CASE WHEN status='ukryta' THEN 'ukryta' ELSE 'aktywna' END WHERE id=?", (name, pid))
+        else:
+            pid = c.execute("INSERT INTO kampanie(klucz,nazwa,typ,status,temat,utworzono) VALUES(?,?,?,?,?,?)",
+                            (pkey, name, typ, "aktywna", "", R.stamp())).lastrowid
+            mains += 1
+        typ = c.execute("SELECT typ FROM kampanie WHERE id=?", (pid,)).fetchone()[0]
+        for wariant, val in (k.get("warianty") or {}).items():
+            subject = val[0] if isinstance(val, (list, tuple)) else str(val)
+            key = campaign_key(subject)
+            if not key:
+                continue
+            sub = c.execute("SELECT id FROM kampanie WHERE klucz=?", (key,)).fetchone()
+            label = f"{name} · {wariant.replace('_', ' ')}"
+            if sub:
+                c.execute("UPDATE kampanie SET rodzic=?, wariant=?, nazwa=?, typ=?, temat=?, status='aktywna' WHERE id=?",
+                          (pid, wariant, label, typ, subject, sub[0]))
+            else:
+                c.execute("INSERT INTO kampanie(klucz,nazwa,typ,status,temat,utworzono,rodzic,wariant) VALUES(?,?,?,?,?,?,?,?)",
+                          (key, label, typ, "aktywna", subject, R.stamp(), pid, wariant))
+                subs += 1
+    group(c)
+    for r in c.execute("SELECT rodzic, MIN(pierwsza) a, MAX(ostatnia) b FROM kampanie WHERE rodzic>0 AND pierwsza>0 GROUP BY rodzic").fetchall():
+        c.execute("UPDATE kampanie SET pierwsza=?, ostatnia=? WHERE id=?", (r["a"], r["b"], r["rodzic"]))
+    for r in c.execute("SELECT id FROM kampanie WHERE rodzic>0 AND pierwsza=0").fetchall():
+        span = c.execute("SELECT MIN(kiedy), MAX(kiedy) FROM wyslane WHERE kampania=?", (r[0],)).fetchone()
+        if span[0]:
+            c.execute("UPDATE kampanie SET pierwsza=?, ostatnia=? WHERE id=?", (span[0], span[1], r[0]))
+    c.commit()
+    return mains, subs
+
+
+def plan_from_file(text):
+    """Plan z pliku .json albo ze skryptu wysyłki (.bat/.py z KAMPANIE = json.loads(...)). Bez list odbiorców."""
+    import json
+    m = re.search(r'KAMPANIE\s*=\s*json\.loads\(r?"""(.*?)"""\)', text, re.S)
+    data = json.loads(m.group(1) if m else text)
+    data = data.get("kampanie", data) if isinstance(data, dict) else data
+    return [{"id": k.get("id"), "nazwa": k.get("nazwa"), "typ": k.get("typ"),
+             "warianty": {w: [v[0] if isinstance(v, (list, tuple)) else v] for w, v in (k.get("warianty") or {}).items()}} for k in data]
 
 
 def scan_inbox(c, m, folder="INBOX"):

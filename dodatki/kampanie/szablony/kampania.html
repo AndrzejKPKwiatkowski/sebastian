@@ -1,5 +1,6 @@
 {% include "_gora.html" %}
 <h1>{{ k.nazwa }}</h1>
+{% if parent %}<p class="small">Podkampania kampanii <a href="{{ prefix }}/kampania/{{ parent.id }}">{{ parent.nazwa }}</a></p>{% endif %}
 <p class="mut small">{{ R.TYPY[k.typ][0] }} · {{ s.wyslanych }} adresów · wysyłka {{ k.pierwsza|dzien }}–{{ k.ostatnia|dzien }} · temat: „{{ k.temat }}”</p>
 {% if s.do_klientow %}<p class="err">⚠️ {{ s.do_klientow }} adresów z tej kampanii to Twoi klienci.</p>{% endif %}
 {% if s.po_wypisaniu %}<p class="err">⚠️ {{ s.po_wypisaniu }} osób dostało maila po tym, jak prosiły o wypisanie.</p>{% endif %}
@@ -12,11 +13,14 @@
 <p class="row">Cel: <input type="text" name="cel_liczba" value="{{ k.cel_liczba or '' }}" size="3"> ×
 <select name="cel_etap">{% for e in R.stages(k.typ)[1:] %}<option value="{{ e }}" {{ 'selected' if e == s.cel_etap }}>{{ R.ETAP[e] }}</option>{% endfor %}</select>
 do <input type="text" name="termin" value="{{ k.termin }}" size="10" placeholder="31.01.2027"></p>
+{% if not s.podkampanie %}<p class="row small">Należy do kampanii: <select name="rodzic"><option value="0">— samodzielna —</option>{% for p in parents %}<option value="{{ p.id }}" {{ 'selected' if parent and parent.id == p.id }}>{{ p.nazwa }}</option>{% endfor %}</select></p>{% endif %}
 <p class="row"><select name="status"><option value="aktywna" {{ 'selected' if k.status == 'aktywna' }}>śledzona</option><option value="ukryta" {{ 'selected' if k.status == 'ukryta' }}>ukryta</option></select>
 <button class="main">Zapisz</button></p></form>
 {% if others %}<form method="post" action="{{ prefix }}/kampania/{{ k.id }}/scal" class="row small"><input type="hidden" name="csrf" value="{{ csrf }}">To ta sama kampania co
 <select name="do">{% for o in others %}<option value="{{ o.id }}">{{ o.nazwa }}</option>{% endfor %}</select><button class="small">Połącz</button></form>{% endif %}
 <p class="small"><a href="{{ prefix }}/kampania/{{ k.id }}/eksport.csv">Pobierz listę (CSV)</a></p></div></div>
+{% if s.podkampanie %}<div class="card"><h2>Podkampanie</h2><table><tr><th>Wariant</th><th>Temat maila</th><th>Adresów</th><th>Odpowiedzi</th><th>Spotkania</th><th>Ostatnia wysyłka</th></tr>
+{% for p in s.podkampanie %}<tr><td><a href="{{ prefix }}/kampania/{{ p.id }}">{{ p.wariant or p.nazwa }}</a></td><td class="small">{{ p.temat }}</td><td>{{ p.wyslanych }}</td><td>{{ p.odpowiedzi_proc }}%</td><td>{{ p.spotkania }}</td><td class="small mut">{{ p.ostatnia|dzien }}</td></tr>{% endfor %}</table></div>{% endif %}
 <div class="card"><h2>Ludzie ({{ total }})</h2>
 <form class="row small" method="get"><input type="text" name="q" value="{{ q }}" placeholder="szukaj: adres, nazwisko">
 <select name="etap"><option value="">każdy etap</option>{% for e in R.stages(k.typ) + ['odmowa','zly_adres'] %}<option value="{{ e }}" {{ 'selected' if e == etap }}>{{ R.ETAP[e] }}</option>{% endfor %}</select>

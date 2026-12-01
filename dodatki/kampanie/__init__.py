@@ -103,7 +103,7 @@ def morning_line(c, now=None):
     if today:
         parts.append(f"{len(today)} spotkań z kampanii dziś")
     goals = []
-    for k in c.execute("SELECT id, nazwa, cel_liczba FROM kampanie WHERE status='aktywna' AND cel_liczba>0"):
+    for k in c.execute("SELECT id, nazwa, cel_liczba FROM kampanie WHERE status='aktywna' AND cel_liczba>0 AND rodzic=0"):
         s = S.stats(c, k["id"])
         goals.append(f"{k['nazwa']}: {s['osiagniete']}/{k['cel_liczba']}")
     if not parts and not goals:
@@ -142,9 +142,11 @@ def cmd_status(ctx, args):
               + (f"\n  błąd: {R.meta_get(c, 'poczta_blad')}" if R.meta_get(c, "poczta_blad") else ""))
         print(f"Kalendarz: ostatnio {R.meta_get(c, 'kalendarz_ostatnio', '—')} ({R.meta_get(c, 'kalendarz_wydarzen', '0')} wydarzeń)"
               + (f"\n  {R.meta_get(c, 'kalendarz_blad')}" if R.meta_get(c, "kalendarz_blad") else ""))
-        for k in c.execute("SELECT * FROM kampanie ORDER BY ostatnia DESC"):
+        for k in c.execute("SELECT * FROM kampanie WHERE rodzic=0 AND status<>'ukryta' ORDER BY ostatnia DESC"):
             s = S.stats(c, k["id"])
             print(f"#{k['id']} [{k['status']}] {k['nazwa'][:60]} — wysłanych {s['wyslanych']}, odpowiedzi {s['odpowiedzi_proc']}%")
+            for sub in s["podkampanie"]:
+                print(f"     └ #{sub['id']} {sub['nazwa'][:60]} — {sub['wyslanych']} adresów, odpowiedzi {sub['odpowiedzi_proc']}%")
         _, counts = S.inbox(c, "wszystkie")
         print("Nieobsłużone odpowiedzi: " + (", ".join(f"{R.ETYKIETY.get(k, k)} {v}" for k, v in counts.items()) or "0"))
     return 0
@@ -185,4 +187,16 @@ def cmd_klienci(ctx, args):
     return 0
 
 
-COMMANDS = {"status": cmd_status, "skanuj": cmd_skanuj, "kalendarz-haslo": cmd_kalendarz_haslo, "klienci": cmd_klienci}
+def cmd_importuj(ctx, args):
+    """Kampanie główne i podkampanie z pliku wysyłki (Wysylka_WSZYSTKO_inPartners.bat albo .json). Bez list odbiorców."""
+    if not args:
+        print("Użycie: importuj ~/Downloads/Wysylka_WSZYSTKO_inPartners.bat   (albo kampanie_inpartners.json)")
+        return 1
+    plan = PO.plan_from_file(Path(os.path.expanduser(args[0])).read_text(encoding="utf-8", errors="ignore"))
+    with contextlib.closing(con(ctx)) as c:
+        mains, subs = PO.import_plan(c, plan)
+        print(f"Zaimportowane: {len(plan)} kampanii głównych ({mains} nowych), podkampanie (warianty): {subs} nowych.")
+    return cmd_status(ctx, [])
+
+
+COMMANDS = {"importuj": cmd_importuj, "status": cmd_status, "skanuj": cmd_skanuj, "kalendarz-haslo": cmd_kalendarz_haslo, "klienci": cmd_klienci}

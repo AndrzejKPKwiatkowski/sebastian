@@ -20,7 +20,7 @@ CIEPLE = ("zainteresowany", "pytanie", "inne", "pozniej")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kampanie(id INTEGER PRIMARY KEY, klucz TEXT UNIQUE, nazwa TEXT, typ TEXT DEFAULT 'rekrutacja',
     status TEXT DEFAULT 'propozycja', cel_etap TEXT DEFAULT '', cel_liczba INTEGER DEFAULT 0, termin TEXT DEFAULT '',
-    temat TEXT DEFAULT '', pierwsza REAL DEFAULT 0, ostatnia REAL DEFAULT 0, utworzono TEXT);
+    temat TEXT DEFAULT '', pierwsza REAL DEFAULT 0, ostatnia REAL DEFAULT 0, utworzono TEXT, rodzic INTEGER DEFAULT 0, wariant TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS wyslane(msgid TEXT PRIMARY KEY, kiedy REAL, email TEXT, nazwa TEXT DEFAULT '', temat TEXT DEFAULT '',
     klucz TEXT DEFAULT '', kampania INTEGER DEFAULT 0, rodzaj TEXT DEFAULT 'osobisty');
 CREATE INDEX IF NOT EXISTS ix_wysl_email ON wyslane(email);
@@ -49,7 +49,23 @@ def db(path):
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.executescript(SCHEMA)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(kampanie)")}
+    for col, d in (("rodzic", "INTEGER DEFAULT 0"), ("wariant", "TEXT DEFAULT ''")):      # 2.40: podkampanie
+        if col not in cols:
+            c.execute(f"ALTER TABLE kampanie ADD COLUMN {col} {d}")
+    c.commit()
     return c
+
+
+def family(c, cid):
+    """Kampania główna + jej podkampanie (warianty) — do liczenia razem."""
+    return [cid] + [r[0] for r in c.execute("SELECT id FROM kampanie WHERE rodzic=? AND status<>'ukryta'", (cid,))]
+
+
+def guess_type(text):
+    t = plain(text)
+    return "rekrutacja" if re.search(r"rekrut|posredn|wspolprac\w* w posrednictw|zesp", t) else \
+        "szkolenia" if re.search(r"\bl4\b|szkol|benefit", t) else "klienci"
 
 
 def meta_get(c, k, default=""):

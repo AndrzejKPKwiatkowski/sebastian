@@ -166,16 +166,19 @@ def todo(c, now=None):
 # ================================================================ statystyki
 
 def stats(c, cid):
+    """Statystyki kampanii; kampania główna liczy się razem ze swoimi podkampaniami."""
     k = dict(c.execute("SELECT * FROM kampanie WHERE id=?", (cid,)).fetchone())
+    ids = R.family(c, cid)
+    q = ",".join("?" * len(ids))
     st = R.stages(k["typ"])
-    rows = c.execute("SELECT o.etap, o.etykieta, o.email FROM osoby o WHERE o.email IN (SELECT email FROM wyslane WHERE kampania=?)", (cid,)).fetchall()
-    sent = c.execute("SELECT COUNT(DISTINCT email) FROM wyslane WHERE kampania=?", (cid,)).fetchone()[0]
+    rows = c.execute(f"SELECT o.etap, o.etykieta, o.email FROM osoby o WHERE o.email IN (SELECT email FROM wyslane WHERE kampania IN ({q}))", ids).fetchall()
+    sent = c.execute(f"SELECT COUNT(DISTINCT email) FROM wyslane WHERE kampania IN ({q})", ids).fetchone()[0]
     funnel = []
-    for i, s in enumerate(st):
+    for i, s_ in enumerate(st):
         n = sum(1 for r in rows if r["etap"] not in R.ZAMKNIETE and R.stage_index(k["typ"], r["etap"]) >= i) if i else sent
         if i == 1:
             n += sum(1 for r in rows if r["etap"] == "odmowa")                      # odmowa to też odpowiedź
-        funnel.append({"etap": s, "nazwa": R.ETAP[s], "n": n, "proc": round(100 * n / sent, 1) if sent else 0})
+        funnel.append({"etap": s_, "nazwa": R.ETAP[s_], "n": n, "proc": round(100 * n / sent, 1) if sent else 0})
     labels = {}
     for r in rows:
         if r["etykieta"]:
@@ -183,13 +186,19 @@ def stats(c, cid):
     goal_stage = k["cel_etap"] or st[-1]
     gi = st.index(goal_stage) if goal_stage in st else len(st) - 1
     done = sum(1 for r in rows if r["etap"] not in R.ZAMKNIETE and R.stage_index(k["typ"], r["etap"]) >= gi)
-    clients = c.execute("SELECT COUNT(DISTINCT w.email) FROM wyslane w JOIN klienci k ON k.email=w.email WHERE w.kampania=?", (cid,)).fetchone()[0]
-    blocked = c.execute("SELECT COUNT(DISTINCT w.email) FROM wyslane w JOIN nie_wysylac n ON n.email=w.email WHERE w.kampania=? "
+    clients = c.execute(f"SELECT COUNT(DISTINCT w.email) FROM wyslane w JOIN klienci k ON k.email=w.email WHERE w.kampania IN ({q})", ids).fetchone()[0]
+    blocked = c.execute(f"SELECT COUNT(DISTINCT w.email) FROM wyslane w JOIN nie_wysylac n ON n.email=w.email WHERE w.kampania IN ({q}) "
                         "AND w.kiedy > (SELECT MIN(z.kiedy) FROM zdarzenia z WHERE z.email=w.email AND z.rodzaj='odpowiedz' AND z.tytul LIKE 'wypisz%')",
-                        (cid,)).fetchone()[0]
+                        ids).fetchone()[0]
+    subs = []
+    for sub in c.execute("SELECT id FROM kampanie WHERE rodzic=? AND status<>'ukryta' ORDER BY ostatnia DESC", (cid,)).fetchall():
+        x = stats(c, sub[0])
+        subs.append({"id": sub[0], "nazwa": x["kampania"]["nazwa"], "wariant": x["kampania"]["wariant"], "temat": x["kampania"]["temat"],
+                     "wyslanych": x["wyslanych"], "odpowiedzi_proc": x["odpowiedzi_proc"],
+                     "spotkania": x["lejek"][2]["n"] if len(x["lejek"]) > 2 else 0, "ostatnia": x["kampania"]["ostatnia"]})
     return {"kampania": k, "wyslanych": sent, "lejek": funnel, "etykiety": labels, "cel_etap": goal_stage, "cel_nazwa": R.ETAP[goal_stage],
             "cel": k["cel_liczba"], "osiagniete": done, "proc_celu": min(100, round(100 * done / k["cel_liczba"])) if k["cel_liczba"] else None,
-            "odpowiedzi_proc": funnel[1]["proc"] if len(funnel) > 1 else 0, "do_klientow": clients, "po_wypisaniu": blocked}
+            "odpowiedzi_proc": funnel[1]["proc"] if len(funnel) > 1 else 0, "do_klientow": clients, "po_wypisaniu": blocked, "podkampanie": subs}
 
 
 def draft(c, email, ask):
