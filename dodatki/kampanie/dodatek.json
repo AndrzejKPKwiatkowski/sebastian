@@ -1,0 +1,26 @@
+{
+  "id": "kampanie",
+  "nazwa": "Kampanie mailowe",
+  "wersja": "1.0.0",
+  "rdzen": "2.39",
+  "opis": "Śledzi paczki maili wysyłane ze skrzynki inPartners (rekrutacja, klienci, szkolenia): odbiorcy, odpowiedzi z etykietą (zainteresowany, pytanie, później, nie, wypisz, automat, zły adres), spotkania z kalendarza Murena i rozmowy na WhatsAppie. Żadna odpowiedź nie umyka — każda czeka na decyzję. Lejek i cel każdej kampanii, „do zrobienia”, lista „nie wysyłać”. Tylko odczyt; tylko panel Andrzeja.",
+  "domyslnie_wlaczony": true,
+  "tik_co_sekund": 60,
+  "uprawnienia": ["model", "whatsapp.wysylanie"],
+  "pomoc": [],
+  "polecenia": [
+    {"nazwa": "status", "opis": "Kampanie, nieobsłużone odpowiedzi, ostatnie czytanie poczty i kalendarza."},
+    {"nazwa": "skanuj", "opis": "Przeczytaj skrzynkę, WhatsAppa i kalendarz od razu (normalnie co 10/30 minut w tle)."},
+    {"nazwa": "kalendarz-haslo", "opis": "Hasło aplikacji Murena do kalendarza → Pęk kluczy."},
+    {"nazwa": "klienci", "opis": "Lista Twoich klientów (plik z adresami) — kampanie ostrzegą, gdy trafiły do klienta."}
+  ],
+  "ustawienia": {
+    "skrzynka": "partners",
+    "min_maili_w_kampanii": 15,
+    "poczta_co_minut": 10,
+    "kalendarz_co_minut": 30,
+    "kalendarz_adres": "https://ecloud.global/remote.php/dav/",
+    "kalendarz_login": "",
+    "poranna_godzina": 8
+  }
+}

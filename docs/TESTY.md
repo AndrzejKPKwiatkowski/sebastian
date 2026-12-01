@@ -496,3 +496,15 @@ staż z dat; ponowne wgranie danych 2.18 nie nadpisuje poprawek Agi.
 # Weryfikacja 2.36.3
 
 `Fixes236.test_queue_waits_while_portal_pauses_and_429_items_return`: oferty z 429 wracają do kolejki; w czasie przerwy pracuj.pl kolejka bierze inne oferty, po przerwie wraca do pracuj.pl; `pauses()` dla strony „Dziś”.
+
+# Weryfikacja 2.37
+
+`test_porownania`: kwoty i nazwy ryzyk; polisa bez danych osobowych do modelu, wiek z PESEL-u, składka kwartalna → miesięczna; konstelacja tańsza od jednej firmy, wyceny bez wkładu odrzucane, limity z OWU dzielą ryzyko między firmy, braki; cały przebieg do PDF + ZIP (treść PDF, załączniki); strony i formularze; zakładka tylko w panelu Andrzeja.
+
+# Weryfikacja 2.38
+
+`test_porownania.Portals` (udawany portal w prawdziwej przeglądarce): logowanie z kodem i „zapamiętaj urządzenie”, kod w „gołym” polu (jak SMS), logowanie dwuetapowe bez kodu, złe hasło z komunikatem portalu, bezpiecznik „Wyślij wniosek”. `PortalCodes`: kod z treści maila, kod z WhatsAppa (prośba → odpowiedź → logowanie), dodawanie portali, hasła tylko w Pęku kluczy. Strona „Portale towarzystw”.
+
+# Weryfikacja 2.39
+
+`test_kampanie` (udawany serwer IMAP, CalDAV i baza WhatsAppa): kampania z personalizowanych tematów, odbiorcy, odpowiedzi (także z innego adresu), zwrotki i automaty, newsletter i poczta prywatna pominięte, etykiety, lista „nie wysyłać”, nic nie znika bez decyzji, automatyczne odhaczenie po Twoim mailu, lejek i cel, szkic, poranna linijka; kalendarz (principal → home → kalendarze → wydarzenia), dopasowanie po adresie i nazwisku, złe hasło; WhatsApp po numerze i nazwie czatu, bez grup, bez dubli; panel: pulpit, nazwanie kampanii, odpowiedzi i decyzje, osoba, etap ręcznie, CSV; brak zakładki u Agi.

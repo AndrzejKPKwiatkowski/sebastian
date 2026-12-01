@@ -1,0 +1,19 @@
+{% include "_gora.html" %}
+<p class="small"><a href="{{ prefix }}">← Porównania</a></p>
+<h1>Portale towarzystw</h1>
+<p class="mut">Sebastian sam loguje się do kalkulatorów. Hasła są tylko w Pęku kluczy na Macu — wpisujesz je w Terminalu:
+<code>python sebastian.py dodatek porownania portal-haslo warta</code>. Kody: z maila czyta sam, o kod z SMS-a pyta na WhatsAppie. Nigdy nie wysyła wniosków.</p>
+{% if info %}<p class="info">{{ info }}</p>{% endif %}
+<div class="card"><table><tr><th>Portal</th><th>Kod</th><th>Hasło</th><th>Ostatnie logowanie</th><th></th></tr>
+{% for p in ps %}<tr><td><b>{{ p.nazwa }}</b><br><span class="small mut">{{ p.url }}</span></td>
+<td class="small">{{ {'mail':'z maila (' ~ p.nadawca ~ ')','sms':'SMS → pytam na WhatsAppie','brak':'bez kodu'}[p.kod] }}</td>
+<td>{% if p.haslo %}<span class="tag ok">jest</span>{% else %}<span class="tag bad">brak</span>{% endif %}</td>
+<td class="small">{% if p.trwa %}<span class="tag">loguję się…</span>{% elif p.status %}<span class="tag {{ 'ok' if p.status == 'ok' else 'bad' }}">{{ 'udane' if p.status == 'ok' else 'nieudane' }}</span> {{ p.kiedy }}<br>{{ p.komunikat }}
+{% if p.zrzut %} · <a href="{{ prefix }}/portale/{{ p.id }}/zrzut">zrzut ekranu</a>{% endif %}{% else %}—{% endif %}</td>
+<td><form method="post" action="{{ prefix }}/portale/{{ p.id }}/zaloguj"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" {{ 'disabled' if not p.haslo or p.trwa }}>Sprawdź logowanie</button></form></td></tr>{% endfor %}</table></div>
+<div class="card"><h2>Pierwsze uruchomienie (Terminal na Macu)</h2><pre>cd ~/SebastianSystem/sebastian-start && source .venv/bin/activate
+python sebastian.py dodatek porownania przygotuj          # raz: sterowanie przeglądarką
+python sebastian.py dodatek porownania portal-haslo warta  # login i hasło → Pęk kluczy (tak samo vienna, leadenhall, generali)
+python sebastian.py dodatek porownania zaloguj wszystkie   # test logowania
+python sebastian.py dodatek porownania nagraj warta        # nagranie kalkulatora dla Claude'a</pre></div>
+</div></body></html>

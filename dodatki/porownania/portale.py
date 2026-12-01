@@ -1,0 +1,388 @@
+"""Portale towarzystw — Sebastian sam się loguje (2.38).
+
+Każdy portal ma własny profil przeglądarki (data/dodatki/porownania/przegladarka/<id>), więc logowanie i „zapamiętane
+urządzenie” zostają między uruchomieniami. Hasła są tylko w Pęku kluczy macOS (usługa „SebastianPortale”).
+Kod jednorazowy:
+  • mail — Sebastian czyta skrzynki (te same, co do nauki z poczty) i bierze świeży kod od nadawcy portalu,
+  • sms  — Sebastian pisze Ci na WhatsAppie „podaj kod”, Ty odpisujesz sam kod,
+  • brak — portal kodu nie wysyła.
+Bezpiecznik: Sebastian nie klika niczego, co wysyła wniosek, zawiera lub podpisuje umowę albo płaci (FORBIDDEN).
+Kalkulatory (etap 2b) powstają z nagrań: polecenie „nagraj <portal>” otwiera przeglądarkę z zapisem kliknięć.
+"""
+import contextlib, email, email.header, email.utils, re, sys, time
+from pathlib import Path
+
+from . import rdzen as R
+
+DEFAULTS = [
+    ("warta", "Warta eAgent", "https://eagent.warta.pl/", "mail", "warta"),
+    ("vienna", "Vienna Life vLife", "https://vlife.viennalife.pl/", "brak", ""),
+    ("leadenhall", "Leadenhall LIS", "https://lis.leadenhall.com/iau_live/bts/broker/dashboard", "brak", ""),
+    ("generali", "Generali portal", "https://portal.generali.pl", "sms", "generali"),
+    ("uniqa", "UNIQA portal agenta", "https://portal.uniqa.pl/portal/agent/home", "sms", "uniqa"),
+    ("ergohestia", "ERGO Hestia", "https://login.ergohestia.pl", "sms", "hestia"),
+]
+SERVICE = "SebastianPortale"
+FORBIDDEN = re.compile(r"wy[sś]lij\s+wniosek|z[łl][oó][zż]\s+wniosek|zawrzyj|zawarcie\s+umowy|podpisz|zatwierd[zź]\s+wniosek|op[łl]a[cć]|"
+                       r"wy[sś]lij\s+do\s+(klienta|towarzystwa|underwritingu)|wystaw\s+polis|kup\b|zam[oó]w", re.I)
+SUBMIT_TEXT = re.compile(r"zaloguj|log ?in|sign ?in|dalej|next|kontynuuj|potwierd[zź]|weryfikuj|wy[sś]lij kod|ok\b|submit", re.I)
+REMEMBER = re.compile(r"zapami[eę]taj|remember|zaufaj|nie pytaj|trust", re.I)
+CODE_SEL = ('input[autocomplete="one-time-code"], input[name*="code" i], input[id*="code" i], input[name*="kod" i], input[id*="kod" i], '
+            'input[name*="otp" i], input[id*="otp" i], input[name*="token" i], input[placeholder*="kod" i], input[name*="pin" i], input[id*="pin" i]')
+USER_SEL = ('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[id*="user" i], input[name*="login" i], '
+            'input[id*="login" i], input[name*="mail" i], input[name*="ident" i], input[type="text"]')
+LOGIN_URL = re.compile(r"login|signin|sign-in|logowanie|/cas/|/auth|/sso|/oauth|/idp", re.I)
+LOGGED = re.compile(r"wyloguj|logout|log out|sign out|wylogowanie", re.I)
+CODE_RE = re.compile(r"(?<![\d-])(\d{4,8})(?![\d-])")
+
+
+class LoginError(RuntimeError):
+    pass
+
+
+# ================================================================ baza portali
+
+def setup(c):
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS portale(id TEXT PRIMARY KEY, nazwa TEXT, url TEXT, kod TEXT DEFAULT 'brak', nadawca TEXT DEFAULT '',
+        aktywny INTEGER DEFAULT 1, status TEXT DEFAULT '', komunikat TEXT DEFAULT '', kiedy TEXT DEFAULT '', zrzut TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS kody(id INTEGER PRIMARY KEY, portal TEXT, poproszono REAL, kod TEXT DEFAULT '', status TEXT DEFAULT 'czeka');
+    """)
+    for pid, name, url, code, sender in DEFAULTS:
+        c.execute("INSERT OR IGNORE INTO portale(id,nazwa,url,kod,nadawca) VALUES(?,?,?,?,?)", (pid, name, url, code, sender))
+    c.commit()
+
+
+def all_portals(c):
+    setup(c)
+    return [dict(r) for r in c.execute("SELECT * FROM portale WHERE aktywny=1 ORDER BY rowid")]
+
+
+def get(c, pid):
+    setup(c)
+    r = c.execute("SELECT * FROM portale WHERE id=?", (pid,)).fetchone()
+    if not r:
+        raise LoginError(f"Nie znam portalu „{pid}”. Są: " + ", ".join(p["id"] for p in all_portals(c)))
+    return dict(r)
+
+
+def add(c, pid, name, url, code="brak", sender=""):
+    setup(c)
+    pid = re.sub(r"[^a-z0-9_]", "", R.plain(pid))[:30]
+    if not pid or not re.match(r"^https://", url or ""):
+        raise LoginError("Podaj krótki identyfikator i adres zaczynający się od https://")
+    if code not in ("mail", "sms", "brak"):
+        raise LoginError("Kod: mail, sms albo brak.")
+    c.execute("INSERT OR REPLACE INTO portale(id,nazwa,url,kod,nadawca,aktywny) VALUES(?,?,?,?,?,1)", (pid, name or pid, url, code, sender))
+    c.commit()
+    return pid
+
+
+def remember_result(c, pid, status, msg, shot=""):
+    c.execute("UPDATE portale SET status=?, komunikat=?, kiedy=?, zrzut=? WHERE id=?", (status, msg[:300], R.stamp(), str(shot), pid))
+    c.commit()
+
+
+# ================================================================ hasła (Pęk kluczy)
+
+def _keyring():
+    if sys.platform != "darwin":
+        raise LoginError("Hasła do portali trzymam tylko w Pęku kluczy na Macu.")
+    import keyring
+    from keyring.backends.macOS import Keyring
+    keyring.set_keyring(Keyring())
+    return keyring
+
+
+def creds(pid, kr=None):
+    kr = kr or _keyring()
+    login, pw = kr.get_password(SERVICE, f"{pid}:login"), kr.get_password(SERVICE, f"{pid}:haslo")
+    if not (login and pw):
+        raise LoginError(f"Brak loginu/hasła do „{pid}”. W Terminalu: python sebastian.py dodatek porownania portal-haslo {pid}")
+    return login, pw
+
+
+def set_creds(pid, login, pw, kr=None):
+    kr = kr or _keyring()
+    kr.set_password(SERVICE, f"{pid}:login", login)
+    kr.set_password(SERVICE, f"{pid}:haslo", pw)
+
+
+def has_creds(pid, kr=None):
+    with contextlib.suppress(Exception):
+        return bool(creds(pid, kr))
+    return False
+
+
+# ================================================================ kody jednorazowe
+
+def code_from_text(text):
+    """Kod z treści maila: najpierw liczba przy słowie kod/code/hasło, inaczej pierwsza 4–8-cyfrowa."""
+    t = re.sub(r"\s+", " ", text or "")
+    m = re.search(r"(?:kod\w*|code|hasł\w* jednorazow\w*|token|pin)\D{0,40}?(\d{4,8})(?!\d)", t, re.I)
+    if m:
+        return m.group(1)
+    m = CODE_RE.search(t)
+    return m.group(1) if m else ""
+
+
+def _plain_body(msg):
+    parts = []
+    for p in (msg.walk() if msg.is_multipart() else [msg]):
+        if p.get_content_type() in ("text/plain", "text/html"):
+            with contextlib.suppress(Exception):
+                raw = p.get_payload(decode=True).decode(p.get_content_charset() or "utf-8", "replace")
+                parts.append(re.sub(r"<[^>]+>", " ", raw) if p.get_content_type() == "text/html" else raw)
+    return "\n".join(parts)
+
+
+def code_from_mail(sender, since, S=None, wait=150, every=8):
+    """Świeży kod z poczty: wiadomości od `sender` (fragment adresu/nazwy) nadane po `since` (epoch)."""
+    import sebastian as SB
+    S = S or SB
+    end = time.time() + wait
+    while time.time() < end:
+        for a in S.config().get("accounts", []):
+            with contextlib.suppress(Exception):
+                m = S.connect(a)
+                try:
+                    m.select("INBOX", readonly=True)
+                    day = time.strftime("%d-%b-%Y", time.gmtime(since - 86400))
+                    typ, data = m.search(None, f'(SINCE "{day}")')
+                    for num in reversed((data[0] or b"").split()[-25:]):
+                        typ, got = m.fetch(num, "(BODY.PEEK[])")
+                        msg = email.message_from_bytes(got[0][1])
+                        frm = str(email.header.make_header(email.header.decode_header(msg.get("From", ""))))
+                        when = email.utils.parsedate_to_datetime(msg.get("Date")).timestamp() if msg.get("Date") else 0
+                        if sender.lower() in frm.lower() and when >= since - 60:
+                            subj = str(email.header.make_header(email.header.decode_header(msg.get("Subject", ""))))
+                            code = code_from_text(subj + "\n" + _plain_body(msg))
+                            if code:
+                                return code
+                finally:
+                    with contextlib.suppress(Exception):
+                        m.logout()
+        time.sleep(every)
+    raise LoginError(f"Nie przyszedł mail z kodem od „{sender}” (czekałem {wait // 60} min).")
+
+
+def ask_code_whatsapp(ctx, c, portal, wait=300, every=4):
+    """Kod z SMS-a: Sebastian pyta na WhatsAppie, odpowiedź łapie on_message (pending_code)."""
+    c.execute("UPDATE kody SET status='przeterminowany' WHERE status='czeka'")
+    rid = c.execute("INSERT INTO kody(portal,poproszono) VALUES(?,?)", (portal["id"], time.time())).lastrowid
+    c.commit()
+    ctx.send_text(f"🔐 {portal['nazwa']} wysłał Ci SMS z kodem logowania. Odpisz mi sam kod (np. 123456) — czekam 5 minut.", "kod")
+    end = time.time() + wait
+    while time.time() < end:
+        r = c.execute("SELECT kod, status FROM kody WHERE id=?", (rid,)).fetchone()
+        if r and r["kod"]:
+            c.execute("UPDATE kody SET status='uzyty' WHERE id=?", (rid,))
+            c.commit()
+            return r["kod"]
+        time.sleep(every)
+    c.execute("UPDATE kody SET status='przeterminowany' WHERE id=?", (rid,))
+    c.commit()
+    raise LoginError("Nie dostałem kodu z SMS-a w 5 minut.")
+
+
+def take_code_reply(c, text, now=None):
+    """Odpowiedź na WhatsAppie z kodem → zapis. True, gdy była prośba o kod (wiadomość „zjedzona”)."""
+    setup(c)
+    t = re.sub(r"[\s-]", "", text or "")
+    if not re.fullmatch(r"\d{4,8}", t):
+        return False
+    r = c.execute("SELECT id FROM kody WHERE status='czeka' AND poproszono>? ORDER BY id DESC LIMIT 1", ((now or time.time()) - 330,)).fetchone()
+    if not r:
+        return False
+    c.execute("UPDATE kody SET kod=?, status='odebrany' WHERE id=?", (t, r["id"]))
+    c.commit()
+    return True
+
+
+# ================================================================ logowanie (Playwright)
+
+def _visible(loc, limit=12):
+    out = []
+    for i in range(min(loc.count(), limit)):
+        el = loc.nth(i)
+        with contextlib.suppress(Exception):
+            if el.is_visible() and el.is_enabled():
+                out.append(el)
+    return out
+
+
+def _label(el):
+    with contextlib.suppress(Exception):
+        return (el.inner_text(timeout=500) or el.get_attribute("value") or el.get_attribute("aria-label") or "").strip()
+    return ""
+
+
+def safe_click(el):
+    text = _label(el)
+    if FORBIDDEN.search(text):
+        raise LoginError(f"Bezpiecznik: nie klikam „{text[:60]}”.")
+    el.click(timeout=5000)
+
+
+def _settle(page, ms=2500):
+    with contextlib.suppress(Exception):
+        page.wait_for_load_state("networkidle", timeout=ms * 4)
+    page.wait_for_timeout(ms)
+
+
+def _code_fields(page, after_password=False):
+    """Pole na kod: po nazwie/autocomplete; po wpisaniu hasła — także jedyne widoczne pole tekstowe/liczbowe."""
+    found = [el for el in _visible(page.locator(CODE_SEL)) if (el.get_attribute("type") or "text") not in ("password", "hidden", "checkbox")]
+    if not found and after_password and not _visible(page.locator('input[type="password"]')):
+        plain = _visible(page.locator('input[type="text"], input[type="tel"], input[type="number"], input:not([type])'))
+        if len(plain) == 1:
+            found = plain
+    return found
+
+
+def _user_fields(page):
+    out = []
+    for el in _visible(page.locator(USER_SEL)):
+        name = R.plain(" ".join(filter(None, (el.get_attribute("name"), el.get_attribute("id"), el.get_attribute("placeholder"),
+                                              el.get_attribute("autocomplete")))))
+        if re.search(r"szukaj|search|kod|code|otp|token|\bpin|one-time", name):
+            continue
+        out.append(el)
+    return out
+
+
+def _tick_remember(page):
+    for box in _visible(page.locator('input[type="checkbox"]')):
+        with contextlib.suppress(Exception):
+            lab = box.evaluate("e => (e.labels && e.labels[0] ? e.labels[0].innerText : '') + ' ' + (e.name||'') + ' ' + (e.id||'')")
+            if REMEMBER.search(lab or "") and not box.is_checked():
+                box.check(timeout=2000)
+
+
+def _submit(page, field):
+    before = page.url
+    field.press("Enter")
+    _settle(page, 1500)
+    if page.url != before or not field.is_visible():
+        return
+    for b in _visible(page.locator('button, input[type="submit"], [role="button"]'), 30):
+        if SUBMIT_TEXT.search(_label(b)) or (b.get_attribute("type") == "submit"):
+            safe_click(b)
+            _settle(page)
+            return
+
+
+def logged_in(page, after_password=False):
+    with contextlib.suppress(Exception):
+        if LOGGED.search(page.locator("body").inner_text(timeout=3000)[:20000]) and not _visible(page.locator('input[type="password"]')):
+            return True
+    if _visible(page.locator('input[type="password"]')) or _code_fields(page, after_password):
+        return False
+    return not LOGIN_URL.search(page.url)
+
+
+def _error_hint(page):
+    with contextlib.suppress(Exception):
+        txt = re.sub(r"\s+", " ", page.locator("body").inner_text(timeout=2000))
+        return next((s for s in re.split(r"(?<=[.!?])\s", txt) if re.search(r"błęd|niepraw|invalid|incorrect|zablok|wygas", s, re.I)), "")[:160]
+    return ""
+
+
+def login(page, portal, credentials, get_code, log=lambda m: None):
+    """Logowanie na otwartej stronie. → True/rzuca LoginError. Działa dla formularzy jedno- i dwuetapowych oraz z kodem."""
+    page.goto(portal["url"], wait_until="domcontentloaded", timeout=60000)
+    _settle(page)
+    if logged_in(page):
+        log("już zalogowany (zapamiętana sesja)")
+        return True
+    user, pw = credentials
+    filled_user = asked_code = pw_done = False
+    for step in range(6):
+        codes = _code_fields(page, pw_done)
+        pws = _visible(page.locator('input[type="password"]'))
+        if pws:
+            if pw_done:                                                  # znowu formularz hasła — portal odrzucił dane
+                raise LoginError("Portal nie przyjął loginu albo hasła." + (f" Odpowiada: {_error_hint(page)}" if _error_hint(page) else ""))
+            if not filled_user:
+                users = _user_fields(page)
+                if users:
+                    users[0].fill(user)
+                    filled_user = True
+            pws[0].fill(pw)
+            _tick_remember(page)
+            log("wpisane login i hasło")
+            pw_done = True
+            _submit(page, pws[0])
+        elif codes:
+            if asked_code:
+                raise LoginError("Portal nie przyjął kodu.")
+            since = time.time() - 90
+            log("portal prosi o kod jednorazowy")
+            code = get_code(portal, since)
+            codes[0].fill(code)
+            _tick_remember(page)
+            asked_code = True
+            _submit(page, codes[0])
+        elif not filled_user and _user_fields(page):
+            el = _user_fields(page)[0]
+            el.fill(user)
+            filled_user = True
+            log("wpisany login (logowanie dwuetapowe)")
+            _submit(page, el)
+        else:
+            break
+        if logged_in(page, pw_done):
+            return True
+    if logged_in(page, pw_done):
+        return True
+    if _error_hint(page):
+        raise LoginError(f"Portal odpowiada: {_error_hint(page)}")
+    raise LoginError("Nie udało się zalogować — strona wygląda inaczej, niż się spodziewałem. Zobacz zrzut ekranu.")
+
+
+def browser(pw_api, profile, headless=True):
+    profile.mkdir(parents=True, exist_ok=True)
+    opts = dict(user_data_dir=str(profile), headless=headless, locale="pl-PL", timezone_id="Europe/Warsaw", viewport={"width": 1366, "height": 900})
+    with contextlib.suppress(Exception):
+        return pw_api.chromium.launch_persistent_context(channel="chrome", **opts)
+    return pw_api.chromium.launch_persistent_context(**opts)
+
+
+def run_login(ctx, c, pid, headless=True, credentials=None, get_code=None, log=print, keep=None):
+    """Pełne logowanie do portalu: profil przeglądarki, hasło z Pęku kluczy, kod z maila/WhatsAppa, zrzut ekranu.
+    keep(page) — opcjonalnie: co zrobić po zalogowaniu (np. zapis sesji do nagrywania)."""
+    from playwright.sync_api import sync_playwright
+    portal = get(c, pid)
+    credentials = credentials or creds(pid)
+
+    def default_code(p, since):
+        if p["kod"] == "mail":
+            return code_from_mail(p["nadawca"] or p["id"], since)
+        if p["kod"] == "sms":
+            return ask_code_whatsapp(ctx, c, p)
+        raise LoginError(f"{p['nazwa']} prosi o kod, a w ustawieniach portalu jest „bez kodu” — popraw: portal-dodaj.")
+    get_code = get_code or default_code
+    base = ctx.folder() / "przegladarka"
+    shot = base / f"{pid}_ostatnie.png"
+    with sync_playwright() as pw_api:
+        bctx = browser(pw_api, base / pid, headless=headless)
+        try:
+            page = bctx.pages[0] if bctx.pages else bctx.new_page()
+            try:
+                login(page, portal, credentials, get_code, log)
+                with contextlib.suppress(Exception):
+                    page.screenshot(path=str(shot))
+                with contextlib.suppress(Exception):
+                    bctx.storage_state(path=str(base / f"{pid}_sesja.json"))
+                if keep:
+                    keep(page)
+                remember_result(c, pid, "ok", f"Zalogowany ({page.url[:120]})", shot)
+                return {"status": "ok", "komunikat": "Zalogowany.", "url": page.url, "zrzut": str(shot)}
+            except Exception as e:
+                with contextlib.suppress(Exception):
+                    page.screenshot(path=str(shot))
+                msg = str(e) if isinstance(e, LoginError) else f"{type(e).__name__}: {str(e)[:200]}"
+                remember_result(c, pid, "blad", msg, shot)
+                return {"status": "blad", "komunikat": msg, "url": page.url, "zrzut": str(shot)}
+        finally:
+            bctx.close()

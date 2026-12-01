@@ -1,0 +1,25 @@
+{% set tab = 'odp' %}{% include "_gora.html" %}
+<h1>Odpowiedzi</h1>
+<p class="mut">Każda odpowiedź (mail i WhatsApp) czeka tu, aż zdecydujesz. Gdy Sebastian zobaczy, że już odpisałeś, odhaczy ją sam.</p>
+<nav class="k"><a href="{{ prefix }}/odpowiedzi" class="{{ 'on' if not f }}">Ważne</a>
+{% for k, v in R.ETYKIETY.items() %}{% if counts.get(k) %}<a href="{{ prefix }}/odpowiedzi?f={{ k }}" class="{{ 'on' if f == k }}">{{ v }} <b>{{ counts[k] }}</b></a>{% endif %}{% endfor %}
+{% if counts.get('') %}<a href="{{ prefix }}/odpowiedzi?f=wszystkie" class="{{ 'on' if f == 'wszystkie' }}">w trakcie czytania <b>{{ counts[''] }}</b></a>{% endif %}
+<a href="{{ prefix }}/odpowiedzi?f=automaty" class="{{ 'on' if f == 'automaty' }}">automaty i zwrotki</a></nav>
+{% if not rows %}<div class="card"><p>✅ Nic nie czeka. Wszystkie odpowiedzi są obsłużone.</p></div>{% endif %}
+{% if rows and f == 'automaty' %}<form method="post" action="{{ prefix }}/odpowiedzi/decyzja" class="card"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="f" value="automaty">{% for r in rows %}<input type="hidden" name="msgid" value="{{ r.msgid }}">{% endfor %}
+<p>{{ rows|length }} automatów i zwrotek. Zwrotki są już na liście „nie wysyłać”.</p><button name="decyzja" value="przejrzane" class="main">Oznacz wszystkie jako przejrzane</button></form>{% endif %}
+<div class="card">{% for r in rows %}<div class="reply">
+<div class="row" style="justify-content:space-between"><div><a href="{{ prefix }}/osoba?e={{ quote(r.email) }}"><b>{{ r.nazwa or r.email }}</b></a>
+<span class="small mut">{{ r.email }} · {{ '💬 WhatsApp' if r.kanal == 'whatsapp' else '✉️ mail' }} · {{ r.kiedy|kiedy }} ({{ r.kiedy|temu }}){% if r.kn %} · {{ r.kn }}{% endif %}</span></div>
+<span class="tag {{ 'ok' if r.etykieta in ('zainteresowany','pytanie') else 'bad' if r.etykieta in ('nie','wypisz','zly_adres') else '' }}">{{ R.ETYKIETY.get(r.etykieta, 'czytam…') }}</span></div>
+{% if r.streszczenie %}<div class="small"><b>{{ r.streszczenie }}</b></div>{% endif %}
+<blockquote>{{ r.tresc[:900] }}{% if r.tresc|length > 900 %}…{% endif %}</blockquote>
+<form method="post" action="{{ prefix }}/odpowiedzi/decyzja" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="msgid" value="{{ r.msgid }}"><input type="hidden" name="f" value="{{ f }}">
+<button name="decyzja" value="odpisalem" class="small main">Odpisałem / zajmę się</button>
+<button name="decyzja" value="spotkanie" class="small">Umawiamy spotkanie</button>
+<button name="decyzja" value="pozniej" class="small">Wróć za 30 dni</button>
+<button name="decyzja" value="wypisz" class="small">Wypisz — nie wysyłać</button>
+<button name="decyzja" value="zamknij" class="small">Zamknij bez działań</button>
+<a href="{{ prefix }}/osoba?e={{ quote(r.email) }}" class="small">szkic odpowiedzi ›</a></form></div>{% endfor %}</div>
+</div></body></html>

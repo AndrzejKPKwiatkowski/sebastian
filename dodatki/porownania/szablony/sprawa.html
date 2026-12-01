@@ -1,0 +1,64 @@
+{% include "_gora.html" %}
+<p class="small"><a href="{{ prefix }}">← Porównania</a></p>
+<h1>{{ row.nazwa }}</h1>
+{% if info %}<p class="info">{{ info }}</p>{% endif %}
+{% if row.status == 'czeka' %}<p class="info">Czytam polisę lokalnym modelem… strona odświeża się sama.</p>{% endif %}
+{% if row.blad %}<p class="err">{{ row.blad }}</p>{% endif %}
+
+<div class="card{{ ' hl' if row.status == 'do_sprawdzenia' }}"><h2>1. Obecna polisa — sprawdź i popraw</h2>
+<form method="post" action="{{ prefix }}/{{ row.id }}/dane"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="row"><input type="text" name="nazwa" value="{{ row.nazwa }}" title="Klient">
+<input type="text" name="towarzystwo" value="{{ data.towarzystwo or '' }}" placeholder="Towarzystwo">
+<input type="text" name="produkt" value="{{ data.produkt or '' }}" placeholder="Produkt"></p>
+<p class="row">Składka miesięcznie: <input type="text" name="skladka" value="{{ R.num(data.skladka) }}" size="8"> zł ·
+wiek: <input type="text" name="wiek" value="{{ data.wiek or '' }}" size="4"> · zawód: <input type="text" name="zawod" value="{{ data.zawod or '' }}"></p>
+<table><tr><th>Ryzyko</th><th>Suma</th></tr>
+{% for code, label, kind in R.RISKS %}<tr><td>{{ label }}</td><td>
+{% if kind == 'flaga' %}<input type="checkbox" name="r_{{ code }}" value="1" {{ 'checked' if (data.ryzyka or {}).get(code) }}>
+{% else %}<input type="text" name="r_{{ code }}" value="{{ R.num((data.ryzyka or {}).get(code)) }}" size="12"> {{ R.UNIT[kind] }}{% endif %}</td></tr>{% endfor %}</table>
+<p><button class="main">Zapisz dane polisy</button></p></form>
+{% if data.pozycje %}<details><summary>Co dokładnie odczytałem z polisy</summary><table>{% for p in data.pozycje %}<tr><td>{{ p.nazwa }}</td><td>{{ R.LABEL.get(p.ryzyko) }}</td><td>{{ R.money(p.suma) if p.suma else '' }}</td><td>{{ R.money(p.skladka) if p.skladka else '' }}</td></tr>{% endfor %}</table></details>{% endif %}
+</div>
+
+{% if sheets %}<div class="card"><h2>2. Dane do kalkulatorów</h2>
+<p class="small mut">Te same sumy co w obecnej polisie, nazwami z OWU danej firmy. Wycenę z kalkulatora zapisz jako PDF i dodaj niżej.</p>
+<div class="grid">{% for f, p, s in sheets %}<pre>{{ s }}</pre>{% endfor %}</div></div>
+{% elif data.ryzyka %}<div class="card"><h2>2. Dane do kalkulatorów</h2><p class="mut">Wgraj OWU produktów (<a href="{{ prefix }}/produkty">Produkty i OWU</a>), a wypiszę dane do kalkulatora każdej firmy.</p></div>{% endif %}
+
+<div class="card"><h2>3. Wyceny z kalkulatorów</h2>
+{% for q in quotes %}<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row"><b>{{ q.firma or 'Firma?' }} — {{ q.produkt }}</b>
+<span class="tag {{ 'ok' if q.status == 'gotowa' else 'bad' if q.status == 'blad' else '' }}">{{ {'czeka':'odczytuję','gotowa':R.money(q.skladka) ~ ' / mies.','blad':'błąd'}.get(q.status) }}</span>
+<form method="post" action="{{ prefix }}/{{ row.id }}/wycena/{{ q.id }}/usun"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Usuń</button></form></div>
+{% if q.blad %}<p class="err">{{ q.blad }}</p>{% endif %}
+{% if q.skladniki %}<table class="small">{% for s in q.skladniki %}<tr><td>{{ s.nazwa }}{% if s.podstawowa %} <span class="tag">podstawowa</span>{% endif %}</td><td>{{ R.LABEL.get(R.risk_code(s.ryzyko)) }}</td><td>{{ R.money(s.suma) }}</td><td>{{ R.money(s.skladka) }}</td></tr>{% endfor %}</table>{% endif %}
+</div>{% endfor %}
+<form method="post" action="{{ prefix }}/{{ row.id }}/wycena" enctype="multipart/form-data" style="margin-top:12px">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="row"><input type="text" name="firma" placeholder="Firma"> <input type="text" name="produkt" placeholder="Produkt"> <input type="file" name="plik" accept=".pdf,.jpg,.png,.txt,.html"></p>
+<details><summary>…albo wpisz składniki ręcznie</summary><table>
+{% for i in range(8) %}<tr><td><select name="ryz{{ i }}"><option value="">—</option>{% for code, label, kind in R.RISKS %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></td>
+<td><input type="text" name="suma{{ i }}" placeholder="suma" size="10"></td><td><input type="text" name="skladka{{ i }}" placeholder="składka/mies." size="8"></td>
+<td class="small"><label><input type="checkbox" name="podst{{ i }}" value="1"> podstawowa</label></td></tr>{% endfor %}</table></details>
+<p><button class="main">Dodaj wycenę</button></p></form></div>
+
+<div class="card hl" id="wyniki"><h2>4. Warianty</h2>
+<form method="post" action="{{ prefix }}/{{ row.id }}/policz" class="row"><input type="hidden" name="csrf" value="{{ csrf }}">
+Najwyżej <input type="number" name="max_firm" value="3" min="1" max="6" style="width:60px"> firm w jednym zestawie <button class="main">Policz warianty</button></form>
+{% if res.warianty %}<p class="verdict">{{ res.werdykt }}</p>
+<form method="post" action="{{ prefix }}/{{ row.id }}/propozycja"><input type="hidden" name="csrf" value="{{ csrf }}">
+<table><tr><th></th><th>Wariant</th><th>Składka / mies.</th><th>Różnica</th><th>Ochrona</th></tr>
+{% for v in res.warianty %}<tr><td><input type="radio" name="wariant" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 == row.wybrany }}></td>
+<td><b>{{ v.rodzaj }}</b><br><span class="small">{{ v.produkty|join(' + ') }}</span></td>
+<td>{{ R.money(v.skladka) }}{% if v.szacunek %}*{% endif %}</td>
+<td>{% if v.roznica is not none %}{{ ('−' if v.roznica > 0 else '+') ~ R.money(v.roznica|abs) }}{% endif %}</td>
+<td class="small">{% if v.braki %}<span class="tag bad">brakuje: {% for g in v.braki %}{{ R.LABEL[g]|lower }}{{ ', ' if not loop.last }}{% endfor %}</span>{% else %}<span class="tag ok">pełna</span>{% endif %}
+<details><summary>szczegóły</summary>{% for l in v.linie %}{{ R.LABEL[l.ryzyko] }}: {{ R.money(l.pokryte) }} {% if l.z %}({{ l.z|map(attribute='firma')|join(' + ') }}){% endif %}<br>{% endfor %}</details></td></tr>{% endfor %}</table>
+<p class="small mut">* składka przeskalowana do potrzebnej sumy — potwierdź w kalkulatorze.</p>
+<p>Czy chcesz, żebym przygotował propozycję dla klienta? <button class="main">Tak — zrób PDF i ZIP</button></p></form>
+{% elif res.werdykt %}<p class="verdict">{{ res.werdykt }}</p>{% endif %}</div>
+
+{% if row.pdf %}<div class="card hl" id="propozycja"><h2>5. Propozycja dla klienta</h2>
+<p><a href="{{ prefix }}/{{ row.id }}/plik/pdf">📄 PDF przewodni</a> · <a href="{{ prefix }}/{{ row.id }}/plik/zip">🗂 ZIP z załącznikami (PDF, OWU, wyceny)</a></p></div>{% endif %}
+
+<form method="post" action="{{ prefix }}/{{ row.id }}/usun" style="margin-top:30px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="bad small">Usuń sprawę i pliki</button></form>
+</div></body></html>

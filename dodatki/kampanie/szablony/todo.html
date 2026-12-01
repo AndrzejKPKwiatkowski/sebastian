@@ -1,0 +1,9 @@
+{% set tab = 'todo' %}{% include "_gora.html" %}
+<h1>Do zrobienia</h1>
+<p class="mut">Ludzie, przy których ruch jest po Twojej stronie: odpowiedzi bez reakcji, rozmowy po spotkaniu, ci, którzy ucichli, i odłożeni „na później”.</p>
+{% if not items %}<div class="card"><p>✅ Nic nie zalega.</p></div>{% endif %}
+<div class="card"><table>{% for t in items %}<tr><td><span class="tag {{ 'bad' if t.priorytet == 0 else 'ok' if t.priorytet == 1 else '' }}">
+{{ {'odpisz':'odpisz','po_spotkaniu':'po spotkaniu','ucichl':'przypomnij się','wroc':'wróć do kontaktu'}[t.rodzaj] }}</span></td>
+<td><a href="{{ prefix }}/osoba?e={{ quote(t.osoba.email) }}"><b>{{ t.osoba.nazwa or t.osoba.email }}</b></a><br><span class="small mut">{{ t.osoba.kn or '' }} · {{ R.ETAP.get(t.osoba.etap) }}{% if t.osoba.telefon %} · tel. {{ t.osoba.telefon }}{% endif %}</span></td>
+<td class="small">{{ t.opis }}{% if t.osoba.nastepny_krok %}<br><b>Następny krok:</b> {{ t.osoba.nastepny_krok }}{% endif %}</td></tr>{% endfor %}</table></div>
+</div></body></html>

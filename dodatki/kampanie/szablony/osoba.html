@@ -1,0 +1,27 @@
+{% include "_gora.html" %}
+<h1>{{ o.nazwa or o.email }}</h1>
+<p class="mut">{{ o.email }}{% if o.telefon %} · tel. {{ o.telefon }}{% endif %} · {{ o.kn or 'bez kampanii' }} · etap: <b>{{ R.ETAP.get(o.etap) }}</b>
+{% if blocked %} · <span class="tag bad">nie wysyłać ({{ blocked.powod }})</span>{% endif %}{% if client %} · <span class="tag">Twój klient</span>{% endif %}</p>
+{% if open_replies %}<div class="card hl"><h2>Czeka na Twoją decyzję</h2>{% for r in open_replies %}<div class="reply">
+<span class="small mut">{{ '💬 WhatsApp' if r.kanal == 'whatsapp' else '✉️ ' ~ r.temat }} · {{ r.kiedy|kiedy }}</span> <span class="tag">{{ R.ETYKIETY.get(r.etykieta, 'czytam…') }}</span>
+<blockquote>{{ r.tresc[:1500] }}</blockquote>
+<form method="post" action="{{ prefix }}/odpowiedzi/decyzja" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="msgid" value="{{ r.msgid }}">
+<input type="hidden" name="wroc" value="{{ prefix }}/osoba?e={{ quote(o.email) }}">
+{% for d in ['odpisalem','spotkanie','pozniej','wypisz','zamknij'] %}<button name="decyzja" value="{{ d }}" class="small{{ ' main' if loop.first }}">{{ R.DECYZJE[d] }}</button>{% endfor %}</form></div>{% endfor %}
+<form method="post" action="{{ prefix }}/osoba/szkic"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="e" value="{{ o.email }}">
+<button>✍️ Napisz szkic odpowiedzi</button> <span class="small mut">(lokalny model, ok. pół minuty)</span></form></div>{% endif %}
+{% if draft %}<div class="card hl" id="szkic"><h2>Szkic odpowiedzi</h2><p class="small"><b>{{ draft.temat }}</b></p><pre>{{ draft.tresc }}</pre>
+<p><a href="mailto:{{ draft.do }}?subject={{ quote(draft.temat) }}&body={{ quote(draft.tresc) }}">Otwórz w programie pocztowym</a> · albo skopiuj do webmaila inPartners.</p></div>{% endif %}
+<div class="grid"><div class="card"><h2>Oś czasu</h2>
+{% for e in events %}<div style="border-top:1px solid var(--line);padding:6px 0" class="small"><span class="mut">{{ e.kiedy|kiedy }}</span>
+{{ {'odpowiedz':'✉️ odpisał(a)','auto':'🤖 automat','moj_mail':'📤 Twój mail','whatsapp_od':'💬 napisał(a)','whatsapp_do':'💬 Ty','spotkanie':'📅 spotkanie','decyzja':'✔︎ decyzja','etap':'➜'}.get(e.rodzaj, e.rodzaj) }}
+<b>{{ e.tytul }}</b>{% if e.tresc %}<br>{{ e.tresc[:300] }}{% endif %}</div>{% endfor %}
+{% for w in sent %}<div style="border-top:1px solid var(--line);padding:6px 0" class="small"><span class="mut">{{ w.kiedy|kiedy }}</span> 📨 {{ 'kampania „' ~ w.kn ~ '”' if w.kn else 'mail' }}: {{ w.temat }}</div>{% endfor %}</div>
+<div class="card"><h2>Karta</h2><form method="post" action="{{ prefix }}/osoba/zapisz"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="e" value="{{ o.email }}">
+<p>Imię i nazwisko<br><input type="text" name="nazwa" value="{{ o.nazwa }}" size="30"></p><p>Telefon<br><input type="text" name="telefon" value="{{ o.telefon }}"></p>
+<p>Etap<br><select name="etap">{% for e in etapy %}<option value="{{ e }}" {{ 'selected' if e == o.etap }}>{{ R.ETAP[e] }}</option>{% endfor %}</select></p>
+<p>Następny krok<br><input type="text" name="nastepny_krok" value="{{ o.nastepny_krok }}" size="34"></p>
+<p>Notatka<br><textarea name="notatka">{{ o.notatka }}</textarea></p>
+<p><label><input type="checkbox" name="nie_wysylac" value="1" {{ 'checked' if blocked }}> nie wysyłać więcej maili</label></p>
+<button class="main">Zapisz</button></form></div></div>
+</div></body></html>
