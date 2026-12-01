@@ -1,0 +1,19 @@
+{% include "_gora.html" %}
+<h1>Porównania ubezpieczeń</h1>
+<p class="mut">Wrzuć polisę klienta — Sebastian wyciągnie ryzyka i sumy, przygotuje dane do kalkulatorów, złoży warianty (także z kilku firm) i zrobi propozycję w PDF. Dane klienta zostają na Macu.</p>
+{% if info %}<p class="info">{{ info }}</p>{% endif %}
+<div class="card hl"><h2>Nowe porównanie</h2>
+<form method="post" action="{{ prefix }}/nowa" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="row"><input type="text" name="nazwa" placeholder="Klient (np. Jan K.)" required> <input type="file" name="polisa" accept=".pdf,.jpg,.jpeg,.png,.heic,.docx,.txt"></p>
+<p class="small mut">albo wklej treść polisy / parametry:</p><textarea name="tekst" placeholder="np. Warta Ochrona, składka 320 zł/mies., śmierć 200 000 zł, uszczerbek NW 100 000 zł…"></textarea>
+<p><button class="main">Czytaj polisę</button></p></form></div>
+<div class="card"><h2>Produkty i OWU</h2>
+<p>{{ prods.get('gotowy', 0) }} produktów z kartą{% if prods.get('czeka') %} · {{ prods.czeka }} w przygotowaniu{% endif %}{% if prods.get('blad') %} · <span class="tag bad">{{ prods.blad }} z błędem</span>{% endif %}. <a href="{{ prefix }}/produkty">Wgraj OWU / zobacz karty ›</a></p>
+<p><a href="{{ prefix }}/portale">🔐 Portale towarzystw — logowanie Sebastiana ›</a></p></div>
+<div class="card"><h2>Sprawy</h2>
+{% if not cases %}<p class="mut">Jeszcze żadnej.</p>{% endif %}
+<table>{% for c in cases %}<tr><td><a href="{{ prefix }}/{{ c.id }}">{{ c.nazwa }}</a></td>
+<td><span class="tag {{ 'ok' if c.status == 'propozycja' else '' }}">{{ {'czeka':'czytam polisę','do_sprawdzenia':'do sprawdzenia','policzona':'warianty policzone','propozycja':'propozycja gotowa'}.get(c.status, c.status) }}</span>{% if c.blad %} <span class="tag bad">uwaga</span>{% endif %}</td>
+<td class="small mut">{{ c.zmieniono }}</td></tr>{% endfor %}</table></div>
+</div></body></html>

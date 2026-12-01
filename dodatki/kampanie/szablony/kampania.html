@@ -1,0 +1,30 @@
+{% include "_gora.html" %}
+<h1>{{ k.nazwa }}</h1>
+<p class="mut small">{{ R.TYPY[k.typ][0] }} · {{ s.wyslanych }} adresów · wysyłka {{ k.pierwsza|dzien }}–{{ k.ostatnia|dzien }} · temat: „{{ k.temat }}”</p>
+{% if s.do_klientow %}<p class="err">⚠️ {{ s.do_klientow }} adresów z tej kampanii to Twoi klienci.</p>{% endif %}
+{% if s.po_wypisaniu %}<p class="err">⚠️ {{ s.po_wypisaniu }} osób dostało maila po tym, jak prosiły o wypisanie.</p>{% endif %}
+<div class="grid"><div class="card"><h2>Lejek</h2><table class="funnel">{% for f in s.lejek %}<tr><td><a href="{{ prefix }}/kampania/{{ k.id }}?etap={{ f.etap }}">{{ f.nazwa }}</a></td><td><b>{{ f.n }}</b></td><td class="small mut">{{ f.proc }}%</td>
+<td style="width:40%"><div class="bar"><i style="width:{{ f.proc if f.proc > 1 else (1 if f.n else 0) }}%"></i></div></td></tr>{% endfor %}</table>
+<p class="small">{% for e, n in s.etykiety.items() %}<a href="{{ prefix }}/kampania/{{ k.id }}?etykieta={{ e }}">{{ R.ETYKIETY.get(e, e) }}: {{ n }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+{% if s.cel %}<p>Cel: <b>{{ s.osiagniete }}/{{ s.cel }}</b> × „{{ s.cel_nazwa }}”{% if k.termin %} do {{ k.termin }}{% endif %}</p><div class="bar"><i style="width:{{ s.proc_celu }}%"></i></div>{% endif %}</div>
+<div class="card"><h2>Ustawienia</h2><form method="post" action="{{ prefix }}/kampania/{{ k.id }}/ustaw"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="row"><input type="text" name="nazwa" value="{{ k.nazwa }}" size="30"><select name="typ">{% for t, v in R.TYPY.items() %}<option value="{{ t }}" {{ 'selected' if t == k.typ }}>{{ v[0] }}</option>{% endfor %}</select></p>
+<p class="row">Cel: <input type="text" name="cel_liczba" value="{{ k.cel_liczba or '' }}" size="3"> ×
+<select name="cel_etap">{% for e in R.stages(k.typ)[1:] %}<option value="{{ e }}" {{ 'selected' if e == s.cel_etap }}>{{ R.ETAP[e] }}</option>{% endfor %}</select>
+do <input type="text" name="termin" value="{{ k.termin }}" size="10" placeholder="31.01.2027"></p>
+<p class="row"><select name="status"><option value="aktywna" {{ 'selected' if k.status == 'aktywna' }}>śledzona</option><option value="ukryta" {{ 'selected' if k.status == 'ukryta' }}>ukryta</option></select>
+<button class="main">Zapisz</button></p></form>
+{% if others %}<form method="post" action="{{ prefix }}/kampania/{{ k.id }}/scal" class="row small"><input type="hidden" name="csrf" value="{{ csrf }}">To ta sama kampania co
+<select name="do">{% for o in others %}<option value="{{ o.id }}">{{ o.nazwa }}</option>{% endfor %}</select><button class="small">Połącz</button></form>{% endif %}
+<p class="small"><a href="{{ prefix }}/kampania/{{ k.id }}/eksport.csv">Pobierz listę (CSV)</a></p></div></div>
+<div class="card"><h2>Ludzie ({{ total }})</h2>
+<form class="row small" method="get"><input type="text" name="q" value="{{ q }}" placeholder="szukaj: adres, nazwisko">
+<select name="etap"><option value="">każdy etap</option>{% for e in R.stages(k.typ) + ['odmowa','zly_adres'] %}<option value="{{ e }}" {{ 'selected' if e == etap }}>{{ R.ETAP[e] }}</option>{% endfor %}</select>
+<select name="etykieta"><option value="">każda odpowiedź</option>{% for e, v in R.ETYKIETY.items() %}<option value="{{ e }}" {{ 'selected' if e == etykieta }}>{{ v }}</option>{% endfor %}</select><button class="small">Filtruj</button></form>
+<table><tr><th>Osoba</th><th>Etap</th><th>Odpowiedź</th><th>Ostatnio</th><th>Następny krok</th></tr>
+{% for o in people %}<tr><td><a href="{{ prefix }}/osoba?e={{ quote(o.email) }}">{{ o.nazwa or o.email }}</a>{% if o.nazwa %}<br><span class="small mut">{{ o.email }}</span>{% endif %}
+{% if o.blok %} <span class="tag bad">nie wysyłać</span>{% endif %}{% if o.klient %} <span class="tag">klient</span>{% endif %}</td>
+<td class="small">{{ R.ETAP.get(o.etap, o.etap) }}</td><td class="small">{{ R.ETYKIETY.get(o.etykieta, '') }}</td>
+<td class="small mut">{{ ([o.ostatni_od, o.ostatni_do, o.ostatnie_spotkanie]|max)|temu }}</td><td class="small">{{ o.nastepny_krok }}</td></tr>{% endfor %}</table>
+{% if pages > 1 %}<p class="small">{% for i in range(1, pages + 1) %}{% if i == p %}<b>{{ i }}</b>{% else %}<a href="?s={{ i }}&etap={{ etap }}&etykieta={{ etykieta }}&q={{ q }}">{{ i }}</a>{% endif %} {% endfor %}</p>{% endif %}</div>
+</div></body></html>

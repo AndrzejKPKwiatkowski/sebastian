@@ -337,7 +337,7 @@ def make_app():
         if request.host not in panel_hosty(): abort(403)
         if request.endpoint=='login': return
         if not session.get('ok'): return redirect('/login')
-        if request.endpoint in ('docs_upload','pamiec_wgraj'): request.max_content_length=4*1024**3   # duże skany (Dokumenty), eksporty czatów (Pamięć)
+        if request.endpoint in ('docs_upload','pamiec_wgraj','porownania_nowa','porownania_wycena','porownania_owu'): request.max_content_length=4*1024**3   # duże skany (Dokumenty), eksporty czatów (Pamięć), polisy i OWU (Porównania)
         if request.method=='POST' and not secrets.compare_digest(request.form.get('csrf',''),session.get('csrf','!')): abort(403)
     @app.after_request
     def headers(resp):
@@ -453,6 +453,14 @@ def make_app():
         import dodatki_host
         dodatki_host.register_web(app,'pamiec',prefix='/pamiec',back=('/','← Panel Sebastiana'))
     except Exception as e: print(f'Pamięć: zakładka niedostępna ({type(e).__name__}: {e})')
+    try:                                             # 2.37: „Porównania ubezpieczeń” — tylko w panelu Andrzeja (nie w panelu Agi)
+        import dodatki_host
+        dodatki_host.register_web(app,'porownania',prefix='/porownania',back=('/','← Panel Sebastiana'))
+    except Exception as e: print(f'Porównania: zakładka niedostępna ({type(e).__name__}: {e})')
+    try:                                             # 2.39: „Kampanie” — śledzenie mailingów (tylko panel Andrzeja)
+        import dodatki_host
+        dodatki_host.register_web(app,'kampanie',prefix='/kampanie',back=('/','← Panel Sebastiana'))
+    except Exception as e: print(f'Kampanie: zakładka niedostępna ({type(e).__name__}: {e})')
     return app
 
 def schedule(install):

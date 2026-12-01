@@ -1,0 +1,20 @@
+{% include "_gora.html" %}
+<p class="small"><a href="{{ prefix }}">← Porównania</a></p>
+<h1>Produkty i OWU</h1>
+<p class="mut">Z każdego OWU Sebastian robi kartę produktu: jakie ryzyka obejmuje, limity sum, karencje i najważniejsze wyłączenia. Na tej podstawie dobiera składniki i pisze w propozycji, na co uważać.</p>
+{% if info %}<p class="info">{{ info }}</p>{% endif %}
+<div class="card hl"><h2>Wgraj OWU</h2>
+<form method="post" action="{{ prefix }}/produkty/dodaj" enctype="multipart/form-data" class="row">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="text" name="firma" placeholder="Firma (np. Warta)" required> <input type="text" name="produkt" placeholder="Produkt (np. Warta Ochrona)">
+<input type="file" name="owu" accept=".pdf,.docx,.txt" required> <button class="main">Wgraj</button></form></div>
+{% for p in prods %}<div class="card"><div class="row"><h2 style="margin:0">{{ p.firma }} — {{ p.produkt }}</h2>
+<span class="tag {{ 'ok' if p.status == 'gotowy' else 'bad' if p.status == 'blad' else '' }}">{{ {'czeka':'czytam OWU','gotowy':'karta gotowa','blad':'błąd'}.get(p.status, p.status) }}</span>
+<form method="post" action="{{ prefix }}/produkty/{{ p.id }}/usun"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Wyłącz</button></form></div>
+{% if p.blad %}<p class="err">{{ p.blad }}</p>{% endif %}
+{% if p.karta.ryzyka %}<table><tr><th>Ryzyko</th><th>Nazwa w OWU</th><th>Suma max</th><th>Karencja</th><th>Wyłączenia</th></tr>
+{% for code, r in p.karta.ryzyka.items() %}<tr><td>{{ R.LABEL.get(code, code) }}</td><td>{{ r.nazwa }}</td><td>{{ R.money(r.suma_max) if r.suma_max else '—' }}</td>
+<td>{{ (r.karencja_dni ~ ' dni') if r.karencja_dni else '—' }}</td><td class="small">{{ r.wylaczenia|join('; ') }}</td></tr>{% endfor %}</table>
+<p class="small mut">{% if p.karta.wiek_max %}Wiek wejścia do {{ p.karta.wiek_max }} lat. {% endif %}{{ p.karta.ankieta_medyczna }}</p>{% endif %}
+</div>{% endfor %}
+</div></body></html>

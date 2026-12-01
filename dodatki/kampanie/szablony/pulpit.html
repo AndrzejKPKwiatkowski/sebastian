@@ -1,0 +1,34 @@
+{% set tab = 'pulpit' %}{% include "_gora.html" %}
+<h1>Kampanie</h1>
+<p class="mut small">Poczta inPartners: {{ stan.poczta_ostatnio or 'jeszcze nie czytana' }} (folder Wysłane: {{ stan.poczta_wyslane_folder or '—' }}) ·
+kalendarz: {{ stan.kalendarz_ostatnio or '—' }}{% if stan.poczta_blad %} · <span class="tag bad">poczta: {{ stan.poczta_blad }}</span>{% endif %}
+{% if stan.kalendarz_blad %} · <span class="tag bad">kalendarz: {{ stan.kalendarz_blad }}</span>{% endif %}</p>
+
+<div class="grid">
+<div class="card{{ ' hl' if czeka }}"><div class="mut small">Odpowiedzi czekające na Twoją decyzję</div><div class="big">{{ czeka }}</div>
+<p class="small">{% for k, v in counts.items() if k not in ('autoodpowiedz','zly_adres') %}<a href="{{ prefix }}/odpowiedzi?f={{ k }}">{{ R.ETYKIETY.get(k, 'czeka na odczyt') }} {{ v }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+{% if counts.get('autoodpowiedz') or counts.get('zly_adres') %}<br><a href="{{ prefix }}/odpowiedzi?f=automaty" class="mut">automaty i zwrotki: {{ (counts.get('autoodpowiedz') or 0) + (counts.get('zly_adres') or 0) }}</a>{% endif %}</p>
+<a href="{{ prefix }}/odpowiedzi"><button class="main">Przejrzyj odpowiedzi</button></a></div>
+<div class="card"><div class="mut small">Do zrobienia (przypomnienia, po spotkaniach, ucichli)</div><div class="big">{{ todo_n }}</div>
+{% for t in todo %}<div class="small"><a href="{{ prefix }}/osoba?e={{ quote(t.osoba.email) }}">{{ t.osoba.nazwa or t.osoba.email }}</a> — {{ t.opis }}</div>{% endfor %}
+<p><a href="{{ prefix }}/do-zrobienia">Wszystko ›</a></p></div>
+</div>
+
+{% if props %}<div class="card hl"><h2>Nowe paczki maili — nazwij je, żeby śledzić</h2>
+<p class="small mut">Sebastian znalazł w Wysłanych serie podobnych maili. Nadaj nazwę, typ i cel albo ukryj, jeśli to nie kampania.</p>
+{% for k in props %}<form method="post" action="{{ prefix }}/kampania/{{ k.id }}/ustaw" class="row" style="border-top:1px solid var(--line);padding:8px 0">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="aktywna">
+<span class="small" style="min-width:260px"><b>{{ k.n }}</b> adresów · {{ k.pierwsza|dzien }}–{{ k.ostatnia|dzien }}<br><span class="mut">„{{ k.temat }}”</span></span>
+<input type="text" name="nazwa" value="{{ k.nazwa }}" size="28"><select name="typ">{% for t, v in R.TYPY.items() %}<option value="{{ t }}">{{ v[0] }}</option>{% endfor %}</select>
+cel: <input type="text" name="cel_liczba" size="3" placeholder="np. 3"> <input type="text" name="termin" size="10" placeholder="do kiedy">
+<button class="main small">Śledź</button> <a href="{{ prefix }}/kampania/{{ k.id }}">szczegóły</a></form>{% endfor %}</div>{% endif %}
+
+<h2 style="margin-top:22px">Aktywne kampanie</h2>
+{% if not camps %}<p class="mut">Jeszcze żadnej — gdy Sebastian przeczyta skrzynkę, nazwij paczki powyżej.</p>{% endif %}
+<div class="grid">{% for s in camps %}<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0"><a href="{{ prefix }}/kampania/{{ s.kampania.id }}">{{ s.kampania.nazwa }}</a></h2>
+<span class="tag">{{ R.TYPY[s.kampania.typ][0] }}</span></div>
+<p class="small mut">{{ s.wyslanych }} adresów · odpowiedzi {{ s.odpowiedzi_proc }}%{% if s.do_klientow %} · <span class="tag bad">{{ s.do_klientow }} do Twoich klientów</span>{% endif %}</p>
+<table class="funnel small">{% for f in s.lejek %}<tr><td style="width:46%">{{ f.nazwa }}</td><td style="width:14%"><b>{{ f.n }}</b></td><td><div class="bar"><i style="width:{{ f.proc if f.proc > 1 else (1 if f.n else 0) }}%"></i></div></td></tr>{% endfor %}</table>
+{% if s.cel %}<p class="small">Cel: {{ s.cel }} × „{{ s.cel_nazwa }}”{% if s.kampania.termin %} do {{ s.kampania.termin }}{% endif %} — <b>{{ s.osiagniete }}/{{ s.cel }}</b></p>
+<div class="bar"><i style="width:{{ s.proc_celu }}%"></i></div>{% endif %}</div>{% endfor %}</div>
+</div></body></html>

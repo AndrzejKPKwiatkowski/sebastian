@@ -1,0 +1,10 @@
+{% set tab = 'nw' %}{% include "_gora.html" %}
+<h1>Nie wysyłać</h1>
+<p class="mut">Osoby, które prosiły o wypisanie, adresy, które nie istnieją, i te dopisane ręcznie. Przed każdą wysyłką usuń je z listy odbiorców
+— <a href="{{ prefix }}/nie-wysylac.csv">pobierz plik</a> (razem z Twoimi klientami, do których kampanie nie powinny trafiać).</p>
+<div class="grid"><div class="card"><h2>Dopisz adresy</h2><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><textarea name="adresy" placeholder="adresy e-mail, po jednym w linii"></textarea><p><button class="main">Dopisz</button></p></form></div>
+<div class="card"><h2>Twoi klienci ({{ n_clients }})</h2><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="small mut">Wgraj eksport arkusza „Klienci” (CSV/TXT) — wystarczą adresy e-mail. Kampanie pokażą, gdy trafiły do klienta.</p>
+<input type="file" name="klienci" accept=".csv,.txt"> <button class="main">Wgraj</button></form></div></div>
+<div class="card"><table><tr><th>Adres</th><th>Powód</th><th>Od kiedy</th></tr>{% for r in rows %}<tr><td><a href="{{ prefix }}/osoba?e={{ quote(r.email) }}">{{ r.email }}</a></td><td class="small">{{ r.powod }}</td><td class="small mut">{{ r.kiedy }}</td></tr>{% endfor %}</table></div>
+</div></body></html>

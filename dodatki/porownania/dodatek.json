@@ -1,0 +1,59 @@
+{
+  "id": "porownania",
+  "nazwa": "Porównania ubezpieczeń",
+  "wersja": "1.1.0",
+  "rdzen": "2.38",
+  "opis": "Polisa klienta → ryzyka i sumy (lokalny model) → karty produktów z OWU → dane do kalkulatorów → wyceny → warianty z jednej firmy i „konstelacje” z kilku → propozycja dla klienta (PDF przewodni + ZIP z OWU i wycenami). Tylko w panelu Andrzeja; dane klienta zostają na Macu. 2.38: Sebastian sam loguje się do portali towarzystw (Warta, Vienna, Leadenhall, Generali i kolejne) — hasła w Pęku kluczy, kod z maila albo z SMS-a (pyta na WhatsAppie); nigdy nie wysyła wniosków.",
+  "domyslnie_wlaczony": true,
+  "tik_co_sekund": 20,
+  "uprawnienia": [
+    "model",
+    "whatsapp.wysylanie"
+  ],
+  "pomoc": [
+    "🔐 gdy Sebastian poprosi o *kod z SMS-a* do portalu towarzystwa — odpisz sam kod"
+  ],
+  "polecenia": [
+    {
+      "nazwa": "status",
+      "opis": "Ile spraw, wycen i produktów czeka / jest gotowych."
+    },
+    {
+      "nazwa": "przetworz",
+      "opis": "Przerób kolejkę od razu (np. przetworz 5) — normalnie dzieje się to w tle."
+    },
+    {
+      "nazwa": "owu",
+      "opis": "Dodaj OWU z pliku: owu ~/Downloads/owu.pdf \"Warta\" \"Warta Ochrona\"."
+    },
+    {
+      "nazwa": "przygotuj",
+      "opis": "Jednorazowo: instaluje Playwright i zapasową przeglądarkę do logowania w portalach."
+    },
+    {
+      "nazwa": "portale",
+      "opis": "Lista portali: kod (mail/SMS/brak), czy jest hasło, ostatnie logowanie."
+    },
+    {
+      "nazwa": "portal-haslo",
+      "opis": "Login i hasło do portalu → Pęk kluczy, np. portal-haslo warta."
+    },
+    {
+      "nazwa": "portal-dodaj",
+      "opis": "Nowy portal: portal-dodaj unum \"Unum\" https://… mail unum"
+    },
+    {
+      "nazwa": "zaloguj",
+      "opis": "Próba logowania: zaloguj warta | zaloguj wszystkie | dopisz --widac, żeby widzieć okno."
+    },
+    {
+      "nazwa": "nagraj",
+      "opis": "Loguje się i otwiera nagrywanie kalkulatora (plik dla Claude'a), np. nagraj warta."
+    }
+  ],
+  "ustawienia": {
+    "doradca": "Andrzej Kwiatkowski",
+    "max_firm": 3,
+    "kara_za_firme_zl": 5
+  }
+}
