@@ -21,7 +21,10 @@ kalendarz: {{ stan.kalendarz_ostatnio or '—' }}{% if stan.poczta_blad %} · <s
 <span class="small" style="min-width:260px"><b>{{ k.n }}</b> adresów · {{ k.pierwsza|dzien }}–{{ k.ostatnia|dzien }}<br><span class="mut">„{{ k.temat }}”</span></span>
 <input type="text" name="nazwa" value="{{ k.nazwa }}" size="28"><select name="typ">{% for t, v in R.TYPY.items() %}<option value="{{ t }}">{{ v[0] }}</option>{% endfor %}</select>
 cel: <input type="text" name="cel_liczba" size="3" placeholder="np. 3"> <input type="text" name="termin" size="10" placeholder="do kiedy">
-<button class="main small">Śledź</button> <a href="{{ prefix }}/kampania/{{ k.id }}">szczegóły</a></form>{% endfor %}</div>{% endif %}
+<button class="main small">Śledź osobno</button> <a href="{{ prefix }}/kampania/{{ k.id }}">szczegóły</a></form>
+{% if parents %}<form method="post" action="{{ prefix }}/kampania/{{ k.id }}/ustaw" class="row small" style="margin:-4px 0 8px 262px">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="aktywna"><input type="hidden" name="nazwa" value="{{ k.nazwa }}"><input type="hidden" name="typ" value="{{ k.typ }}">
+…albo to podkampania: <select name="rodzic">{% for p in parents %}<option value="{{ p.id }}">{{ p.nazwa }}</option>{% endfor %}</select><button class="small">Dołącz</button></form>{% endif %}{% endfor %}</div>{% endif %}
 
 <h2 style="margin-top:22px">Aktywne kampanie</h2>
 {% if not camps %}<p class="mut">Jeszcze żadnej — gdy Sebastian przeczyta skrzynkę, nazwij paczki powyżej.</p>{% endif %}
@@ -29,6 +32,7 @@ cel: <input type="text" name="cel_liczba" size="3" placeholder="np. 3"> <input t
 <span class="tag">{{ R.TYPY[s.kampania.typ][0] }}</span></div>
 <p class="small mut">{{ s.wyslanych }} adresów · odpowiedzi {{ s.odpowiedzi_proc }}%{% if s.do_klientow %} · <span class="tag bad">{{ s.do_klientow }} do Twoich klientów</span>{% endif %}</p>
 <table class="funnel small">{% for f in s.lejek %}<tr><td style="width:46%">{{ f.nazwa }}</td><td style="width:14%"><b>{{ f.n }}</b></td><td><div class="bar"><i style="width:{{ f.proc if f.proc > 1 else (1 if f.n else 0) }}%"></i></div></td></tr>{% endfor %}</table>
+{% if s.podkampanie %}<details class="small"><summary>{{ s.podkampanie|length }} podkampanii</summary><table>{% for p in s.podkampanie %}<tr><td><a href="{{ prefix }}/kampania/{{ p.id }}">{{ p.wariant or p.nazwa }}</a></td><td>{{ p.wyslanych }}</td><td class="mut">odp. {{ p.odpowiedzi_proc }}%</td></tr>{% endfor %}</table></details>{% endif %}
 {% if s.cel %}<p class="small">Cel: {{ s.cel }} × „{{ s.cel_nazwa }}”{% if s.kampania.termin %} do {{ s.kampania.termin }}{% endif %} — <b>{{ s.osiagniete }}/{{ s.cel }}</b></p>
 <div class="bar"><i style="width:{{ s.proc_celu }}%"></i></div>{% endif %}</div>{% endfor %}</div>
 </div></body></html>

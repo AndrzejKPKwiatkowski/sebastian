@@ -37,13 +37,14 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
     @app.route(prefix, endpoint="kampanie_pulpit")
     def home():
         with contextlib.closing(M.con(ctx)) as c:
-            camps = [S.stats(c, k["id"]) for k in c.execute("SELECT id FROM kampanie WHERE status='aktywna' ORDER BY ostatnia DESC")]
+            camps = [S.stats(c, k["id"]) for k in c.execute("SELECT id FROM kampanie WHERE status='aktywna' AND rodzic=0 ORDER BY ostatnia DESC")]
+            parents = [dict(r) for r in c.execute("SELECT id, nazwa FROM kampanie WHERE status='aktywna' AND rodzic=0 ORDER BY nazwa")]
             props = [dict(k, n=c.execute("SELECT COUNT(DISTINCT email) FROM wyslane WHERE kampania=?", (k["id"],)).fetchone()[0])
                      for k in c.execute("SELECT * FROM kampanie WHERE status='propozycja' ORDER BY ostatnia DESC")]
             todo = S.todo(c)
             _, counts = S.inbox(c, "wszystkie")
             info = {k: R.meta_get(c, k) for k in ("poczta_ostatnio", "poczta_blad", "kalendarz_ostatnio", "kalendarz_blad", "poczta_wyslane_folder")}
-        return page("pulpit.html", camps=camps, props=props, todo=todo[:8], todo_n=len(todo), counts=counts, stan=info,
+        return page("pulpit.html", parents=parents, camps=camps, props=props, todo=todo[:8], todo_n=len(todo), counts=counts, stan=info,
                     active=[k["kampania"] for k in camps])
 
     @app.route(prefix + "/odpowiedzi", endpoint="kampanie_odpowiedzi")
@@ -80,7 +81,8 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
             if not c.execute("SELECT 1 FROM kampanie WHERE id=?", (cid,)).fetchone():
                 abort(404)
             st = S.stats(c, cid)
-            where, args = ["o.email IN (SELECT email FROM wyslane WHERE kampania=?)"], [cid]
+            ids = R.family(c, cid)
+            where, args = [f"o.email IN (SELECT email FROM wyslane WHERE kampania IN ({','.join('?' * len(ids))}))"], list(ids)
             if etap:
                 where.append("o.etap=?")
                 args.append(etap)
@@ -96,8 +98,10 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
                                                  f"ORDER BY MAX(o.ostatni_od, o.ostatni_do, o.ostatnie_spotkanie) DESC, o.email LIMIT ? OFFSET ?",
                                                  args + [PAGE, (p - 1) * PAGE])]
             others = [dict(r) for r in c.execute("SELECT id, nazwa FROM kampanie WHERE id<>? AND status<>'ukryta' ORDER BY ostatnia DESC", (cid,))]
+            parents = [dict(r) for r in c.execute("SELECT id, nazwa FROM kampanie WHERE id<>? AND rodzic=0 AND status='aktywna' ORDER BY nazwa", (cid,))]
+            parent = c.execute("SELECT id, nazwa FROM kampanie WHERE id=?", (st["kampania"]["rodzic"],)).fetchone() if st["kampania"]["rodzic"] else None
         return page("kampania.html", s=st, k=st["kampania"], people=people, total=total, p=p, pages=(total - 1) // PAGE + 1,
-                    etap=etap, etykieta=etyk, q=q, others=others)
+                    etap=etap, etykieta=etyk, q=q, others=others, parents=parents, parent=dict(parent) if parent else None)
 
     @app.route(prefix + "/kampania/<int:cid>/ustaw", methods=["POST"], endpoint="kampanie_ustaw")
     def campaign_set(cid):
@@ -108,6 +112,15 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
                       (fm.get("nazwa", "").strip()[:100] or "Kampania", typ, fm.get("cel_etap") if fm.get("cel_etap") in R.stages(typ) else "",
                        int(fm.get("cel_liczba", "0").strip()) if fm.get("cel_liczba", "0").strip().isdigit() else 0,
                        fm.get("termin", "")[:20], fm.get("status") if fm.get("status") in ("aktywna", "ukryta", "propozycja") else "aktywna", cid))
+            if "rodzic" in fm:                                                    # 2.40: podkampania kampanii głównej
+                pid = int(fm.get("rodzic") or 0) if (fm.get("rodzic") or "0").isdigit() else 0
+                if pid and pid != cid and c.execute("SELECT 1 FROM kampanie WHERE id=? AND rodzic=0", (pid,)).fetchone() \
+                        and not c.execute("SELECT 1 FROM kampanie WHERE rodzic=?", (cid,)).fetchone():
+                    ptyp = c.execute("SELECT typ FROM kampanie WHERE id=?", (pid,)).fetchone()[0]
+                    c.execute("UPDATE kampanie SET rodzic=?, typ=?, status='aktywna' WHERE id=?", (pid, ptyp, cid))
+                elif not pid:
+                    c.execute("UPDATE kampanie SET rodzic=0 WHERE id=?", (cid,))
+            c.execute("UPDATE kampanie SET typ=? WHERE rodzic=?", (typ, cid))
             c.commit()
         return go(f"/kampania/{cid}", "Zapisane.")
 
@@ -129,9 +142,10 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
     @app.route(prefix + "/kampania/<int:cid>/eksport.csv", endpoint="kampanie_eksport")
     def campaign_csv(cid):
         with contextlib.closing(M.con(ctx)) as c:
+            ids = R.family(c, cid)
             rows = c.execute("SELECT o.email, o.nazwa, o.telefon, o.etap, o.etykieta, o.notatka, o.nastepny_krok, "
                              "(SELECT 1 FROM nie_wysylac n WHERE n.email=o.email) blok FROM osoby o "
-                             "WHERE o.email IN (SELECT email FROM wyslane WHERE kampania=?) ORDER BY o.email", (cid,)).fetchall()
+                             f"WHERE o.email IN (SELECT email FROM wyslane WHERE kampania IN ({','.join('?' * len(ids))})) ORDER BY o.email", ids).fetchall()
         out = io.StringIO()
         w = csv.writer(out, delimiter=";")
         w.writerow(["email", "nazwa", "telefon", "etap", "odpowiedź", "notatka", "następny krok", "nie wysyłać"])

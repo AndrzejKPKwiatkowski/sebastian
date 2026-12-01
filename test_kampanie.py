@@ -294,3 +294,75 @@ class Panel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Plan240(unittest.TestCase):
+    """2.40: kampanie główne z pliku wysyłki, warianty jako podkampanie (także małe paczki), liczone razem."""
+    BAT = '''@echo off & python -x "%~f0"
+KAMPANIE = json.loads(r"""[{"id": "posrednicy", "nazwa": "Rekrutacja – pośrednicy finansowi", "warianty": {"zaproszenie": ["Współpraca w pośrednictwie finansowym – Kraków", "treść"]}, "csv": "email\\nx@y.pl\\n"},
+{"id": "l4", "nazwa": "Prywatne L4 – szkolenia dla firm", "warianty": {"zespol": ["Prywatne L4 dla osób na B2B – bezpłatne szkolenie dla Waszego zespołu", "t"], "klienci": ["Prywatne L4 dla Waszych klientów na JDG – propozycja współpracy", "t"]}, "csv": ""}]""")
+'''
+
+    def test_import_groups_variants_under_main_campaigns(self):
+        plan = PO.plan_from_file(self.BAT)
+        self.assertEqual([p["id"] for p in plan], ["posrednicy", "l4"])
+        self.assertNotIn("csv", plan[0])                                        # bez list odbiorców
+        sent = [mail("a@inpartners.pl", f"p{i}@biuro{i}.pl", "Współpraca w pośrednictwie finansowym – Kraków", when=NOW - 5 * 86400) for i in range(16)]
+        sent += [mail("a@inpartners.pl", f"z{i}@it{i}.pl", "Prywatne L4 dla osób na B2B – bezpłatne szkolenie dla Waszego zespołu", when=NOW - 3 * 86400) for i in range(20)]
+        sent += [mail("a@inpartners.pl", f"k{i}@ksiegowa{i}.pl", "Prywatne L4 dla Waszych klientów na JDG – propozycja współpracy", when=NOW - 2 * 86400) for i in range(5)]
+        inbox = [mail("k1@ksiegowa1.pl", "a@inpartners.pl", "Re: Prywatne L4 dla Waszych klientów na JDG – propozycja współpracy", "Ile to kosztuje?", NOW - 3600)]
+        c = R.db(Path(tempfile.mkdtemp()) / "k.sqlite3")
+        PO.scan(c, lambda a: FakeIMAP(sent, inbox), {"user": "a@inpartners.pl"})
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM kampanie").fetchone()[0], 2)      # przed importem: 2 propozycje (5 maili — za mało)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM odpowiedzi").fetchone()[0], 0)     # odpowiedź spoza kampanii jeszcze nie łapana
+        mains, subs = PO.import_plan(c, plan)
+        self.assertEqual((mains, subs), (2, 1))                                 # 2 główne; 1 nowa podkampania, 2 przejęte z propozycji
+        tops = {r["nazwa"]: r["typ"] for r in c.execute("SELECT * FROM kampanie WHERE rodzic=0")}
+        self.assertEqual(tops, {"Rekrutacja – pośrednicy finansowi": "rekrutacja", "Prywatne L4 – szkolenia dla firm": "szkolenia"})
+        l4 = c.execute("SELECT id FROM kampanie WHERE klucz='plan:l4'").fetchone()[0]
+        st = S.stats(c, l4)
+        self.assertEqual(st["wyslanych"], 25)
+        self.assertEqual(sorted((p["wariant"], p["wyslanych"]) for p in st["podkampanie"]), [("klienci", 5), ("zespol", 20)])
+        PO.scan(c, lambda a: FakeIMAP(sent, inbox + [mail("k2@ksiegowa2.pl", "a@inpartners.pl", "Re: x", "Chętnie", NOW - 60)]), {"user": "a@inpartners.pl"})
+        self.assertIn("k2@ksiegowa2.pl", {r[0] for r in c.execute("SELECT email FROM odpowiedzi")})   # mała podkampania już śledzona
+        self.assertEqual(PO.import_plan(c, plan), (0, 0))                       # ponowny import nic nie dubluje
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM kampanie").fetchone()[0], 5)
+
+    def test_panel_shows_sub_campaigns_and_attach(self):
+        from flask import Flask
+        from dodatki.kampanie import web
+        ctx = Ctx(Path(tempfile.mkdtemp()) / "kampanie")
+        with contextlib.closing(M.con(ctx)) as c:
+            sent = [mail("a@inpartners.pl", f"z{i}@it{i}.pl", "Prywatne L4 dla osób na B2B – bezpłatne szkolenie dla Waszego zespołu") for i in range(20)]
+            sent += [mail("a@inpartners.pl", f"q{i}@q{i}.pl", "Inny mailing do firm w Krakowie") for i in range(16)]
+            PO.scan(c, lambda a: FakeIMAP(sent, []), {"user": "a@inpartners.pl"})
+            PO.import_plan(c, PO.plan_from_file(self.BAT))
+            other = c.execute("SELECT id FROM kampanie WHERE status='propozycja'").fetchone()[0]
+            l4 = c.execute("SELECT id FROM kampanie WHERE klucz='plan:l4'").fetchone()[0]
+        app = Flask(__name__)
+        app.secret_key = "x"
+        web.register(app, ctx)
+        cl = app.test_client()
+        with cl.session_transaction() as s:
+            s["csrf"] = "t"
+        home = cl.get("/kampanie").get_data(as_text=True)
+        self.assertIn("Prywatne L4 – szkolenia dla firm", home)
+        self.assertIn("podkampanii", home)
+        self.assertIn("albo to podkampania", home)
+        cl.post(f"/kampanie/kampania/{other}/ustaw", data={"csrf": "t", "nazwa": "Inny", "typ": "klienci", "status": "aktywna", "rodzic": str(l4)})
+        with contextlib.closing(M.con(ctx)) as c:
+            self.assertEqual(c.execute("SELECT rodzic, typ FROM kampanie WHERE id=?", (other,)).fetchone()[:], (l4, "szkolenia"))
+            self.assertEqual(S.stats(c, l4)["wyslanych"], 36)
+        page = cl.get(f"/kampanie/kampania/{l4}").get_data(as_text=True)
+        self.assertIn("Podkampanie", page)
+        self.assertIn("Podkampania kampanii", cl.get(f"/kampanie/kampania/{other}").get_data(as_text=True))
+
+    def test_old_database_gets_new_columns(self):
+        p = Path(tempfile.mkdtemp()) / "k.sqlite3"
+        old = sqlite3.connect(p)
+        old.execute("CREATE TABLE kampanie(id INTEGER PRIMARY KEY, klucz TEXT UNIQUE, nazwa TEXT, typ TEXT DEFAULT 'rekrutacja', status TEXT DEFAULT 'propozycja', "
+                    "cel_etap TEXT DEFAULT '', cel_liczba INTEGER DEFAULT 0, termin TEXT DEFAULT '', temat TEXT DEFAULT '', pierwsza REAL DEFAULT 0, ostatnia REAL DEFAULT 0, utworzono TEXT)")
+        old.commit()
+        old.close()
+        c = R.db(p)
+        self.assertTrue({"rodzic", "wariant"} <= {r[1] for r in c.execute("PRAGMA table_info(kampanie)")})

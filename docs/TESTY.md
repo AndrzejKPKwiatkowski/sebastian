@@ -508,3 +508,7 @@ staż z dat; ponowne wgranie danych 2.18 nie nadpisuje poprawek Agi.
 # Weryfikacja 2.39
 
 `test_kampanie` (udawany serwer IMAP, CalDAV i baza WhatsAppa): kampania z personalizowanych tematów, odbiorcy, odpowiedzi (także z innego adresu), zwrotki i automaty, newsletter i poczta prywatna pominięte, etykiety, lista „nie wysyłać”, nic nie znika bez decyzji, automatyczne odhaczenie po Twoim mailu, lejek i cel, szkic, poranna linijka; kalendarz (principal → home → kalendarze → wydarzenia), dopasowanie po adresie i nazwisku, złe hasło; WhatsApp po numerze i nazwie czatu, bez grup, bez dubli; panel: pulpit, nazwanie kampanii, odpowiedzi i decyzje, osoba, etap ręcznie, CSV; brak zakładki u Agi.
+
+# Weryfikacja 2.40
+
+`test_kampanie.Plan240`: plan ze skryptu wysyłki (bez odbiorców), import → kampanie główne z typem, warianty jako podkampanie (przejęte propozycje + mała paczka poniżej progu), odpowiedź z małej paczki łapana po imporcie, statystyki łączne, ponowny import bez dubli; panel: pulpit z podkampaniami, „Dołącz” nowej paczki, strona kampanii głównej i podkampanii; migracja starej bazy.
