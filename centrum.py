@@ -39,6 +39,8 @@ def kafelki():
          "url": c.get("rekrutacja", ""), "port": 8790},
         {"id": "sebastian", "nazwa": "Sebastian", "opis": "Panel główny: poczta, sprawy, nauka, WhatsApp",
          "url": c.get("sebastian", ""), "port": 8765},
+        {"id": "kampanie", "nazwa": "Kampanie", "opis": "Mailingi: odpowiedzi, lejek, cele — nic nie umyka",
+         "url": (c.get("sebastian", "").rstrip("/") + "/kampanie") if c.get("sebastian") else "", "port": 8765},
         {"id": "gwaranci", "nazwa": "Gwaranci Feniks", "opis": "Spotkania gwaranckie zespołu",
          "url": c.get("gwaranci", ""), "port": 8791},
         {"id": "terminal", "nazwa": "Terminal", "opis": "Pełny zsh na tym Macu",
@@ -117,7 +119,7 @@ STRONA = r"""<!doctype html>
 </main>
 <script>
 const KAFELKI = __KAFELKI__;
-const ZNAKI = { rekrutacja:"R", sebastian:"S", gwaranci:"G", terminal:">_", aktualizacje:"⟳" };
+const ZNAKI = { rekrutacja:"R", sebastian:"S", kampanie:"K", gwaranci:"G", terminal:">_", aktualizacje:"⟳" };
 
 function render(stan) {
   const grid = document.getElementById("grid");

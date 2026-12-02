@@ -512,3 +512,7 @@ staż z dat; ponowne wgranie danych 2.18 nie nadpisuje poprawek Agi.
 # Weryfikacja 2.40
 
 `test_kampanie.Plan240`: plan ze skryptu wysyłki (bez odbiorców), import → kampanie główne z typem, warianty jako podkampanie (przejęte propozycje + mała paczka poniżej progu), odpowiedź z małej paczki łapana po imporcie, statystyki łączne, ponowny import bez dubli; panel: pulpit z podkampaniami, „Dołącz” nowej paczki, strona kampanii głównej i podkampanii; migracja starej bazy.
+
+# Weryfikacja 2.40.1
+
+`test_kampanie.CentrumTile`: w Centrum dokładnie jeden kafelek „Kampanie” (po „Sebastianie”), adres panelu + /kampanie, bez osobnego kafelka Porównań.
