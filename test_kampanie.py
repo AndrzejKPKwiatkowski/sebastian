@@ -366,3 +366,16 @@ KAMPANIE = json.loads(r"""[{"id": "posrednicy", "nazwa": "Rekrutacja – pośred
         old.close()
         c = R.db(p)
         self.assertTrue({"rodzic", "wariant"} <= {r[1] for r in c.execute("PRAGMA table_info(kampanie)")})
+
+
+class CentrumTile(unittest.TestCase):
+    def test_one_kampanie_tile_in_centrum(self):
+        from unittest.mock import patch
+        import centrum
+        with patch.object(centrum, "cfg", lambda: {"sebastian": "https://mac-studio-ai.tail.ts.net:8765/", "rekrutacja": "http://x:8790"}):
+            tiles = centrum.kafelki()
+        k = [t for t in tiles if t["id"] == "kampanie"]
+        self.assertEqual(len(k), 1)
+        self.assertEqual(k[0]["url"], "https://mac-studio-ai.tail.ts.net:8765/kampanie")
+        self.assertEqual([t["id"] for t in tiles][:3], ["rekrutacja", "sebastian", "kampanie"])
+        self.assertNotIn("porownania", [t["id"] for t in tiles])
