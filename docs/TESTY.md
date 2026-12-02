@@ -516,3 +516,7 @@ staż z dat; ponowne wgranie danych 2.18 nie nadpisuje poprawek Agi.
 # Weryfikacja 2.40.1
 
 `test_kampanie.CentrumTile`: w Centrum dokładnie jeden kafelek „Kampanie” (po „Sebastianie”), adres panelu + /kampanie, bez osobnego kafelka Porównań.
+
+# Weryfikacja 2.40.2
+
+`test_kampanie.OddHeaders2402`: surowe nagłówki UTF-8 (adresat i temat z polskimi znakami) → poprawny odbiorca i kampania; zepsuta data nie zatrzymuje czytania; „do zrobienia” pomija nienazwane paczki.

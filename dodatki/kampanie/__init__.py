@@ -65,6 +65,7 @@ def work(ctx, force=False):
         if force or due(c, "t_poczta", 60 * int(st.get("poczta_co_minut", 10))):
             try:
                 report["poczta"] = PO.scan(c, _sb().connect, mail_account(ctx))
+                R.meta_set(c, "poczta_blad", "")
             except Exception as e:
                 R.meta_set(c, "poczta_blad", f"{R.stamp()}: {type(e).__name__}: {str(e)[:200]}")
                 c.commit()
