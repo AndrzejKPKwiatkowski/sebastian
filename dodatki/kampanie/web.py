@@ -43,7 +43,7 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
                      for k in c.execute("SELECT * FROM kampanie WHERE status='propozycja' ORDER BY ostatnia DESC")]
             todo = S.todo(c)
             _, counts = S.inbox(c, "wszystkie")
-            info = {k: R.meta_get(c, k) for k in ("poczta_ostatnio", "poczta_blad", "kalendarz_ostatnio", "kalendarz_blad", "poczta_wyslane_folder")}
+            info = {k: R.meta_get(c, k) for k in ("poczta_ostatnio", "poczta_blad", "kalendarz_ostatnio", "kalendarz_blad", "poczta_wyslane_folder", "poczta_pominiete")}
         return page("pulpit.html", parents=parents, camps=camps, props=props, todo=todo[:8], todo_n=len(todo), counts=counts, stan=info,
                     active=[k["kampania"] for k in camps])
 
@@ -121,6 +121,8 @@ def register(app, ctx, prefix="/kampanie", back=("/", "← Panel Sebastiana")):
                 elif not pid:
                     c.execute("UPDATE kampanie SET rodzic=0 WHERE id=?", (cid,))
             c.execute("UPDATE kampanie SET typ=? WHERE rodzic=?", (typ, cid))
+            from . import poczta as PO
+            PO.group(c)                                                           # 2.40.2: nowo śledzona → ludzie od razu w kampanii
             c.commit()
         return go(f"/kampania/{cid}", "Zapisane.")
 

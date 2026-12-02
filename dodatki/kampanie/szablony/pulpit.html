@@ -1,7 +1,7 @@
 {% set tab = 'pulpit' %}{% include "_gora.html" %}
 <h1>Kampanie</h1>
 <p class="mut small">Poczta inPartners: {{ stan.poczta_ostatnio or 'jeszcze nie czytana' }} (folder Wysłane: {{ stan.poczta_wyslane_folder or '—' }}) ·
-kalendarz: {{ stan.kalendarz_ostatnio or '—' }}{% if stan.poczta_blad %} · <span class="tag bad">poczta: {{ stan.poczta_blad }}</span>{% endif %}
+kalendarz: {{ stan.kalendarz_ostatnio or '—' }}{% if stan.poczta_pominiete %} · pominięte nieczytelne maile: {{ stan.poczta_pominiete }}{% endif %}{% if stan.poczta_blad %} · <span class="tag bad">poczta: {{ stan.poczta_blad }}</span>{% endif %}
 {% if stan.kalendarz_blad %} · <span class="tag bad">kalendarz: {{ stan.kalendarz_blad }}</span>{% endif %}</p>
 
 <div class="grid">
@@ -24,7 +24,10 @@ cel: <input type="text" name="cel_liczba" size="3" placeholder="np. 3"> <input t
 <button class="main small">Śledź osobno</button> <a href="{{ prefix }}/kampania/{{ k.id }}">szczegóły</a></form>
 {% if parents %}<form method="post" action="{{ prefix }}/kampania/{{ k.id }}/ustaw" class="row small" style="margin:-4px 0 8px 262px">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="aktywna"><input type="hidden" name="nazwa" value="{{ k.nazwa }}"><input type="hidden" name="typ" value="{{ k.typ }}">
-…albo to podkampania: <select name="rodzic">{% for p in parents %}<option value="{{ p.id }}">{{ p.nazwa }}</option>{% endfor %}</select><button class="small">Dołącz</button></form>{% endif %}{% endfor %}</div>{% endif %}
+…albo to podkampania: <select name="rodzic">{% for p in parents %}<option value="{{ p.id }}">{{ p.nazwa }}</option>{% endfor %}</select><button class="small">Dołącz</button></form>{% endif %}
+<form method="post" action="{{ prefix }}/kampania/{{ k.id }}/ustaw" class="row small" style="margin:-4px 0 8px 262px">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="status" value="ukryta"><input type="hidden" name="nazwa" value="{{ k.nazwa }}"><input type="hidden" name="typ" value="{{ k.typ }}">
+…albo to nie kampania (np. maile do klientów): <button class="small">Ukryj</button></form>{% endfor %}</div>{% endif %}
 
 <h2 style="margin-top:22px">Aktywne kampanie</h2>
 {% if not camps %}<p class="mut">Jeszcze żadnej — gdy Sebastian przeczyta skrzynkę, nazwij paczki powyżej.</p>{% endif %}

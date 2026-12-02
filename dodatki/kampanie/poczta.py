@@ -21,9 +21,26 @@ def dec(v):
     return str(v or "")
 
 
+def h(msg, name, default=""):
+    """Nagłówek zawsze jako tekst (surowe 8-bitowe nagłówki przychodzą jako obiekt Header)."""
+    v = msg.get(name) if msg is not None else None
+    if v is None:
+        return default
+    if not isinstance(v, str):                                             # surowe 8 bitów (np. polskie znaki bez kodowania)
+        for k, raw in getattr(msg, "_headers", []):
+            if k.lower() == name.lower() and isinstance(raw, str):
+                b = raw.encode("utf-8", "surrogateescape")
+                for enc in ("utf-8", "cp1250", "iso-8859-2"):
+                    with contextlib.suppress(UnicodeDecodeError):
+                        return b.decode(enc)
+    with contextlib.suppress(Exception):
+        return str(v)
+    return default
+
+
 def when(msg):
     with contextlib.suppress(Exception):
-        return email.utils.parsedate_to_datetime(msg.get("Date")).timestamp()
+        return email.utils.parsedate_to_datetime(h(msg, "Date")).timestamp()
     return time.time()
 
 
@@ -154,10 +171,24 @@ def scan_sent(c, m, folder, me=""):
     n, top = 0, 0
     for uid, size, msg in fetch_headers(m, ids):
         top = max(top, uid)
-        mid = (msg.get("Message-ID") or f"<uid{uid}@wyslane>").strip()
-        subj = dec(msg.get("Subject"))
+        try:
+            n += _sent_one(c, uid, msg, me)
+        except Exception:                                                  # jeden dziwny mail nie zatrzymuje czytania
+            R.meta_set(c, "poczta_pominiete", int(R.meta_get(c, "poczta_pominiete", "0") or 0) + 1)
+    if top:
+        R.meta_set(c, key, f"{top}|{validity}")
+    group(c)
+    c.commit()
+    return n
+
+
+def _sent_one(c, uid, msg, me):
+    n = 0
+    if True:
+        mid = (h(msg, "Message-ID") or f"<uid{uid}@wyslane>").strip()
+        subj = dec(h(msg, "Subject"))
         ts = when(msg)
-        rcpts = email.utils.getaddresses([msg.get("To", ""), msg.get("Cc", "")])
+        rcpts = email.utils.getaddresses([h(msg, "To", ""), h(msg, "Cc", "")])
         for name, addr in rcpts:
             addr = R.norm_email(addr)
             if not addr or addr == me:
@@ -167,10 +198,6 @@ def scan_sent(c, m, folder, me=""):
                 c.execute("INSERT OR IGNORE INTO wyslane(msgid,kiedy,email,nazwa,temat,klucz) VALUES(?,?,?,?,?,?)",
                           (mid + ("" if len(rcpts) == 1 else "#" + addr), ts, addr, dec(name)[:80], subj[:200], k))
                 n += 1
-    if top:
-        R.meta_set(c, key, f"{top}|{validity}")
-    group(c)
-    c.commit()
     return n
 
 
@@ -192,7 +219,7 @@ def group(c, min_size=None):
               "WHERE kampania=0 AND klucz<>'' AND klucz IN (SELECT klucz FROM kampanie)")
     # osoby z kampanii (kampanie scalone przez Andrzeja wskazują docelową przez status 'scalona:<id>')
     for r in c.execute("SELECT w.email, MAX(w.nazwa) nazwa, MAX(w.kiedy) kiedy, w.kampania FROM wyslane w JOIN kampanie k ON k.id=w.kampania "
-                       "WHERE w.rodzaj='kampania' AND k.status<>'ukryta' GROUP BY w.email").fetchall():
+                       "WHERE w.rodzaj='kampania' AND k.status<>'ukryta' GROUP BY w.email").fetchall():     # propozycje też — żeby żadna odpowiedź nie umknęła
         c.execute("INSERT OR IGNORE INTO osoby(email,nazwa,kampania,zmieniono) VALUES(?,?,?,?)", (r["email"], r["nazwa"], r["kampania"], R.stamp()))
         c.execute("UPDATE osoby SET kampania=CASE WHEN kampania=0 THEN ? ELSE kampania END, nazwa=CASE WHEN nazwa='' THEN ? ELSE nazwa END WHERE email=?",
                   (r["kampania"], r["nazwa"], r["email"]))
@@ -264,43 +291,53 @@ def scan_inbox(c, m, folder="INBOX"):
     n, top = 0, 0
     for uid, size, head in fetch_headers(m, ids):
         top = max(top, uid)
-        frm = R.norm_email(head.get("From"))
-        refs = re.findall(r"<[^>]+>", (head.get("In-Reply-To") or "") + " " + (head.get("References") or ""))
+        try:
+            n += _inbox_one(c, m, uid, size, head, known)
+        except Exception:
+            R.meta_set(c, "poczta_pominiete", int(R.meta_get(c, "poczta_pominiete", "0") or 0) + 1)
+    if top:
+        R.meta_set(c, key, f"{top}|{validity}")
+    c.commit()
+    return n
+
+
+def _inbox_one(c, m, uid, size, head, known):
+    n = 0
+    if True:
+        frm = R.norm_email(h(head, "From"))
+        refs = re.findall(r"<[^>]+>", (h(head, "In-Reply-To") or "") + " " + (h(head, "References") or ""))
         who = frm if frm in known else ""
         if not who and refs:
             r = c.execute(f"SELECT w.email FROM wyslane w JOIN osoby o ON o.email=w.email WHERE w.msgid IN ({','.join('?' * len(refs))}) LIMIT 1", refs).fetchone()
             who = r[0] if r else ""
-        subj = dec(head.get("Subject"))
+        subj = dec(h(head, "Subject"))
         if not who and frm and REPLY_SUBJ.match(R.plain(subj)):            # odpisał(a) z innego adresu na temat kampanii
-            k = campaign_key(REPLY_SUBJ.sub("", subj), dec(head.get("From")), frm)
+            k = campaign_key(REPLY_SUBJ.sub("", subj), dec(h(head, "From")), frm)
             camp = c.execute("SELECT id FROM kampanie WHERE klucz=?", (k,)).fetchone() if k else None
             if camp:
                 c.execute("INSERT OR IGNORE INTO osoby(email,nazwa,kampania,zmieniono) VALUES(?,?,?,?)",
-                          (frm, dec(email.utils.parseaddr(head.get("From") or "")[0])[:80], camp[0], R.stamp()))
+                          (frm, dec(email.utils.parseaddr(h(head, "From") or "")[0])[:80], camp[0], R.stamp()))
                 c.execute("INSERT OR IGNORE INTO wyslane(msgid,kiedy,email,temat,klucz,kampania,rodzaj) VALUES(?,?,?,?,?,?,'kampania')",
                           (f"<z-innego-adresu:{frm}>", when(head), frm, subj[:200], k, camp[0]))
                 known.add(frm)
                 who = frm
-        bounce = bool(DAEMON.search(head.get("From") or "") or BOUNCE_SUBJ.search(subj))
+        bounce = bool(DAEMON.search(h(head, "From") or "") or BOUNCE_SUBJ.search(subj))
         if not who and not bounce:
-            continue
+            return n
         msg = fetch_full(m, uid) if size < 3_000_000 else head
         text = body_text(msg) if msg is not None else ""
         if bounce:
             failed = [e for e in (R.norm_email(x) for x in R.EMAIL.findall(text)) if e in known and e != frm]
             for e in dict.fromkeys(failed):
                 c.execute("INSERT OR IGNORE INTO odpowiedzi(msgid,email,kiedy,temat,tresc,auto,etykieta,status) VALUES(?,?,?,?,?,?,?,?)",
-                          (f"{head.get('Message-ID') or uid}#{e}", e, when(head), subj[:200], "Zwrotka: adres nie istnieje.", 1, "zly_adres", "czeka"))
+                          (f"{h(head, 'Message-ID') or uid}#{e}", e, when(head), subj[:200], "Zwrotka: adres nie istnieje.", 1, "zly_adres", "czeka"))
                 n += 1
-            continue
-        auto = bool(head.get("Auto-Submitted", "no").lower() not in ("", "no") or head.get("X-Autoreply") or head.get("X-Autorespond")
+            return n
+        auto = bool(h(head, "Auto-Submitted", "no").lower() not in ("", "no") or h(head, "X-Autoreply") or h(head, "X-Autorespond")
                     or AUTO_SUBJ.search(subj))
         c.execute("INSERT OR IGNORE INTO odpowiedzi(msgid,email,kiedy,temat,tresc,auto,status) VALUES(?,?,?,?,?,?,?)",
-                  ((head.get("Message-ID") or f"<uid{uid}@odebrane>").strip(), who, when(head), subj[:200], strip_quote(text)[:4000], int(auto), "czeka"))
+                  ((h(head, "Message-ID") or f"<uid{uid}@odebrane>").strip(), who, when(head), subj[:200], strip_quote(text)[:4000], int(auto), "czeka"))
         n += 1
-    if top:
-        R.meta_set(c, key, f"{top}|{validity}")
-    c.commit()
     return n
 
 

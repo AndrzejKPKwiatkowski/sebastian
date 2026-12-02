@@ -157,6 +157,8 @@ class Mailbox(unittest.TestCase):
 
     def test_todo_auto_handled_stats_goal_and_draft(self):
         S.label_pending(self.c, lambda p: self.ctx.ask(p))
+        self.assertEqual(S.todo(self.c, NOW), [])                             # propozycja (jeszcze nie śledzona) nie zaśmieca „do zrobienia”
+        self.c.execute("UPDATE kampanie SET status='aktywna'")
         todo = S.todo(self.c, NOW)
         kinds = {t["osoba"]["email"]: t["rodzaj"] for t in todo}
         self.assertEqual(kinds.get("jan0.kowalski0@firma0.pl"), "odpisz")
@@ -379,3 +381,27 @@ class CentrumTile(unittest.TestCase):
         self.assertEqual(k[0]["url"], "https://mac-studio-ai.tail.ts.net:8765/kampanie")
         self.assertEqual([t["id"] for t in tiles][:3], ["rekrutacja", "sebastian", "kampanie"])
         self.assertNotIn("porownania", [t["id"] for t in tiles])
+
+
+class OddHeaders2402(unittest.TestCase):
+    """2.40.2: surowe 8-bitowe nagłówki (obiekt Header) i jeden zepsuty mail nie zatrzymują czytania skrzynki."""
+    class Raw:
+        def __init__(self, b):
+            self.b = b
+
+        def as_bytes(self):
+            return self.b
+
+    def test_raw_8bit_headers_and_broken_mail(self):
+        sent = [mail("a@inpartners.pl", f"p{i}@biuro{i}.pl", "Współpraca w pośrednictwie finansowym – Kraków") for i in range(16)]
+        sent.append(self.Raw("From: a@inpartners.pl\r\nTo: Józef Żółć <jozef@firma.pl>\r\nSubject: Współpraca w pośrednictwie finansowym – Kraków\r\n"
+                             "Date: Mon, 30 Nov 2026 10:00:00 +0100\r\nMessage-ID: <raw1@x>\r\n\r\nTreść".encode("utf-8")))
+        inbox = [self.Raw("From: Józef Żółć <jozef@firma.pl>\r\nTo: a@inpartners.pl\r\nSubject: Re: Współpraca – chętnie porozmawiam\r\n"
+                          "Auto-Submitted: no\r\nDate: Tue, 1 Dec 2026 10:00:00 +0100\r\nMessage-ID: <raw2@x>\r\n\r\nChętnie, zadzwonię.".encode("utf-8")),
+                 self.Raw(b"From: p1@biuro1.pl\r\nDate: zepsuta data\r\nSubject: Re: x\r\n\r\nOK")]
+        c = R.db(Path(tempfile.mkdtemp()) / "k.sqlite3")
+        a, b = PO.scan(c, lambda acc: FakeIMAP(sent, inbox), {"user": "a@inpartners.pl"})
+        self.assertEqual(a, 17)
+        self.assertIn("jozef@firma.pl", {r[0] for r in c.execute("SELECT email FROM osoby")})
+        self.assertEqual({r[0] for r in c.execute("SELECT email FROM odpowiedzi")}, {"jozef@firma.pl", "p1@biuro1.pl"})
+        self.assertEqual(R.meta_get(c, "poczta_blad", ""), "")

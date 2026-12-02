@@ -136,7 +136,8 @@ def todo(c, now=None):
     now = now or time.time()
     out = []
     for o in c.execute("SELECT o.*, k.nazwa kn, k.typ FROM osoby o LEFT JOIN kampanie k ON k.id=o.kampania "
-                       "WHERE o.etap NOT IN ('odmowa','zly_adres') AND (o.ostatni_od>0 OR o.ostatnie_spotkanie>0 OR o.odlozone_do>0)"):
+                       "WHERE o.etap NOT IN ('odmowa','zly_adres') AND (o.ostatni_od>0 OR o.ostatnie_spotkanie>0 OR o.odlozone_do>0) "
+                       "AND k.status='aktywna'"):                                # 2.40.2: tylko śledzone kampanie (nie propozycje)
         o = dict(o)
         last_out = o["ostatni_do"]
         final = o["etap"] == R.stages(o["typ"] or "rekrutacja")[-1]
