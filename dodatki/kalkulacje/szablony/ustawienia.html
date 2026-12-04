@@ -11,26 +11,26 @@ Bez hasła Sebastian otworzy okno i poczeka, aż zalogujesz się sam. Sprawdzeni
 <tr><td><b>Simplea</b> — strona po zalogowaniu</td><td><input type="text" name="simplea_url" value="{{ st.simplea_url }}" style="width:100%"></td></tr>
 <tr><td>Simplea — id zapisanej kalkulacji-szablonu (z adresu <span class="mut">cover-adjust?id=…</span>). Szablon nie jest nadpisywany.</td>
 <td><input type="text" name="simplea_szablon" value="{{ st.simplea_szablon }}" style="width:100%"></td></tr>
-<tr><td><b>Leadenhall</b> — formularz „Nowa kalkulacja” Utrata Dochodu</td><td><input type="text" name="leadenhall_url" value="{{ st.leadenhall_url }}" style="width:100%"></td></tr>
+<tr><td><b>Leadenhall</b> — pulpit LIS (SquareLife — życie liczy się bez otwierania formularza)</td><td><input type="text" name="leadenhall_url" value="{{ st.leadenhall_url }}" style="width:100%"></td></tr>
 <tr><td>Pokazuj okna przeglądarki (potrzebne do ręcznego logowania)</td><td><input type="checkbox" name="okno_przegladarki" {{ 'checked' if st.okno_przegladarki }}></td></tr>
 <tr><td>Doradca na slajdach</td><td><input type="text" name="doradca" value="{{ st.doradca }}"></td></tr></table></div>
 <div class="card"><h2>Sumy domyślne (gdy planer nie wpisze ich z analizy)</h2><table>
 <tr><td style="width:34%">Choroby — poważne zachorowanie</td><td><input type="text" name="cel_pz" value="{{ st.cel_pz }}"></td></tr>
 <tr><td>Uszczerbek NW</td><td><input type="text" name="cel_tu" value="{{ st.cel_tu }}"></td></tr>
 <tr><td>Życie (przy kredycie: wysokość kredytu)</td><td><input type="text" name="cel_zycie" value="{{ st.cel_zycie }}"></td></tr>
-<tr><td>L4 — świadczenie miesięczne (Leadenhall) / trwała niezdolność</td><td><input type="text" name="cel_l4" value="{{ st.cel_l4 }}" style="width:90px"> <input type="text" name="lh_trwala" value="{{ st.lh_trwala }}" style="width:110px"></td></tr>
+<tr><td>Leadenhall SquareLife — kod zawodu, gdy nie da się dobrać z nazwy</td><td><input type="text" name="lh_zawod_zycie" value="{{ st.lh_zawod_zycie }}" style="width:220px"></td></tr>
 <tr><td>Vie na Życie — pobyt w szpitalu, zł za dzień (0 = tylko gdy planer wpisze „szpital” w dodatkowych ryzykach)</td><td><input type="text" name="vienna_szpital" value="{{ st.vienna_szpital }}" style="width:70px"></td></tr></table></div>
 <div class="card"><h2>Poziomy sum liczone w portalach (% sumy z analizy)</h2><table>
 <tr><td style="width:34%">Choroby</td><td><input type="text" name="poziomy_pz" value="{{ st.poziomy_pz }}"></td></tr>
 <tr><td>Uszczerbek</td><td><input type="text" name="poziomy_tu" value="{{ st.poziomy_tu }}"></td></tr>
 <tr><td>Życie</td><td><input type="text" name="poziomy_zycie" value="{{ st.poziomy_zycie }}"></td></tr>
-<tr><td>L4</td><td><input type="text" name="poziomy_l4" value="{{ st.poziomy_l4 }}"></td></tr></table>
+<tr><td>Leadenhall — dokładka na życie</td><td><input type="text" name="poziomy_lh" value="{{ st.poziomy_lh }}"></td></tr></table>
 <p class="small mut">Poziom ponad 100 % służy wariantowi Rozszerzonemu. Każda kombinacja to osobne przeliczenie — w Warcie ok. 15 s; domyślnie 18 kombinacji na osobę (ok. 4–5 min).</p></div>
 <div class="card"><h2>Trzy warianty</h2><table>
 <tr><td style="width:34%">Rozszerzony — o ile może przekroczyć budżet klienta</td><td><input type="text" name="rozszerzony_proc" value="{{ st.rozszerzony_proc }}" style="width:60px"> %</td></tr>
 <tr><td>Budżetowy — jaka część budżetu</td><td><input type="text" name="budzetowy_proc" value="{{ st.budzetowy_proc }}" style="width:60px"> %</td></tr>
 <tr><td>Co daje szablon Simplei (gdy portal nie poda sum): życie / choroby / uszczerbek</td><td><input type="text" name="simplea_zycie" value="{{ st.simplea_zycie }}" style="width:90px">
 <input type="text" name="simplea_pz" value="{{ st.simplea_pz }}" style="width:90px"> <input type="text" name="simplea_tu" value="{{ st.simplea_tu }}" style="width:90px"></td></tr></table>
-<p class="small mut">Ocena ochrony: choroby ×3, uszczerbek ×3, życie ×2, L4 ×2 — każde ryzyko najwyżej do 100 % sumy z analizy. Dopasowany = najbliżej sum z analizy w budżecie, najtaniej (★). Rozszerzony może iść ponad analizę.</p></div>
+<p class="small mut">Ocena ochrony: choroby ×3, uszczerbek ×3, życie ×2 — każde ryzyko najwyżej do 100 % sumy z analizy. Dopasowany = najbliżej sum z analizy w budżecie, najtaniej (★). Rozszerzony może iść ponad analizę.</p></div>
 <p><button class="main">Zapisz</button></p></form>
 </div></body></html>

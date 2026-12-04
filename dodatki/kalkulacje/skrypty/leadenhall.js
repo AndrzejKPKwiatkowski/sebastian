@@ -1,21 +1,39 @@
-// LEADENHALL LIS — Ubezpieczenie od Utraty Dochodu (ścieżka MF-PA-NG-Q). Na podstawie skryptu Andrzeja (leadenhall.js).
-// Data urodzenia MUSI iść jako dd-mm-rrrr. Odpowiedź zawiera wszystkie oferty z sesji — bierzemy tylko nowe.
-// totalPremium jest ROCZNA (z opłatą dystrybucyjną); miesięczna = roczna / 12. PDF oferty robi człowiek w UI.
-const LH_BASE = {CITIZENSHIP: 'POLAND', CLAUSE_PERMANENT_INJURIES_PATH: 'RESIGN', CLAUSE_BURNS_PATH: 'RESIGN', CLAUSE_BROKEN_BONES_PATH: 'RESIGN',
-  CLAUSE_DEATH_AND_DISMEMBERMENT: false, CLAUSE_INABILITY_TEMP: true, CLAUSE_INABILITY_PERM: true, CLAUSE_INABILITY_PERM_SICKNESS: true,
-  CLAUSE_INABILITY_TEMP_SICKNESS: true, CLAUSE_INABILITY_CONDITIONAL_WAITING_PERIOD: false};
-window.__seen = window.__seen || new Set();
-// p = {dob:'01-01-1975', job:'FITTER', cls:'KLASA_3', ttd:3000, ptd:100000, wait:'_30_DAYS', comp:'_24_MONTHS', inst:'_12'}
-window.lhq = async p => {
-  const b = {...LH_BASE, INSURED_DOB: p.dob, JOB_TITLE: p.job, JOB_DUTIES_CLASS: p.cls, CLAUSE_INABILITY_TEMP_SUM: p.ttd,
-    CLAUSE_INABILITY_PERM: !!p.ptd, CLAUSE_INABILITY_PERM_SUM: p.ptd || 0, CLAUSE_INABILITY_WAITING_PERIOD_ACCIDENT: p.wait || '_30_DAYS',
-    CLAUSE_INABILITY_WAITING_PERIOD_DISEASE: p.wait || '_30_DAYS', CLAUSE_INABILITY_COMPENSATION_PERIOD: p.comp || '_24_MONTHS', INSTALLMENTS_COUNT: p.inst || '_12'};
-  const r = await fetch('q/quote/MF-PA-NG-Q/quoteWithoutClearing?withMultiplication=true&idPath=MF-PA-NG-Q&mode=newQuoteResetStorage',
-    {method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json', 'Accept': 'application/json'}, body: JSON.stringify(b)});
-  const t = await r.text(); let j; try { j = JSON.parse(t) } catch (e) { throw new Error('Leadenhall: odpowiedź ' + r.status + ': ' + t.slice(0, 200)) }
-  if (!Array.isArray(j)) throw new Error('Leadenhall: ' + t.slice(0, 200));
-  const nw = j.filter(o => !__seen.has(o.productOfferKey)); nw.forEach(o => __seen.add(o.productOfferKey));
-  return nw.map(o => { const ri = o.riskInfo || {};
-    const tag = ri.AD && +ri.AD.premium > 0 ? 'NNW' : (ri.PTD && +ri.PTD.limit !== p.ptd ? 'PTD' : 'BAZA');
-    return {wariant: tag, rocznie: +(+o.totalPremium).toFixed(2), miesiecznie: +((+o.totalPremium) / 12).toFixed(2)}; });
+// LEADENHALL LIS — SquareLife (LH-LI-SQUARELIFE-Q): terminowe ubezpieczenie na życie (od śmierci). Sebastian 2.45.
+// Z nagrań Andrzeja (zbadaj.py, 04.12.2026):
+//   POST /iau_live/bts/q/quote/LH-LI-SQUARELIFE-Q/init   — ustawia stan kalkulacji (bez tego ERR1025 „No 'quotationState' is set”)
+//   POST /iau_live/bts/q/quote/LH-LI-SQUARELIFE-Q/quote  — tylko liczy; pola jako tekst JSON: napisy w cudzysłowach
+//        ("\"DORADCA_ROLNICZY\"", "\"dd-mm-rrrr\""), liczby i true bez cudzysłowów
+//   odpowiedź: [{monthlyTotalPremium: "53.90" (z opłatą), monthlyPremium, totalPremium (za CAŁY okres), limit, duration,
+//                quotationErrors: [{message: "MINIMUM_PREMIUM_REQUIREMENT"}] | null, limitOptions, durationOptions, riskInfo}]
+// NIE woła „quote-and-create-offer” (to zakłada ofertę w systemie) — tylko liczy.
+window.__lh = window.__lh || {mode: 'newQuoteResetStorage', base: '/iau_live/bts/q/'};
+const LHP = () => 'idPath=LH-LI-SQUARELIFE-Q&mode=' + encodeURIComponent(__lh.mode);
+const LHH = {'Content-Type': 'application/json', 'Accept': 'application/json, text/plain, */*'};
+const lhEnc = o => Object.fromEntries(Object.entries(o).map(([k, v]) =>
+  [k, (typeof v === 'number' || typeof v === 'boolean' || /^(\d+|true|false)$/.test(String(v))) ? String(v) : JSON.stringify(String(v))]));
+window.lhinit = async () => {
+  const r = await fetch(__lh.base + 'quote/LH-LI-SQUARELIFE-Q/init?' + LHP(), {method: 'POST', credentials: 'include', headers: LHH, body: '{}'});
+  return r.status;
+};
+// Lista zawodów: types.json → JOB_LIST [{key: "OFICER_SIL_ZBROJNYCH", label: {pl: "Oficer sił zbrojnych"}}, …]
+window.lhjobs = async () => {
+  const r = await fetch(__lh.base + 'resource/LH-LI-SQUARELIFE-Q/js/types.json?' + LHP(), {credentials: 'include'});
+  return (await r.text()).slice(0, 600000);
+};
+// p = {dob: 'dd-mm-rrrr', job: 'PRACOWNIK_BIUROWY', sum: 300000, years: 25, adb: 'NOT_SELECTED', tpdb: 'NOT_SELECTED'}
+window.lhlife = async p => {
+  const body = JSON.stringify(lhEnc({INSURED_PERSONAL_NUMBER_NONE: true, JOB_TITLE: p.job, INSURED_DOB: p.dob, POLICY_LIMIT: Math.round(p.sum),
+    INSURANCE_PERIOD: Math.round(p.years), ADB_RIDER: p.adb || 'NOT_SELECTED', TPDB_RIDER: p.tpdb || 'NOT_SELECTED'}));
+  const ask = async () => { const r = await fetch(__lh.base + 'quote/LH-LI-SQUARELIFE-Q/quote?' + LHP(),
+    {method: 'POST', credentials: 'include', headers: LHH, body}); return [r.status, await r.text()]; };
+  let [st, t] = await ask();
+  if (/quotationState|ERR1025/.test(t)) { await lhinit(); [st, t] = await ask(); }
+  let j; try { j = JSON.parse(t) } catch (e) { throw new Error('Leadenhall (życie): odpowiedź ' + st + ': ' + t.slice(0, 300)) }
+  if (j && j.errorCode) throw new Error('Leadenhall (życie): ' + t.slice(0, 300));
+  const o = Array.isArray(j) ? (j.find(x => /square/i.test(x.productLabel || '')) || j[0]) : j;
+  if (!o) throw new Error('Leadenhall (życie): pusta odpowiedź');
+  const errs = (o.quotationErrors || []).map(e => e.message || e.type);
+  return {mies: +(o.monthlyTotalPremium || 0), skladka: +(o.monthlyPremium || 0), oplata: +(o.monthlyPolicyFees || 0),
+    calosc: +(o.totalPremium || 0), raty: o.installmentsCount || null, limit: +(o.limit || p.sum), okres: o.duration || p.years,
+    bledy: errs, sumy: o.limitOptions || [], okresy: o.durationOptions || []};
 };

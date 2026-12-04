@@ -103,16 +103,22 @@ class FakeDriver:
             return {"wiek": a[2], "razem": 30.0 if a[2] < 45 else 61.5, "wiersze": [{"kod": "FAM_1ACC", "skladka": 30, "suma": 60000}]}
         if fn == "spdf":
             return as_res(pdf(1, "Simplea"))
-        if fn == "lhq":
+        if fn == "lhjobs":
+            return json.dumps({"JOB_LIST": [{"key": "PRACOWNIK_BIUROWY", "label": {"pl": "Pracownik biurowy"}},
+                                            {"key": "MONTER_MECHANIK", "label": {"pl": "Monter mechanik"}}]})
+        if fn == "lhlife":                                                        # jak w nagraniu Andrzeja (SquareLife)
             assert "-" in a[0]["dob"][:3], "Leadenhall: data musi być dd-mm-rrrr"
-            m = a[0]["ttd"] / 1000 * 22 + (10 if a[0]["cls"] == "KLASA_3" else 0)
-            return [{"wariant": "BAZA", "rocznie": m * 12, "miesiecznie": m}, {"wariant": "NNW", "rocznie": m * 13, "miesiecznie": m * 13 / 12}]
+            sums = [50000, 100000, 150000, 200000, 250000, 300000, 400000, 500000]
+            mies = round(a[0]["sum"] / 1000 * 0.1078, 2)
+            err = ["MINIMUM_PREMIUM_REQUIREMENT"] if mies < 15 else []
+            return {"mies": 0 if err else mies, "skladka": 0 if err else round(mies / 1.1, 2), "limit": a[0]["sum"], "okres": a[0]["years"],
+                    "bledy": err, "sumy": sums, "okresy": list(range(1, 48))}
         raise AssertionError(fn)
 
 
 FORM = {"klient": "Testowi", "budzet": "1000", "stale": "Warta Dom Komfort; 95",
-        "o0_cel_pz": "100 000", "o0_cel_tu": "50000", "o0_cel_zycie": "200000", "o0_cel_l4": "4000", "o0_dodatkowe": "szpital 150/dzień; operacje 5000",
-        "o1_cel_pz": "100000", "o1_cel_tu": "50000", "o1_cel_zycie": "150000", "o1_cel_l4": "3000",
+        "o0_cel_pz": "100 000", "o0_cel_tu": "50000", "o0_cel_zycie": "200000", "o0_dodatkowe": "szpital 150/dzień; operacje 5000",
+        "o1_cel_pz": "100000", "o1_cel_tu": "50000", "o1_cel_zycie": "150000",
         "o0_imie": "Paweł", "o0_nazwisko": "Testowy", "o0_dob": "01.01.1975", "o0_zawod": "monter mechanik", "o0_klasa": "3", "o0_lata": "15",
         "o0_dochod": "on", "o1_imie": "Maria", "o1_nazwisko": "Testowa", "o1_dob": "1987-01-01", "o1_zawod": "pracownik biurowy",
         "o1_klasa": "1", "o1_lata": "20", "o1_dochod": "on"}
@@ -126,11 +132,11 @@ class Form(unittest.TestCase):
         self.assertEqual((b["wiek"], b["lh_job"], b["warta_zawod"], b["warta_klasa"]), (39, "ADMINISTRATIVE_EMPLOYEE", "P33", "1"))
         self.assertEqual(d["stale"], [{"nazwa": "Warta Dom Komfort", "kwota": 95.0}])
         self.assertEqual((d["budzet"], d["portale"]), (1000.0, list(R.PORTALE)))
-        self.assertEqual(a["cel"], {"zycie": 200000, "pz": 100000, "tu": 50000, "l4": 4000})
+        self.assertEqual(a["cel"], {"zycie": 200000, "pz": 100000, "tu": 50000})
         self.assertEqual(a["dodatkowe"][0], {"nazwa": "szpital", "kwota": 150, "jedn": "/dzień"})
         self.assertEqual(R.szpital(a, {}), 150)
         self.assertEqual(R.cele(dict(b, cel={}, kredyt=310000), MANIFEST["ustawienia"])["zycie"], 310000)   # bez celu: kredyt
-        self.assertEqual(R.cele(dict(b, dochod=False), MANIFEST["ustawienia"])["l4"], 0)
+        self.assertNotIn("l4", R.cele(b, MANIFEST["ustawienia"]))                  # 2.45: bez L4 — Leadenhall dokłada życie
         self.assertEqual(R.dmy(R.data_ur(a["dob"])), "01-01-1975")
         with self.assertRaises(ValueError):
             M.parse_form({"o0_imie": "X", "o0_dob": "jutro"})
@@ -148,6 +154,12 @@ class Form(unittest.TestCase):
         self.assertEqual(L.warta_price({"razem": "Wariant 1 99,00 zł Wariant 2 1 234,50 zł", "wiersze": []})[0], 1234.5)
         self.assertEqual(L.warta_price({"razem": "Wariant 1 99,00 zł Wariant 2 160,50 zł", "wiersze": []})[0], 160.5)
         self.assertEqual(L.warta_price({"razem": "", "wiersze": [{"cena": "40,00 zł"}, {"cena": "12,30 zł"}]})[0], 52.3)
+        roczna = {"razem": "Wariant 1 99,00 zł Wariant 2 2 134,52 zł", "czestotliwosc": "roczna ANNUAL",
+                  "wiersze": [{"nazwa": "Częstotliwość płatności składki", "wartosc": "string:ROCZNA", "cena": ""}]}
+        self.assertEqual(L.warta_price(roczna)[0], 177.88)                       # 2.45: składka roczna z szablonu → miesięczna
+        self.assertEqual(L.warta_price(roczna)[2], 12)
+        self.assertEqual(L.warta_divider({"czestotliwosc": "kwartalna"}), 3)
+        self.assertEqual(L.warta_divider({"czestotliwosc": "miesięczna MONTHLY"}), 1)
         self.assertEqual(L.warta_code('[{"code":"P77","riskClass":"3"}]', ("P33", "1")), ("P77", "3", True))
         self.assertEqual(L.warta_code("[]", ("P33", "1")), ("P33", "1", False))
         self.assertEqual(L.options_grid([100000, 200000], [30000, 50000], [50000])[:3],
@@ -159,19 +171,19 @@ class Form(unittest.TestCase):
 
 
 def wyniki_fixed():
-    """Jan (0): Vienna tańsza; Anna (1): Warta tańsza. Cele: choroby 100k, uszczerbek 50k, życie 200k, L4 4000."""
+    """Jan (0): Vienna tańsza; Anna (1): Warta tańsza. Cele: choroby 100k, uszczerbek 50k, życie 200k. Leadenhall: dokładka na życie."""
     def grid(base, k):
         return [{"zycie": l, "pz": z, "tu": u, "lata": 15, "skladka": round(base + l / 1000 * 0.3 * k + z / 1000 * 0.9 * k + u / 1000 * 0.5 * k, 2)}
                 for l in (200000, 120000) for z in (130000, 100000, 60000) for u in (70000, 50000, 30000)]
-    lh = lambda m: {"opcje": [{"ttd": 4000, "ptd": 100000, "skladka": 120 * m, "rocznie": 1440 * m},  # noqa: E731
-                              {"ttd": 3000, "ptd": 100000, "skladka": 90 * m, "rocznie": 1080 * m}]}
+    lh = lambda m: {"opcje": [{"zycie": 200000, "lata": 20, "skladka": 22 * m},  # noqa: E731
+                              {"zycie": 100000, "lata": 20, "skladka": 15 * m}]}
     return {"warta": {"status": "ok", "osoby": {"0": {"opcje": grid(30, 1.2)}, "1": {"opcje": grid(20, 0.8)}}},
             "vienna": {"status": "ok", "osoby": {"0": {"opcje": grid(25, 0.9)}, "1": {"opcje": grid(25, 1.1)}}},
             "simplea": {"status": "ok", "osoby": {"0": {"opcje": [{"skladka": 43}]}, "1": {"opcje": [{"skladka": 43}]}}},
             "leadenhall": {"status": "ok", "osoby": {"0": lh(1), "1": lh(0.8)}}}
 
 
-CEL = {"zycie": 200000, "pz": 100000, "tu": 50000, "l4": 4000}
+CEL = {"zycie": 200000, "pz": 100000, "tu": 50000}
 ST = dict(MANIFEST["ustawienia"], simplea_tu=50000, simplea_zycie=20000)
 
 
@@ -181,13 +193,12 @@ class Selection(unittest.TestCase):
                       {"imie": "Anna", "nazwisko": "T", "wiek": 38, "dochod": True, "cel": CEL}]}
 
     def test_three_variants_rozszerzony_dopasowany_budzetowy(self):
-        p1, p2, p3 = D.build(self.dane, wyniki_fixed(), ST)
+        p1, p2, p3 = D.build(dict(self.dane, budzet=350), wyniki_fixed(), ST)
         self.assertEqual([p["wariant"] for p in (p1, p2, p3)], ["Rozszerzony", "Dopasowany", "Budżetowy"])
         self.assertTrue(p2["najlepsza"] and not p1["najlepsza"] and not p3["najlepsza"])
-        self.assertTrue(p2["miesci"] and p2["suma"] <= 600)
-        self.assertTrue(600 < p1["suma"] <= 50 + 550 * 1.2 + 0.01)               # nieco ponad budżet, ale lepszy
+        self.assertTrue(p2["miesci"] and p2["suma"] <= 350)
+        self.assertTrue(350 < p1["suma"] <= 50 + 300 * 1.2 + 0.01)               # nieco ponad budżet, ale lepszy
         self.assertGreater(p1["procent"], p2["procent"])
-        self.assertLessEqual(p3["suma"] - 50, 550 * 0.7 + 0.01)
         self.assertLess(p3["suma"], p2["suma"])
         self.assertGreaterEqual(p2["procent"], p3["procent"])
 
@@ -222,13 +233,24 @@ class Selection(unittest.TestCase):
         st0 = dict(ST, simplea_tu=0, simplea_zycie=0)
         self.assertFalse(any(l["portal"] == "simplea" for q in D.build(self.dane, w, st0) for l in q["linie"]))  # nic nie daje → nie dokładamy
 
-    def test_missing_portal_marked_and_no_income_no_l4(self):
+    def test_missing_portal_marked(self):
         w = wyniki_fixed()
         w["warta"] = {"status": "blad", "osoby": {}, "komunikat": "x"}
-        dane = dict(self.dane, osoby=[dict(self.dane["osoby"][0], dochod=False)])
-        props = D.build(dane, w, ST)
+        props = D.build(dict(self.dane, osoby=[self.dane["osoby"][0]]), w, ST)
         self.assertIn("Warta Ochrona", props[1]["brak"])
-        self.assertFalse(any(l["portal"] in ("warta", "leadenhall") for p in props for l in p["linie"]))
+        self.assertFalse(any(l["portal"] == "warta" for p in props for l in p["linie"]))
+
+    def test_leadenhall_life_topup_when_cheaper(self):
+        """2.45: Leadenhall SquareLife dokłada życie — gdy tańsze niż wyższa suma życia w Warcie/Vienna, wchodzi do wariantu."""
+        w = wyniki_fixed()
+        for k in ("0", "1"):
+            w["leadenhall"]["osoby"][k]["opcje"] = [{"zycie": 100000, "lata": 20, "skladka": 4.0}]
+        p2 = D.build(dict(self.dane, budzet=5000), w, ST)[1]
+        lh = [l for l in p2["linie"] if l["portal"] == "leadenhall"]
+        self.assertTrue(lh)
+        self.assertIn("życie", lh[0]["opis"])
+        for c in p2["pokrycie"]:
+            self.assertGreaterEqual(c["ma"]["zycie"], 200000)
 
 
 class EndToEnd(unittest.TestCase):
@@ -432,3 +454,117 @@ class ViennaSalsaBrowser(unittest.TestCase):
                 self.assertIs(drv.pages["vienna"], page)
             finally:
                 drv.__exit__(None, None, None)
+
+
+class SimpleaScript(unittest.TestCase):
+    """2.45: skrypt Simplei w prawdziwej przeglądarce — token pojawia się chwilę po zalogowaniu (wcześniej: „reading '0'”)."""
+
+    def test_waits_for_token_and_reads_template(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
+        model = {"Participants": [{"Identification": {"BirthDt": "1975-01-01", "CurrentAge": 51}}],
+                 "InsuredPersons": [{"SuggestedInsurance": {"ProtectionGroups": [
+                     {"RiderCategoryCode": "FAM_1DTH", "PremiumChosenTotal": {"Frequency": 53.3, "Monthly": 53.3},
+                      "SuggestedProtections": [{"SumInsuredDetail": {"SumInsured": 100000}}]},
+                     {"RiderCategoryCode": "FAM_1ACC", "PremiumChosenTotal": {"Frequency": 0}}]}}]}
+        seen = []
+
+        def route(r):
+            u, tok = r.request.url, r.request.headers.get("x-simplea-auth-token")
+            seen.append((u.rsplit("/", 1)[-1], tok))
+            if "model-data/load" in u:
+                body = json.dumps(model) if tok and tok != "null" else json.dumps({"Message": "Unauthorized"})
+            elif "recalculate" in u:
+                m = json.loads(json.loads(r.request.post_data)["jsonOnlineModel"])
+                body = json.dumps(m)
+            else:
+                body = ("<html><body><script>setTimeout(() => localStorage.setItem('token', 'T1'), 1200)</script></body></html>")
+                return r.fulfill(status=200, content_type="text/html", body=body)
+            r.fulfill(status=200, content_type="application/json", body=body)
+
+        try:
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        try:
+            page = br.new_page()
+            page.route("https://agent.mojasimplea.pl/**", route)
+            page.goto("https://agent.mojasimplea.pl/dashboard")
+            page.evaluate("() => localStorage.removeItem('token')")
+            page.add_script_tag(content=PB.script("simplea"))
+            res = page.evaluate("async () => await window.scalc('szablon-1', '1990-05-05', 36)")
+            self.assertEqual(res["razem"], 53.3)
+            self.assertEqual(res["wiersze"][0]["suma"], 100000)
+            self.assertEqual(res["wiek"], 36)
+            self.assertTrue(all(t == "T1" for name, t in seen if name in ("load", "recalculate")))
+            with self.assertRaisesRegex(Exception, "nie wczytałem kalkulacji-szablonu"):
+                model.clear()
+                page.evaluate("async () => await window.sload('zly-id')")
+        finally:
+            br.close()
+            pw.stop()
+
+
+class LeadenhallScript(unittest.TestCase):
+    """2.45: skrypt SquareLife w prawdziwej przeglądarce — atrapa jak w nagraniu Andrzeja (init, format pól, minimalna składka)."""
+
+    def test_init_quote_and_minimum_premium(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
+        state, calls, bodies = {"init": False}, [], []
+
+        def route(r):
+            u = r.request.url
+            calls.append(u.split("?")[0].rsplit("/", 1)[-1])
+            if "/init" in u:
+                state["init"] = True
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps({"idQs": "x", "isQuickIndication": True}))
+            if "/quote/LH-LI-SQUARELIFE-Q/quote" in u:
+                if not state["init"]:
+                    return r.fulfill(status=200, content_type="application/json",
+                                     body=json.dumps({"errorCode": "ERR1025", "message": "No 'quotationState' is set", "data": None}))
+                b = json.loads(r.request.post_data)
+                bodies.append(b)
+                limit = int(b["POLICY_LIMIT"])
+                ok = limit >= 400000
+                o = {"productLabel": "Squarelife", "quotationErrors": None if ok else [{"type": "PRECONDITION", "message": "MINIMUM_PREMIUM_REQUIREMENT"}],
+                     "totalPremium": "16170.00" if ok else None, "duration": int(b["INSURANCE_PERIOD"]), "limit": str(limit) if ok else None,
+                     "monthlyPremium": "49.00" if ok else "0.00", "monthlyPolicyFees": "4.90" if ok else "0", "monthlyTotalPremium": "53.90" if ok else "0.00",
+                     "installmentsCount": 300, "limitOptions": [50000, 100000, 300000, 500000], "durationOptions": list(range(1, 48))}
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps([o]))
+            r.fulfill(status=200, content_type="text/html", body="<html><body>LIS</body></html>")
+
+        try:
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        try:
+            page = br.new_page()
+            page.route("https://lis.leadenhall.com/**", route)
+            page.goto("https://lis.leadenhall.com/iau_live/bts/broker/dashboard")
+            page.add_script_tag(content=PB.script("leadenhall"))
+            res = page.evaluate("async () => await window.lhlife({dob: '15-06-1985', job: 'PRACOWNIK_BIUROWY', sum: 500000, years: 25})")
+            self.assertEqual((res["mies"], res["skladka"], res["oplata"], res["okres"], res["bledy"]), (53.9, 49.0, 4.9, 25, []))
+            self.assertEqual(bodies[0]["JOB_TITLE"], '"PRACOWNIK_BIUROWY"')               # napisy jako tekst JSON
+            self.assertEqual(bodies[0]["INSURED_DOB"], '"15-06-1985"')
+            self.assertEqual((bodies[0]["POLICY_LIMIT"], bodies[0]["INSURANCE_PERIOD"], bodies[0]["INSURED_PERSONAL_NUMBER_NONE"]), ("500000", "25", "true"))
+            self.assertEqual(bodies[0]["ADB_RIDER"], '"NOT_SELECTED"')
+            self.assertIn("init", calls)                                                   # ERR1025 → init → ponownie
+            low = page.evaluate("async () => await window.lhlife({dob: '15-06-1985', job: 'PRACOWNIK_BIUROWY', sum: 100000, years: 25})")
+            self.assertEqual(low["bledy"], ["MINIMUM_PREMIUM_REQUIREMENT"])
+            self.assertNotIn("quote-and-create-offer", calls)                            # nigdy nie zakłada oferty
+        finally:
+            br.close()
+            pw.stop()

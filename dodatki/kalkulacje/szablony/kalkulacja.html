@@ -31,7 +31,7 @@
 {% if w.status == 'ok' %}<span class="tag ok">policzone</span>{% else %}<span class="tag bad">nie policzone</span>{% endif %}</h3>
 {% if w.komunikat %}<p class="small err">{{ w.komunikat }}</p>{% endif %}
 {% for i, v in (w.osoby or {}).items() %}<p class="small"><b>{{ R.nazwa(dane.osoby[i|int]) }}</b>{% if v.info %} <span class="mut">· {{ v.info }}</span>{% endif %}<br>
-{% for o in v.opcje %}{% if o.zycie is defined %}życie {{ o.zycie|zl }} / choroby {{ o.pz|zl }} / uszczerbek {{ (o.tu or 0)|zl }}{% elif o.ttd is defined %}świadczenie {{ o.ttd|zl }}{% else %}wg szablonu{% endif %}: <b>{{ o.skladka|zl }}</b>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endfor %}
+{% for o in v.opcje %}{% if o.pz is defined %}życie {{ o.zycie|zl }} / choroby {{ o.pz|zl }} / uszczerbek {{ (o.tu or 0)|zl }}{% elif o.zycie is defined %}życie {{ o.zycie|zl }} na {{ o.lata }} lat{% else %}wg szablonu{% endif %}: <b>{{ o.skladka|zl }}</b>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endfor %}
 {% endfor %}</div>{% endif %}
 
 {% if crops %}<div class="card"><h2>Wycinki do slajdów</h2><div class="grid">

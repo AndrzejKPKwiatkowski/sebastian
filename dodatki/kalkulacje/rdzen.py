@@ -5,7 +5,7 @@ PORTALE = {
     "warta": "Warta Ochrona",
     "vienna": "Vienna Life — Vie na Życie",
     "simplea": "Simplea",
-    "leadenhall": "Leadenhall — utrata dochodu",
+    "leadenhall": "Leadenhall — ubezpieczenie na życie",
 }
 KOLEJNOSC = ["vienna", "warta", "simplea", "leadenhall"]
 
@@ -132,7 +132,8 @@ def osoba(form_row, dzis=None):
         "lh_job": (form_row.get("lh_job") or "").strip().upper(), "lh_klasa": (form_row.get("lh_klasa") or "").strip().upper(),
         "simplea_id": (form_row.get("simplea_id") or "").strip(),
         "dochod": str(form_row.get("dochod", "tak")).lower() not in ("", "0", "nie", "false", "off"),
-        "cel": {k: int(kwota(form_row.get(f"cel_{k}"))) for k in ("zycie", "pz", "tu", "l4")},
+        "cel": {k: int(kwota(form_row.get(f"cel_{k}"))) for k in ("zycie", "pz", "tu")},
+        "lh_job_zycie": re.sub(r"[^A-Z0-9_]", "", (form_row.get("lh_job") or "").strip().upper().replace(" ", "_")),
         "dodatkowe": ryzyka_dod(form_row.get("dodatkowe")),
     }
     p["warta_kod_z_klasy"] = not p["warta_zawod"]
@@ -143,7 +144,7 @@ def osoba(form_row, dzis=None):
     return p
 
 
-RYZYKA = [("pz", "Choroby (poważne zachorowanie)"), ("tu", "Uszczerbek (NW)"), ("zycie", "Życie"), ("l4", "L4 — utrata dochodu / mies.")]
+RYZYKA = [("pz", "Choroby (poważne zachorowanie)"), ("tu", "Uszczerbek (NW)"), ("zycie", "Życie")]
 
 
 def ryzyka_dod(text):
@@ -162,13 +163,12 @@ def ryzyka_dod(text):
 
 
 def cele(p, st):
-    """Sumy z analizy (wpisuje planer); puste → kredyt / ustawienia. L4 tylko dla osób, które pracują."""
+    """Sumy z analizy (wpisuje planer): choroby, uszczerbek, życie; puste → kredyt / ustawienia."""
     c = dict(p.get("cel") or {})
     zycie = c.get("zycie") or (max(50000, int(round(p["kredyt"] / 10000.0)) * 10000) if p.get("kredyt") else 0) \
         or int(kwota(st.get("cel_zycie", 200000)))
     return {"zycie": zycie, "pz": c.get("pz") or int(kwota(st.get("cel_pz", 100000))),
-            "tu": c.get("tu") or int(kwota(st.get("cel_tu", 50000))),
-            "l4": (c.get("l4") or int(kwota(st.get("cel_l4", 4000)))) if p.get("dochod") else 0}
+            "tu": c.get("tu") or int(kwota(st.get("cel_tu", 50000)))}
 
 
 def poziomy(cel, procenty, krok=10000, minimum=None):

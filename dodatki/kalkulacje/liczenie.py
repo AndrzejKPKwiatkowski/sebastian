@@ -2,7 +2,7 @@
 
 `drv` to przeglądarka (przegladarka.Driver) albo atrapa w testach: open(pid), reload(), setvar(n, v), call(fn, *a), captured, screenshot(p).
 """
-import contextlib, json, re
+import contextlib, difflib, json, re
 from pathlib import Path
 
 from . import przegladarka as PB
@@ -15,14 +15,30 @@ def _amount(s):
     return R.kwota((s or "").replace(" ", " "))
 
 
-def warta_price(res):
-    """Składka wariantu 2 z wyniku wconf: porównywarka (2. kwota), inaczej suma cen zaznaczonych wierszy."""
+def warta_divider(res):
+    """Ile rat w roku ma składka z kalkulacji-szablonu (2.45): roczna 12, półroczna 6, kwartalna 3, miesięczna 1."""
     rows = (res or {}).get("wiersze") or []
+    text = " ".join([str((res or {}).get("czestotliwosc") or "")] + [f"{r.get('nazwa', '')} {r.get('wartosc', '')}" for r in rows
+                                                                       if re.search(r"(?i)częstotliwo|składk", r.get("nazwa", ""))])
+    if re.search(r"(?i)półrocz|polrocz|SEMI|HALF", text):
+        return 6
+    if re.search(r"(?i)kwarta|QUARTER", text):
+        return 3
+    if re.search(r"(?i)\broczn|jednorazow|ANNUAL|YEAR", text):
+        return 12
+    return 1
+
+
+def warta_price(res):
+    """Składka MIESIĘCZNA wariantu 2 z wyniku wconf: porównywarka (2. kwota), inaczej suma cen zaznaczonych wierszy;
+    przy składce rocznej/półrocznej/kwartalnej w szablonie — przeliczona na miesiąc. → (miesięczna, suma wierszy, dzielnik)"""
+    rows = [r for r in (res or {}).get("wiersze") or [] if not re.search(r"(?i)częstotliwo|^składk|^okres", r.get("nazwa", ""))]
     by_rows = round(sum(_amount(r.get("cena")) for r in rows), 2)
     text = re.sub(r"(?i)wariant\w*\s*(nr\s*)?\d+", " | ", (res or {}).get("razem") or "")    # „Wariant 2 160,50 zł” ≠ 2 160,50
     tops = [_amount(m) for m in MONEY.findall(text)]
     top = tops[1] if len(tops) >= 2 else (tops[0] if len(tops) == 1 else 0)
-    return (top or by_rows), by_rows
+    div = warta_divider(res)
+    return round((top or by_rows) / div, 2), round(by_rows / div, 2), div
 
 
 def warta_code(raw, fallback):
@@ -87,10 +103,13 @@ def warta(drv, st, people, log, only=None):
         grid = only[i] if only is not None else grid_for(p, st)
         for life, pz, tu in grid:
             res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu})
-            price, by_rows = warta_price(res)
+            price, by_rows, div = warta_price(res)
             opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": price,
-                         "wiersze": (res or {}).get("wiersze", [])[:12], "kontrola": by_rows})
-            log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} → {R.money(price)}")
+                         "wiersze": (res or {}).get("wiersze", [])[:14], "kontrola": by_rows, "dzielnik": div,
+                         "porownywarka": str((res or {}).get("razem") or "")[:160], "czestotliwosc": str((res or {}).get("czestotliwosc") or "")[:120]})
+            log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} → {R.money(price)}/mies."
+                + (f" (składka w szablonie co {12 // div} mies. ÷{div})" if div > 1 else "")
+                + f" · porównywarka: „{str((res or {}).get('razem') or '')[:70]}” · suma wierszy: {R.money(by_rows)}")
             if only is not None:
                 pdfs[f"{life}_{pz}_{tu}"] = PB.pdf_bytes(drv.call("wpdf"))
         out[str(i)] = {"opcje": opts, "info": note, "pdfy": pdfs}
@@ -159,23 +178,109 @@ def simplea(drv, st, people, log, only=None):
     return out
 
 
-def leadenhall(drv, st, people, log, only=None):
-    drv.open("leadenhall")
+def lh_job_codes(raw):
+    """Zawody SquareLife z types.json: JOB_LIST [{key, label: {pl}}] → {kod: polska nazwa}."""
     out = {}
+
+    def walk(o, key=""):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, k)
+        elif isinstance(o, list):
+            if re.search(r"JOB", key, re.I):
+                for x in o:
+                    if isinstance(x, str):
+                        out[x] = x
+                    elif isinstance(x, dict):
+                        code = next((x.get(k) for k in ("key", "code", "value", "id") if isinstance(x.get(k), str)), None)
+                        lab = x.get("label")
+                        lab = (lab.get("pl") or lab.get("en")) if isinstance(lab, dict) else (lab if isinstance(lab, str) else code)
+                        if code:
+                            out[code] = lab or code
+            else:
+                for x in o:
+                    walk(x, key)
+    with contextlib.suppress(Exception):
+        walk(json.loads(raw))
+    return {c: l for c, l in out.items() if re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", c)}
+
+
+def lh_job(zawod, codes, fallback=""):
+    """Zawód z formularza → kod Leadenhalla po polskiej nazwie („pracownik biurowy” → PRACOWNIK_BIUROWY). → (kod, czy_dopasowany)"""
+    if isinstance(codes, (list, tuple)):
+        codes = {c: c for c in codes}
+    norm = lambda x: re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", R.plain(x).replace("_", " "))).strip()   # noqa: E731
+    by = {}
+    for c, lab in codes.items():
+        by.setdefault(norm(lab), c)
+        by.setdefault(norm(c), c)
+    z = norm(zawod)
+    if z in by:
+        return by[z], True
+    hit = difflib.get_close_matches(z, list(by), 1, 0.6)
+    if hit:
+        return by[hit[0]], True
+    words = [w for w in z.split() if len(w) > 3]
+    part = next((c for n, c in by.items() if words and all(w[:5] in n for w in words[:2])), None)
+    if part:
+        return part, True
+    return (fallback if fallback in codes or not codes else next(iter(codes))), False
+
+
+def lh_snap(value, allowed, up=True):
+    """Najbliższa dozwolona wartość z listy Leadenhalla (sumy: w górę, okres: w dół); bez listy — bez zmian."""
+    allowed = sorted({int(float(x)) for x in allowed or [] if str(x).replace(".", "").isdigit()})
+    if not allowed:
+        return int(value)
+    if up:
+        return next((x for x in allowed if x >= value), allowed[-1])
+    return next((x for x in reversed(allowed) if x <= value), allowed[0])
+
+
+def leadenhall(drv, st, people, log, only=None):
+    """Leadenhall SquareLife — dokładka na ŻYCIE (od śmierci). Poziomy: % sumy życia z analizy (domyślnie 100 i 50 %),
+    dopasowane do sum i okresów dozwolonych przez Leadenhall. Za mała suma (minimalna składka) — pomijana."""
+    drv.open("leadenhall")
+    out, codes = {}, None
     for i, p in enumerate(people):
-        if not p.get("dochod"):
+        if only is not None and i not in only:
             continue
-        opts = []
-        cel = R.cele(p, st)["l4"]
-        for ttd in R.poziomy(cel, st.get("poziomy_l4", "100,75"), 500, 1000):
-            res = drv.call("lhq", {"dob": R.dmy(R.data_ur(p["dob"])), "job": p["lh_job"], "cls": p["lh_klasa"], "ttd": ttd,
-                                   "ptd": int(st.get("lh_trwala", 100000)), "wait": "_30_DAYS", "comp": "_24_MONTHS", "inst": "_12"})
-            base = next((o for o in (res or []) if o.get("wariant") == "BAZA"), (res or [None])[0])
-            if not base:
-                raise PB.PortalError("Leadenhall nie zwrócił oferty — otwórz raz formularz „Nowa kalkulacja” Utrata Dochodu.")
-            opts.append({"ttd": ttd, "ptd": int(st.get("lh_trwala", 100000)), "skladka": float(base["miesiecznie"]), "rocznie": float(base["rocznie"])})
-            log(f"leadenhall: {R.nazwa(p)} świadczenie {ttd} zł/mies. → {R.money(base['miesiecznie'])}")
-        out[str(i)] = {"opcje": opts, "info": f"zawód {p['lh_job']}, {p['lh_klasa']}"}
+        job, matched = p.get("lh_job_zycie") or "", True
+        if not job:
+            if codes is None:
+                codes = {}
+                with contextlib.suppress(Exception):
+                    codes = lh_job_codes(drv.call("lhjobs"))
+            job, matched = lh_job(p.get("zawod") or "", codes, st.get("lh_zawod_zycie", "PRACOWNIK_BIUROWY"))
+        if not job:
+            raise PB.PortalError("Leadenhall: nie znam kodu zawodu — wpisz go przy osobie (Kody zawodów) albo w Ustawieniach (lh_zawod_zycie).")
+        dob = R.dmy(R.data_ur(p["dob"]))
+        levels = R.poziomy(R.cele(p, st)["zycie"], st.get("poziomy_lh", "100,50"))
+        years = int(p["lata_ochrony"])
+        first = drv.call("lhlife", {"dob": dob, "job": job, "sum": levels[0], "years": years})
+        sums, durs = (first or {}).get("sumy") or [], (first or {}).get("okresy") or []
+        years_ok = lh_snap(years, durs, up=False)
+        opts, done, skipped = [], set(), []
+        for lvl in levels:
+            suma = lh_snap(lvl, sums)
+            if suma in done:
+                continue
+            done.add(suma)
+            res = first if (suma == levels[0] and years_ok == years) else drv.call("lhlife", {"dob": dob, "job": job, "sum": suma, "years": years_ok})
+            res = res or {}
+            if res.get("bledy") or not res.get("mies"):
+                why = ", ".join(res.get("bledy") or ["brak składki"])
+                skipped.append(f"{suma} ({'za niska składka — minimum Leadenhall' if 'MINIMUM_PREMIUM' in why else why})")
+                log(f"leadenhall: {R.nazwa(p)} życie {suma} — pomijam: {why}")
+                continue
+            opts.append({"zycie": int(res.get("limit") or suma), "lata": int(res.get("okres") or years_ok), "skladka": round(float(res["mies"]), 2),
+                         "bez_oplaty": res.get("skladka"), "oplata": res.get("oplata"), "zawod": job})
+            log(f"leadenhall: {R.nazwa(p)} życie {suma} na {res.get('okres') or years_ok} lat → {R.money(res['mies'])}/mies. "
+                f"(z opłatą; zawód {job}{'' if matched else ' — domyślny, sprawdź'})")
+        info = f"zawód {job}" + ("" if matched else " (domyślny — sprawdź)") + (f"; okres {years_ok} zamiast {years}" if years_ok != years else "")
+        if skipped:
+            info += "; pominięte sumy: " + ", ".join(skipped)
+        out[str(i)] = {"opcje": opts, "info": info}
     return out
 
 

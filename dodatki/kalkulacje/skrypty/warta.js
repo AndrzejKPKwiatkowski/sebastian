@@ -39,7 +39,11 @@ window.rowsInfo = () => { const t = wtable(); if (!t) return [];
   return [...t.rows].filter(r => r.cells.length === 3).map(r => { const c = r.cells[2]; const i = c.querySelector('input[type=text],select');
     const k = c.querySelector('checkbox input'); const p = (c.innerText.match(/[\d  ]+,\d\d zł/g) || []).pop();
     return {nazwa: r.cells[0].innerText.split('\n')[0].trim().slice(0, 80), wl: k ? k.checked : null, wartosc: i ? i.value : '', cena: p || ''}; })
-    .filter(x => x.wl === true || /^Śmierć ubezpieczonego$|^Okres/.test(x.nazwa)); };
+    .filter(x => x.wl === true || /^Śmierć ubezpieczonego$|^Okres|Częstotliwo|[Ss]kładk/.test(x.nazwa)); };
+// 2.45: częstotliwość składki z całej strony (select/tekst przy „Częstotliwość”), żeby liczyć składkę miesięczną
+window.wfreq = () => { const t = document.body.innerText; const i = t.search(/Częstotliwo\S* (płatno\S* )?(składki)?/i);
+  const sel = [...document.querySelectorAll('select')].find(x => /rocz|kwart|miesi|ANNUAL|MONTH|QUARTER|YEAR/i.test(x.options[x.selectedIndex] ? x.options[x.selectedIndex].text + x.value : ''));
+  return ((sel ? sel.options[sel.selectedIndex].text + ' ' + sel.value : '') + ' ' + (i < 0 ? '' : t.slice(i, i + 80))).replace(/\s+/g, ' ').trim(); };
 const PZR = 'Poważne zachorowanie ubezpieczonego - wariant rozszerzony - katalog A';
 const TU = 'Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku';
 // c = {years, life, pz, tu}; wyłącza śmierć NW, włącza PZ rozszerzony i uszczerbek (jak w kalkulacjach Andrzeja)
@@ -49,7 +53,7 @@ window.wconf = async c => {
   if (c.pz > 0) { if (!wcheck(PZR)[1]) await wtoggle(PZR, 1); await wsetR(PZR, String(c.pz)); }
   else if (wcheck(PZR)[1]) await wtoggle(PZR, 1);
   if (c.tu > 0) { if (!wcheck(TU)[1]) await wtoggle(TU, 1); await wsetR(TU, String(c.tu)); }
-  return {razem: wtot(), wiersze: rowsInfo()};
+  return {razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq()};
 };
 window.wpdf = async () => {
   const r = await fetch('/life/api/rest/print/' + __wcfg.calc + '/calculation/PDF?aid=' + __wcfg.aid, {credentials: 'include',

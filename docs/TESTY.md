@@ -15,6 +15,14 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45 — Simplea, Warta, Leadenhall SquareLife
+
+- `test_kalkulacje.SimpleaScript` — prawdziwa przeglądarka: token pojawia się 1,2 s po zalogowaniu; skrypt czeka, czyta szablon, przelicza; zły szablon → czytelny błąd.
+- `test_kalkulacje.LeadenhallScript` — atrapa jak w nagraniu: ERR1025 bez `init`, pola jako tekst JSON, `monthlyTotalPremium` 53,90 zł,
+  MINIMUM_PREMIUM_REQUIREMENT dla małej sumy, nigdy `quote-and-create-offer`.
+- `test_kalkulacje.Form.test_warta_price_and_code` — składka roczna z szablonu Warty → miesięczna.
+- `test_kalkulacje.Selection.test_leadenhall_life_topup_when_cheaper` — Leadenhall dokłada życie, gdy tańszy.
+
 ## 2.44 — Ratownik
 
 - `test_porownania.Rescue` (prawdziwa przeglądarka, model-atrapa): nieznany ekran → model wskazuje „Przejdź dalej” → zalogowany, krok w podręczniku;
