@@ -41,9 +41,9 @@ window.rowsInfo = () => { const t = wtable(); if (!t) return [];
     return {nazwa: r.cells[0].innerText.split('\n')[0].trim().slice(0, 80), wl: k ? k.checked : null, wartosc: i ? i.value : '', cena: p || ''}; })
     .filter(x => x.wl === true || /^Śmierć ubezpieczonego$|^Okres|Częstotliwo|[Ss]kładk/.test(x.nazwa)); };
 // 2.45: częstotliwość składki z całej strony (select/tekst przy „Częstotliwość”), żeby liczyć składkę miesięczną
-window.wfreq = () => { const t = document.body.innerText; const i = t.search(/Częstotliwo\S* (płatno\S* )?(składki)?/i);
-  const sel = [...document.querySelectorAll('select')].find(x => /rocz|kwart|miesi|ANNUAL|MONTH|QUARTER|YEAR/i.test(x.options[x.selectedIndex] ? x.options[x.selectedIndex].text + x.value : ''));
-  return ((sel ? sel.options[sel.selectedIndex].text + ' ' + sel.value : '') + ' ' + (i < 0 ? '' : t.slice(i, i + 80))).replace(/\s+/g, ' ').trim(); };
+window.wfreq = () => { const r = [...document.querySelectorAll('tr, .row, div')].find(x => /^\s*Częstotliwo/i.test(x.innerText || '') && x.querySelector('select'));
+  const sel = r ? r.querySelector('select') : null;
+  return sel && sel.options[sel.selectedIndex] ? (sel.options[sel.selectedIndex].text + ' ' + sel.value).replace(/\s+/g, ' ').trim() : ''; };
 const PZR = 'Poważne zachorowanie ubezpieczonego - wariant rozszerzony - katalog A';
 const TU = 'Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku';
 // c = {years, life, pz, tu}; wyłącza śmierć NW, włącza PZ rozszerzony i uszczerbek (jak w kalkulacjach Andrzeja)

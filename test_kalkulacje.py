@@ -159,6 +159,11 @@ class Form(unittest.TestCase):
         self.assertEqual(L.warta_price(roczna)[0], 177.88)                       # 2.45: składka roczna z szablonu → miesięczna
         self.assertEqual(L.warta_price(roczna)[2], 12)
         self.assertEqual(L.warta_divider({"czestotliwosc": "kwartalna"}), 3)
+        prawdziwa = {"razem": " - Ubezpieczony 1 78,26 zł 2 148,82 zł +DODAJ duplikuj 1 78,26 zł mies",   # z eAgenta (04.12.2026)
+                     "czestotliwosc": "", "wiersze": [{"nazwa": "Śmierć ubezpieczonego", "cena": "54,71 zł"}]}
+        self.assertEqual(L.warta_price(prawdziwa)[:3:2], (148.82, 1))           # 2.45.1: „2 148,82” to wariant 2 = 148,82 zł/mies.
+        self.assertEqual(R.guid("https://agent.mojasimplea.pl/cover-adjust?id=0774c219-ed9c-4803-bc69-2ea7e52669b9"),
+                         "0774c219-ed9c-4803-bc69-2ea7e52669b9")
         self.assertEqual(L.warta_divider({"czestotliwosc": "miesięczna MONTHLY"}), 1)
         self.assertEqual(L.warta_code('[{"code":"P77","riskClass":"3"}]', ("P33", "1")), ("P77", "3", True))
         self.assertEqual(L.warta_code("[]", ("P33", "1")), ("P33", "1", False))
