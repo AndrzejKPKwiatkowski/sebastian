@@ -33,7 +33,8 @@ CODE_SEL = ('input[autocomplete="one-time-code"], input[name*="code" i], input[i
 USER_SEL = ('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[id*="user" i], input[name*="login" i], '
             'input[id*="login" i], input[name*="mail" i], input[name*="ident" i], input[type="text"]')
 LOGIN_URL = re.compile(r"login|signin|sign-in|logowanie|/cas/|/auth|/sso|/oauth|/idp", re.I)
-LOGGED = re.compile(r"wyloguj|logout|log out|sign out|wylogowanie", re.I)
+LOGGED = re.compile(r"wyloguj|logout|log out|sign out|wylogowanie|m[oó]j pulpit", re.I)   # Vienna vLife: „Mój pulpit”, wylogowanie to ikonka
+SEARCH = re.compile(r"szukaj|search|filtr", re.I)
 CODE_RE = re.compile(r"(?<![\d-])(\d{4,8})(?![\d-])")
 
 
@@ -235,11 +236,21 @@ def _settle(page, ms=2500):
     page.wait_for_timeout(ms)
 
 
+def _is_search(el):
+    """Pole wyszukiwania (np. Vienna „wyszukaj klienta lub umowę”) — nigdy nie jest polem kodu."""
+    with contextlib.suppress(Exception):
+        return el.get_attribute("type") == "search" or bool(SEARCH.search(" ".join(filter(None, (
+            el.get_attribute(a) for a in ("name", "id", "placeholder", "aria-label", "title"))))))
+    return False
+
+
 def _code_fields(page, after_password=False):
     """Pole na kod: po nazwie/autocomplete; po wpisaniu hasła — także jedyne widoczne pole tekstowe/liczbowe."""
-    found = [el for el in _visible(page.locator(CODE_SEL)) if (el.get_attribute("type") or "text") not in ("password", "hidden", "checkbox")]
+    found = [el for el in _visible(page.locator(CODE_SEL)) if (el.get_attribute("type") or "text") not in ("password", "hidden", "checkbox")
+             and not _is_search(el)]
     if not found and after_password and not _visible(page.locator('input[type="password"]')):
-        plain = _visible(page.locator('input[type="text"], input[type="tel"], input[type="number"], input:not([type])'))
+        plain = [el for el in _visible(page.locator('input[type="text"], input[type="tel"], input[type="number"], input:not([type])'))
+                 if not _is_search(el)]
         if len(plain) == 1:
             found = plain
     return found
@@ -296,6 +307,21 @@ def _submit(page, field):
             return
 
 
+RESEND = re.compile(r"ponownie|resend|again|alternatywn|\bsms\b|nowy kod|nowy token|wygeneruj", re.I)
+
+
+def _submit_code(page, field):
+    """Zatwierdza kod przyciskiem „Zaloguj/Zatwierdź”, nie Enterem — Enter w Warcie CAS „klika” pierwszy przycisk formularza,
+    czyli „Wyślij ponownie”, co unieważnia wpisany token (2.43.2)."""
+    buttons = [b for b in _visible(page.locator('button, input[type="submit"], [role="button"]'), 30) if not RESEND.search(_label(b))]
+    best = [b for b in buttons if SUBMIT_TEXT.search(_label(b))] or [b for b in buttons if b.get_attribute("type") == "submit"]
+    if best:
+        safe_click(best[0])
+    else:
+        field.press("Enter")
+    _settle(page)
+
+
 def logged_in(page, after_password=False):
     with contextlib.suppress(Exception):
         if LOGGED.search(page.locator("body").inner_text(timeout=3000)[:20000]) and not _visible(page.locator('input[type="password"]')):
@@ -321,7 +347,7 @@ def login(page, portal, credentials, get_code, log=lambda m: None):
         return True
     user, pw = credentials
     filled_user = asked_code = pw_done = False
-    alt_code = ""
+    retry_code, last_code, sent_at = True, "", time.time()
     for step in range(8):
         codes = _code_fields(page, pw_done)
         if portal.get("kod") == "brak":                  # portal bez kodów (np. Vienna) — pojedyncze pole po haśle to nie kod
@@ -346,24 +372,27 @@ def login(page, portal, credentials, get_code, log=lambda m: None):
             _submit(page, pws[0])
         elif codes:
             if asked_code:
-                if alt_code:                                              # „CASMFA-123…” nie przeszedł — same cyfry
-                    log("portal nie przyjął pełnego tokenu — próbuję samych cyfr")
-                    codes[0].fill(alt_code)
-                    alt_code = ""
-                    _submit(page, codes[0])
-                    if logged_in(page, pw_done):
-                        return True
-                    continue
-                raise LoginError("Portal nie przyjął kodu.")
+                if retry_code and portal.get("kod") == "mail":          # pierwszy token nie przeszedł — świeży z nowego maila
+                    retry_code = False
+                    log("portal nie przyjął kodu — czekam na nowy mail z kodem")
+                    code = get_code(portal, sent_at)
+                    if code and code != last_code:
+                        codes[0].fill(code)
+                        last_code = code
+                        _submit_code(page, codes[0])
+                        if logged_in(page, pw_done):
+                            return True
+                        continue
+                raise LoginError("Portal nie przyjął kodu." + (f" Odpowiada: {_error_hint(page)}" if _error_hint(page) else ""))
             since = time.time() - 90
             log("portal prosi o kod jednorazowy")
             code = get_code(portal, since)
-            alt_code = code.rsplit("-", 1)[1] if re.match(r"^[A-Za-z]+-\d+$", code or "") else ""
-            log(f"kod z {'maila' if portal.get('kod') == 'mail' else 'odpowiedzi'}: {code[:3]}…")
+            log(f"kod z {'maila' if portal.get('kod') == 'mail' else 'odpowiedzi'}: {code[:3]}… ({len(code)} znaków)")
             codes[0].fill(code)
+            last_code, sent_at = code, time.time()
             _tick_remember(page)
             asked_code = True
-            _submit(page, codes[0])
+            _submit_code(page, codes[0])
         elif not filled_user and _user_fields(page):
             el = _user_fields(page)[0]
             el.fill(user)

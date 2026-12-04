@@ -206,7 +206,15 @@ FORM = """<html><body><h1>{title}</h1><p>{msg}</p><form method="post" action="{a
 class FakePortal:
     """Udawany portal na https://portal.test — logowanie, dwa kroki, kod (opisany albo „gołe” pole), błędne hasło."""
     def __init__(self, code="482913", labeled=True):
-        self.code, self.labeled, self.hits = code, labeled, []
+        self.code, self.labeled, self.hits, self.resent = code, labeled, [], 0
+
+    def cas_token(self, msg=""):
+        """Warta CAS: pole tokenu typu „password” i — jak w prawdziwym — „Wyślij ponownie” PRZED „Zaloguj” (Enter = pierwszy przycisk)."""
+        return ('<html><body><h1>Przekaż Token MFA</h1><p>' + msg + '</p><p>Token uwierzytelnienia wieloskładnikowego został wysłany do '
+                'Ciebie poprzez email lub wiadomość tekstową.</p><form method="post" action="/cas/token"><label>Token: '
+                '<input type="password" name="token"></label><button type="submit" name="akcja" value="ponownie">Wyślij ponownie</button>'
+                '<button type="submit" name="akcja" value="zaloguj">Zaloguj</button>'
+                '<button type="submit" name="akcja" value="sms">Wyślij alternatywnie via SMS</button></form></body></html>')
 
     def page(self, title, action, fields, msg=""):
         return FORM.format(title=title, action=action, fields=fields, msg=msg)
@@ -229,19 +237,21 @@ class FakePortal:
         elif path == "/vienna":                                                 # Vienna: login+hasło → pulpit z wyszukiwarką, bez kodu
             body = self.page("vLife", "/vienna/pulpit", user_pw)
         elif path == "/vienna/pulpit":
-            body = ("<html><body><h1>Pulpit agenta</h1><input type='text' name='q'><a href='/wyloguj'>Wyloguj</a></body></html>"
+            body = ("<html><body><p>ANDRZEJ KWIATKOWSKI</p><input type='text' placeholder='wyszukaj klienta lub umowę'>"
+                    "<h2>Mój pulpit</h2><p>Wnioski (7)</p><a href='#'>e-Wniosek</a><a href='#'>Salsa</a></body></html>"
                     if data.get("password") == "Tajne!1" else self.page("vLife", "/vienna/pulpit", user_pw, "Nieprawidłowy login lub hasło."))
         elif path == "/cas":                                                    # Warta CAS: login+hasło, potem token MFA w polu „password”
             body = self.page("CAS", "/cas/haslo", '<input type="text" name="username"><input type="password" name="password">')
         elif path == "/cas/haslo":
-            body = self.page("Przekaż Token MFA", "/cas/token",
-                             '<p>Token uwierzytelnienia wieloskładnikowego został wysłany do Ciebie poprzez email lub wiadomość tekstową.</p>'
-                             '<label>Token: <input type="password" name="token" required></label>') if data.get("password") == "Tajne!1" \
+            body = self.cas_token() if data.get("password") == "Tajne!1" \
                 else self.page("CAS", "/cas/haslo", '<input type="text" name="username"><input type="password" name="password">',
                                "Nieprawidłowy login lub hasło.")
         elif path == "/cas/token":
-            body = "<html><body>eAgent · Wyloguj</body></html>" if data.get("token") == self.code \
-                else self.page("Przekaż Token MFA", "/cas/token", '<p>Token MFA</p><input type="password" name="token">', "Błędny token.")
+            if data.get("akcja") == "ponownie":                                   # „Wyślij ponownie” — stary token przepada
+                self.code, self.resent = self.code + "9", self.resent + 1
+                body = self.cas_token()
+            else:
+                body = "<html><body>eAgent · Wyloguj</body></html>" if data.get("token") == self.code else self.cas_token("Błędny token.")
         elif path == "/sso":
             body = self.page("Krok 1", "/sso/haslo", '<input type="email" name="email">')
         elif path == "/sso/haslo":
@@ -305,30 +315,32 @@ class Portals(unittest.TestCase):
         self.assertEqual(asked, [])
 
     def test_warta_mfa_token_in_password_field(self):
-        fake = FakePortal()
-        fake.code = "CASMFA-358028532"
+        fake = FakePortal(code="CASMFA-358028532")
         ok, asked, _ = self.run_portal(fake, "https://portal.test/cas")
-        self.assertIs(ok, True)
-        fake2 = FakePortal()                                                     # portal chce samych cyfr — druga próba
-        fake2.code = "358028532"
-        page = self.browser.new_page()
-        page.route("https://portal.test/**", fake2)
-        self.assertIs(PT.login(page, {"id": "t", "nazwa": "T", "url": "https://portal.test/cas"}, ("agent7", "Tajne!1"),
-                               lambda p, since: "CASMFA-358028532"), True)
-        ok, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas")
-        self.assertIs(ok, True)                                                  # 2.43: token MFA nie jest brany za odrzucone hasło
+        self.assertIs(ok, True)                                                  # token MFA w polu „hasło” rozpoznany jako kod
         self.assertEqual(asked, ["test"])
+        self.assertEqual(fake.resent, 0)                                         # 2.43.2: nie „Wyślij ponownie” (Enter), tylko „Zaloguj”
         msg, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas", creds=("agent7", "zle"))
         self.assertIn("Nieprawidłowy login lub hasło", msg)
         self.assertEqual(asked, [])
 
+    def test_stale_token_retried_with_fresh_mail(self):
+        fake = FakePortal(code="CASMFA-111")
+        tokens = iter(["CASMFA-000", "CASMFA-111"])                              # najpierw stary mail, potem świeży
+        page = self.browser.new_page()
+        page.route("https://portal.test/**", fake)
+        self.assertIs(PT.login(page, {"id": "warta", "nazwa": "W", "url": "https://portal.test/cas", "kod": "mail"},
+                               ("agent7", "Tajne!1"), lambda p, since: next(tokens)), True)
+
     def test_no_code_portal_ignores_lone_field_after_password(self):
         page = self.browser.new_page()                                           # 2.43: Vienna — po haśle pulpit z wyszukiwarką
         page.route("https://portal.test/**", FakePortal())
-        asked = []
+        asked = []                                                               # pulpit jak na zrzucie: bez „Wyloguj”, z wyszukiwarką
         self.assertIs(PT.login(page, {"id": "vienna", "nazwa": "V", "url": "https://portal.test/vienna", "kod": "brak"},
                                ("agent7", "Tajne!1"), lambda p, since: asked.append(1) or "0000"), True)
-        self.assertEqual(asked, [])
+        ok, asked2, _ = self.run_portal(FakePortal(), "https://portal.test/vienna")   # nawet bez ustawienia „brak”
+        self.assertIs(ok, True)
+        self.assertEqual(asked + asked2, [])
 
     def test_wrong_password_is_reported(self):
         msg, asked, _ = self.run_portal(FakePortal(), "https://portal.test/login", creds=("agent7", "zle"))

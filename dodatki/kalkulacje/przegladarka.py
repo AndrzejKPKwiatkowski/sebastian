@@ -145,11 +145,46 @@ class Driver:
             page.on("request", lambda r: self._capture(r.url))
         page.goto(url, wait_until="domcontentloaded", timeout=90000)
         self._settle(page)
-        self._login(pid, page, url)
+        if pid == "vienna" and not self._on_salsa(page):
+            page = self._vienna_salsa(b, page, url)
+        else:
+            self._login(pid, page, url)
         if url.split("#")[0] not in page.url:
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             self._settle(page)
         self.inject(pid)
+        return page
+
+    def _on_salsa(self, page):
+        with contextlib.suppress(Exception):
+            return "salsa" in page.url and not self.PT.LOGIN_URL.search(page.url) and not page.locator('input[type="password"]').count()
+        return False
+
+    def _vienna_salsa(self, b, page, salsa_url):
+        """Vienna: Salsa nie ma własnego logowania — loguje się na pulpit vLife i klika kafelek „Salsa” (jak człowiek)."""
+        row = self._portal_row("vienna") or {}
+        vlife = row.get("url") or "https://vlife.viennalife.pl/"
+        if "vlife" not in page.url:
+            page.goto(vlife, wait_until="domcontentloaded", timeout=90000)
+            self._settle(page)
+        self._login("vienna", page, vlife)
+        self.log("vienna: pulpit vLife — przechodzę do Salsy")
+        tile = page.get_by_text(re.compile(r"^\s*Salsa\s*$", re.I)).first
+        try:
+            with b.expect_page(timeout=15000) as new:
+                tile.click()
+            page = new.value
+        except Exception:
+            if "salsa" not in page.url:            # kafelek otworzył Salsę w tej samej karcie albo nie zadziałał
+                with contextlib.suppress(Exception):
+                    tile.click()
+        self._settle(page, 4000)
+        if "salsa" in page.url and salsa_url.split("#")[0] not in page.url:
+            page.goto(salsa_url, wait_until="domcontentloaded", timeout=90000)
+            self._settle(page)
+        if not self._on_salsa(page):
+            raise PortalError("vienna: zalogowany w vLife, ale nie udało się przejść do Salsy — kliknij kafelek „Salsa” ręcznie i wyślij mi zrzut.")
+        self.pages["vienna"] = page
         return page
 
     def _capture(self, u):
