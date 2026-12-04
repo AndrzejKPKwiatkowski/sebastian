@@ -21,6 +21,7 @@ DEFAULTS = [
     ("generali", "Generali portal", "https://portal.generali.pl", "sms", "generali"),
     ("uniqa", "UNIQA portal agenta", "https://portal.uniqa.pl/portal/agent/home", "sms", "uniqa"),
     ("ergohestia", "ERGO Hestia", "https://login.ergohestia.pl", "sms", "hestia"),
+    ("simplea", "Simplea agent", "https://agent.mojasimplea.pl/", "brak", ""),
 ]
 SERVICE = "SebastianPortale"
 FORBIDDEN = re.compile(r"wy[sś]lij\s+wniosek|z[łl][oó][zż]\s+wniosek|zawrzyj|zawarcie\s+umowy|podpisz|zatwierd[zź]\s+wniosek|op[łl]a[cć]|"

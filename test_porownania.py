@@ -319,7 +319,7 @@ class PortalCodes(unittest.TestCase):
             self.assertEqual(got["kod"], "123456")
             self.assertIsNone(M.on_message(ctx, {"kind": "text", "text": "654321"}))   # prośba już obsłużona
             self.assertEqual(PT.add(c, "Unum!", "Unum", "https://unum.pl/agent", "mail", "unum"), "unum")
-            self.assertEqual([p["id"] for p in PT.all_portals(c)], ["warta", "vienna", "leadenhall", "generali", "uniqa", "ergohestia", "unum"])
+            self.assertEqual([p["id"] for p in PT.all_portals(c)], ["warta", "vienna", "leadenhall", "generali", "uniqa", "ergohestia", "simplea", "unum"])
             with self.assertRaises(PT.LoginError):
                 PT.add(c, "x", "X", "http://bez-https.pl")
 

@@ -1,0 +1,21 @@
+// SIMPLEA — agent.mojasimplea.pl (po zalogowaniu). Przelicza ZAPISANĄ kalkulację-szablon na datę urodzenia klienta.
+// Na podstawie skryptu Andrzeja (simplea.js). Szablonu nie nadpisuje: PDF powstaje z przeliczonego modelu.
+const API = '/api/online-poland/agent-web/';
+const SH = () => ({'Content-Type': 'application/json', 'X-Simplea-Auth-Token': localStorage.getItem('token')});
+window.sload = async id => { const t = await (await fetch(API + 'model-data/load', {method: 'POST', headers: SH(), body: JSON.stringify({onlinePolicyExternalId: id})})).text();
+  try { return JSON.parse(t) } catch (e) { throw new Error('Simplea: nie wczytałem kalkulacji-szablonu ' + id + ': ' + t.slice(0, 200)) } };
+window.ssum = m => { const rows = []; let tot = 0;
+  m.InsuredPersons[0].SuggestedInsurance.ProtectionGroups.forEach(x => { const f = x.PremiumChosenTotal && x.PremiumChosenTotal.Frequency;
+    if (f > 0) { tot += f; rows.push({kod: x.RiderCategoryCode, skladka: f}) } });
+  return {razem: +tot.toFixed(2), wiersze: rows}; };   // FAM_1DTH=życie, FAM_1ACC=uszczerbek NW, FAM_1ASSIST=assistance
+window.scalc = async (id, dob, age) => {
+  const m = await sload(id); const c = JSON.parse(JSON.stringify(m)); const idn = c.Participants[0].Identification;
+  idn.BirthDt = dob; idn.CurrentAge = age;
+  const r = await fetch(API + 'calculations/recalculate', {method: 'POST', headers: SH(), body: JSON.stringify({jsonOnlineModel: JSON.stringify(c)})});
+  const t = await r.text(); let n; try { n = JSON.parse(t) } catch (e) { throw new Error('Simplea: przeliczenie nie wyszło: ' + t.slice(0, 200)) }
+  window.__last = n; return {wiek: n.Participants[0].Identification.CurrentAge, ...ssum(n)};
+};
+window.spdf = async () => {
+  const r = await fetch(API + 'documents/get-illustration-document', {method: 'POST', headers: SH(), body: JSON.stringify({jsonOnlineModel: JSON.stringify(__last)})});
+  return __pdf(r);
+};

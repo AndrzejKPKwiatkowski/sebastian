@@ -1,0 +1,50 @@
+{
+  "id": "kalkulacje",
+  "nazwa": "Kalkulacje ubezpieczeń",
+  "wersja": "1.0.0",
+  "rdzen": "2.41",
+  "opis": "Jeden formularz o kliencie (osoby, daty urodzenia, zawód, kredyt, budżet) → składki z portali Vienna, Warta, Simplea i Leadenhall, PDF-y kalkulacji, wycinki do slajdów, 3 propozycje w budżecie z rekomendacją i slajdy-gotowce PPTX. Logowanie wspólne z Porównaniami (Pęk kluczy, kody z maila/SMS-a) albo ręcznie w otwartym oknie. Tylko liczy — nie składa wniosków i nic nie wysyła do klienta. Tylko panel Andrzeja.",
+  "domyslnie_wlaczony": true,
+  "tik_co_sekund": 15,
+  "uprawnienia": [
+    "whatsapp.wysylanie"
+  ],
+  "pomoc": [],
+  "polecenia": [
+    {
+      "nazwa": "status",
+      "opis": "Adresy kalkulatorów w portalach i ostatnie kalkulacje."
+    },
+    {
+      "nazwa": "licz",
+      "opis": "Policz od razu w Terminalu (widać okna przeglądarki): licz 3  albo  licz ostatnia."
+    },
+    {
+      "nazwa": "sprawdz",
+      "opis": "Próba jednego portalu na kliencie testowym: sprawdz warta | vienna | simplea | leadenhall."
+    }
+  ],
+  "ustawienia": {
+    "doradca": "Andrzej Kwiatkowski",
+    "okno_przegladarki": true,
+    "warta_url": "",
+    "warta_api": "",
+    "warta_czekaj_ms": 3500,
+    "warta_dol": 895,
+    "vienna_url": "https://salsa.viennalife.pl/salsa/calculation",
+    "simplea_url": "https://agent.mojasimplea.pl/",
+    "simplea_szablon": "",
+    "simplea_min": 43,
+    "leadenhall_url": "https://lis.leadenhall.com/iau_live/bts/broker/dashboard",
+    "zycie_sumy": "200000,150000,100000",
+    "warta_pz": "50000,30000",
+    "warta_tu": 50000,
+    "vienna_pz": "100000,50000",
+    "vienna_pz_wariant": "PZ_2",
+    "vienna_tunw": 50000,
+    "vienna_szpital": 100,
+    "lh_swiadczenia": "4000,3000",
+    "lh_trwala": 100000,
+    "kpp_min": 100
+  }
+}
