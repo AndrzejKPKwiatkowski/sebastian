@@ -39,6 +39,12 @@ def jload(s, default):
     return default
 
 
+def guid(s):
+    """Id kalkulacji Simplei: z samego id albo z wklejonego adresu (…cover-adjust?id=0774c219-…) — 2.45.1."""
+    m = re.search(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", str(s or ""))
+    return m.group(0) if m else str(s or "").strip()
+
+
 def plain(s):
     s = unicodedata.normalize("NFKD", str(s or "").replace("ł", "l").replace("Ł", "L"))
     return "".join(ch for ch in s if not unicodedata.combining(ch)).lower()

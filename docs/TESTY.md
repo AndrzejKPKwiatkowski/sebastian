@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.1 — kwota Warty, id Simplei, init Leadenhalla
+
+- `test_kalkulacje.Form.test_warta_price_and_code` — tekst porównywarki z eAgenta „1 78,26 zł 2 148,82 zł … mies” → 148,82 zł/mies.;
+  id Simplei z wklejonego adresu.
+
 ## 2.45 — Simplea, Warta, Leadenhall SquareLife
 
 - `test_kalkulacje.SimpleaScript` — prawdziwa przeglądarka: token pojawia się 1,2 s po zalogowaniu; skrypt czeka, czyta szablon, przelicza; zły szablon → czytelny błąd.

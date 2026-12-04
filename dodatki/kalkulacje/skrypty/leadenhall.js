@@ -26,12 +26,15 @@ window.lhlife = async p => {
     INSURANCE_PERIOD: Math.round(p.years), ADB_RIDER: p.adb || 'NOT_SELECTED', TPDB_RIDER: p.tpdb || 'NOT_SELECTED'}));
   const ask = async () => { const r = await fetch(__lh.base + 'quote/LH-LI-SQUARELIFE-Q/quote?' + LHP(),
     {method: 'POST', credentials: 'include', headers: LHH, body}); return [r.status, await r.text()]; };
+  if (!__lh.ready) { __lh.init = await lhinit(); __lh.ready = true; }          // jak formularz: najpierw init (2.45.1)
   let [st, t] = await ask();
-  if (/quotationState|ERR1025/.test(t)) { await lhinit(); [st, t] = await ask(); }
+  const bad = x => /quotationState|ERR1025/.test(x) || /^\s*\[\s*\]\s*$/.test(x) || !x.trim();
+  if (bad(t)) { __lh.init = await lhinit(); await new Promise(r => setTimeout(r, 800)); [st, t] = await ask(); }
   let j; try { j = JSON.parse(t) } catch (e) { throw new Error('Leadenhall (życie): odpowiedź ' + st + ': ' + t.slice(0, 300)) }
   if (j && j.errorCode) throw new Error('Leadenhall (życie): ' + t.slice(0, 300));
   const o = Array.isArray(j) ? (j.find(x => /square/i.test(x.productLabel || '')) || j[0]) : j;
-  if (!o) throw new Error('Leadenhall (życie): pusta odpowiedź');
+  if (!o) throw new Error('Leadenhall (życie): pusta odpowiedź (init ' + __lh.init + ', status ' + st + ', strona ' + location.pathname +
+    ') — wysłane: ' + body.replace(/\d{2}-\d{2}-\d{4}/, 'dd-mm-rrrr') + ' — odpowiedź: ' + t.slice(0, 200));
   const errs = (o.quotationErrors || []).map(e => e.message || e.type);
   return {mies: +(o.monthlyTotalPremium || 0), skladka: +(o.monthlyPremium || 0), oplata: +(o.monthlyPolicyFees || 0),
     calosc: +(o.totalPremium || 0), raty: o.installmentsCount || null, limit: +(o.limit || p.sum), okres: o.duration || p.years,

@@ -15,11 +15,27 @@ def _amount(s):
     return R.kwota((s or "").replace(" ", " "))
 
 
+def warta_variants(text):
+    """Kwoty wariantów z porównywarki Warty: „Ubezpieczony 1 78,26 zł 2 148,82 zł … mies” → [78.26, 148.82].
+    Numer wariantu stoi tuż przed kwotą — bez tego „2 148,82” czytało się jako 2 148,82 zł (2.45.1)."""
+    t = re.sub(r"\s+", " ", str(text or ""))
+    m = re.search(r"(?<!\d)1 (\d{1,3}(?: \d{3})*,\d\d) ?zł 2 (\d{1,3}(?: \d{3})*,\d\d) ?zł", t)
+    if m:
+        return [_amount(m.group(1)), _amount(m.group(2))]
+    return []
+
+
 def warta_divider(res):
-    """Ile rat w roku ma składka z kalkulacji-szablonu (2.45): roczna 12, półroczna 6, kwartalna 3, miesięczna 1."""
+    """Ile rat w roku ma składka (2.45.1): najpierw napis przy kwotach porównywarki („mies”, „rok”, „kwart”, „półr”),
+    potem wybrana wartość pola „Częstotliwość”. Bez pewnej informacji — miesięczna (1)."""
+    razem = str((res or {}).get("razem") or "")
+    tail = razem[razem.rfind("zł"):] if "zł" in razem else razem
+    for pat, div in ((r"(?i)mies", 1), (r"(?i)półr|polr", 6), (r"(?i)kwart", 3), (r"(?i)\brok|rocz", 12)):
+        if re.search(pat, tail):
+            return div
     rows = (res or {}).get("wiersze") or []
-    text = " ".join([str((res or {}).get("czestotliwosc") or "")] + [f"{r.get('nazwa', '')} {r.get('wartosc', '')}" for r in rows
-                                                                       if re.search(r"(?i)częstotliwo|składk", r.get("nazwa", ""))])
+    text = " ".join(f"{r.get('wartosc', '')}" for r in rows if re.search(r"(?i)częstotliwo", r.get("nazwa", "")))
+    text += " " + str((res or {}).get("czestotliwosc") or "").split("|")[0]
     if re.search(r"(?i)półrocz|polrocz|SEMI|HALF", text):
         return 6
     if re.search(r"(?i)kwarta|QUARTER", text):
@@ -34,9 +50,13 @@ def warta_price(res):
     przy składce rocznej/półrocznej/kwartalnej w szablonie — przeliczona na miesiąc. → (miesięczna, suma wierszy, dzielnik)"""
     rows = [r for r in (res or {}).get("wiersze") or [] if not re.search(r"(?i)częstotliwo|^składk|^okres", r.get("nazwa", ""))]
     by_rows = round(sum(_amount(r.get("cena")) for r in rows), 2)
-    text = re.sub(r"(?i)wariant\w*\s*(nr\s*)?\d+", " | ", (res or {}).get("razem") or "")    # „Wariant 2 160,50 zł” ≠ 2 160,50
-    tops = [_amount(m) for m in MONEY.findall(text)]
-    top = tops[1] if len(tops) >= 2 else (tops[0] if len(tops) == 1 else 0)
+    variants = warta_variants((res or {}).get("razem"))
+    if variants:
+        top = variants[1]
+    else:
+        text = re.sub(r"(?i)wariant\w*\s*(nr\s*)?\d+", " | ", (res or {}).get("razem") or "")    # „Wariant 2 160,50 zł” ≠ 2 160,50
+        tops = [_amount(m) for m in MONEY.findall(text)]
+        top = tops[1] if len(tops) >= 2 else (tops[0] if len(tops) == 1 else 0)
     div = warta_divider(res)
     return round((top or by_rows) / div, 2), round(by_rows / div, 2), div
 
@@ -164,7 +184,7 @@ def simplea(drv, st, people, log, only=None):
     for i, p in enumerate(people):
         if only is not None and i not in only:
             continue
-        tid = p.get("simplea_id") or st.get("simplea_szablon", "")
+        tid = R.guid(p.get("simplea_id") or st.get("simplea_szablon", ""))
         if not tid:
             out[str(i)] = {"opcje": [], "info": "brak kalkulacji-szablonu Simplea (Ustawienia portali)"}
             continue
@@ -248,10 +268,15 @@ def leadenhall(drv, st, people, log, only=None):
         job, matched = p.get("lh_job_zycie") or "", True
         if not job:
             if codes is None:
-                codes = {}
-                with contextlib.suppress(Exception):
+                codes, why = {}, ""
+                try:
                     codes = lh_job_codes(drv.call("lhjobs"))
+                except Exception as e:
+                    why = f" ({str(e)[:120]})"
+                log(f"leadenhall: lista zawodów SquareLife: {len(codes)} pozycji{why}")
             job, matched = lh_job(p.get("zawod") or "", codes, st.get("lh_zawod_zycie", "PRACOWNIK_BIUROWY"))
+            log(f"leadenhall: {R.nazwa(p)} — zawód „{p.get('zawod')}” → {job} ({codes.get(job, '?') if codes else 'bez listy'})"
+                + ("" if matched else " — nie dopasowałem, biorę domyślny"))
         if not job:
             raise PB.PortalError("Leadenhall: nie znam kodu zawodu — wpisz go przy osobie (Kody zawodów) albo w Ustawieniach (lh_zawod_zycie).")
         dob = R.dmy(R.data_ur(p["dob"]))
