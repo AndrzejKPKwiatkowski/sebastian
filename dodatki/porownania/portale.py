@@ -394,16 +394,16 @@ def dismiss_popups(page, log=lambda m: None, rounds=6):
     return closed
 
 
-def login(page, portal, credentials, get_code, log=lambda m: None, navigate=True):
+def login(page, portal, credentials, get_code, log=lambda m: None, navigate=True, ratownik=None):
     """Logowanie na otwartej stronie. → True/rzuca LoginError. Działa dla formularzy jedno- i dwuetapowych oraz z kodem.
-    Po zalogowaniu zamyka okienka z komunikatami."""
-    ok = _login_flow(page, portal, credentials, get_code, log, navigate)
+    Na nieznanym ekranie — ratownik (podręcznik + lokalny model, 2.44). Po zalogowaniu zamyka okienka z komunikatami."""
+    ok = _login_flow(page, portal, credentials, get_code, log, navigate, ratownik)
     if ok:
         dismiss_popups(page, log)
     return ok
 
 
-def _login_flow(page, portal, credentials, get_code, log, navigate):
+def _login_flow(page, portal, credentials, get_code, log, navigate, ratownik=None):
     if navigate:
         page.goto(portal["url"], wait_until="domcontentloaded", timeout=60000)
         _settle(page)
@@ -479,6 +479,13 @@ def _login_flow(page, portal, credentials, get_code, log, navigate):
         return True
     if _error_hint(page):
         raise LoginError(f"Portal odpowiada: {_error_hint(page)}")
+    if ratownik is not None:
+        import sys
+        values = {"login": user, "haslo": pw, "kod": lambda: get_code(portal, time.time() - 90), "nazwa_urzadzenia": DEVICE_NAME}
+        if ratownik.rescue(page, sys.modules[__name__], portal.get("id") or "portal", "zalogować się i dojść do pulpitu agenta",
+                           lambda: logged_in(page, True), values):
+            return True
+        raise LoginError("Nieznany ekran — ratownik nie dał rady. Raport dla Claude jest wyżej (i w data/…/ratownik/raporty).")
     raise LoginError("Nie udało się zalogować — strona wygląda inaczej, niż się spodziewałem. Zobacz zrzut ekranu.")
 
 
@@ -529,7 +536,8 @@ def run_login(ctx, c, pid, headless=True, credentials=None, get_code=None, log=p
         try:
             page = bctx.pages[0] if bctx.pages else bctx.new_page()
             try:
-                login(page, portal, credentials, get_code, log)
+                from . import ratownik as RT
+                login(page, portal, credentials, get_code, log, ratownik=RT.make(ctx, log))
                 with contextlib.suppress(Exception):
                     page.screenshot(path=str(shot))
                 with contextlib.suppress(Exception):
