@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.43 — Token MFA Warty
+
+- `test_porownania.Portals.test_warta_mfa_token_in_password_field` — atrapa Warty CAS: login + hasło, potem „Przekaż Token MFA” z polem `type=password`;
+  Sebastian pobiera kod i loguje się; przy złym haśle nadal zgłasza „Nieprawidłowy login lub hasło” i nie pyta o kod.
+
 ## 2.42 — Kalkulacje: 3 warianty z sum z analizy
 
 - `test_kalkulacje.Selection` — Rozszerzony (nieco ponad budżet, lepsza ochrona), Dopasowany ★ w budżecie, Budżetowy ≤ 70 % ceny Dopasowanego;

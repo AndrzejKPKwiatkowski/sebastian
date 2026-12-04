@@ -241,6 +241,25 @@ def _code_fields(page, after_password=False):
     return found
 
 
+MFA_TEXT = re.compile(r"token|\bmfa\b|uwierzyteln|kod (weryfikacyjny|jednorazowy|sms|z wiadomo)|jednorazow|one[- ]time|verification code|\botp\b", re.I)
+
+
+def _secret_code_fields(page):
+    """Pole kodu, które udaje hasło (np. Warta CAS „Przekaż Token MFA” — znaki ukryte, ikonka oka).
+    Tylko po wpisaniu hasła, gdy nie ma pola loginu ani komunikatu o błędnym haśle, a strona mówi o tokenie/kodzie."""
+    pws = _visible(page.locator('input[type="password"]'))
+    if len(pws) != 1 or _user_fields(page):
+        return []
+    attrs = R.plain(" ".join(filter(None, (pws[0].get_attribute(a) for a in ("name", "id", "placeholder", "autocomplete", "aria-label")))))
+    if re.search(r"token|otp|code|kod|mfa|one-time", attrs):
+        return pws
+    with contextlib.suppress(Exception):
+        text = page.inner_text("body", timeout=3000)
+        if MFA_TEXT.search(text) and not re.search(r"nieprawidłow|błędn[ey] (login|hasło)|incorrect|invalid (user|password)", text, re.I):
+            return pws
+    return []
+
+
 def _user_fields(page):
     out = []
     for el in _visible(page.locator(USER_SEL)):
@@ -301,6 +320,10 @@ def login(page, portal, credentials, get_code, log=lambda m: None):
     for step in range(6):
         codes = _code_fields(page, pw_done)
         pws = _visible(page.locator('input[type="password"]'))
+        if pw_done and pws and not codes:
+            codes = _secret_code_fields(page)          # Warta: token MFA w polu typu „hasło”
+            if codes:
+                pws = []
         if pws:
             if pw_done:                                                  # znowu formularz hasła — portal odrzucił dane
                 raise LoginError("Portal nie przyjął loginu albo hasła." + (f" Odpowiada: {_error_hint(page)}" if _error_hint(page) else ""))
@@ -349,9 +372,27 @@ def browser(pw_api, profile, headless=True):
     return pw_api.chromium.launch_persistent_context(**opts)
 
 
+def ensure_playwright(log=print):
+    """Doinstalowuje Playwright do .venv, jeśli go brak (2.43: wcześniej „No module named 'playwright'” przy zaloguj)."""
+    import importlib
+    try:
+        import playwright.sync_api  # noqa: F401
+        return
+    except ImportError:
+        pass
+    import subprocess
+    import sys
+    log("Doinstalowuję Playwright (sterowanie przeglądarką)…")
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "playwright>=1.45,<2"], capture_output=True, text=True)
+    if r.returncode:
+        raise LoginError("Nie udało się zainstalować Playwright: " + (r.stderr or "")[-300:])
+    importlib.invalidate_caches()
+
+
 def run_login(ctx, c, pid, headless=True, credentials=None, get_code=None, log=print, keep=None):
     """Pełne logowanie do portalu: profil przeglądarki, hasło z Pęku kluczy, kod z maila/WhatsAppa, zrzut ekranu.
     keep(page) — opcjonalnie: co zrobić po zalogowaniu (np. zapis sesji do nagrywania)."""
+    ensure_playwright(log)
     from playwright.sync_api import sync_playwright
     portal = get(c, pid)
     credentials = credentials or creds(pid)
