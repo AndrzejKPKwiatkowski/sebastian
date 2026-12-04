@@ -1,9 +1,9 @@
 {
   "id": "kalkulacje",
   "nazwa": "Kalkulacje ubezpieczeń",
-  "wersja": "1.0.0",
-  "rdzen": "2.41",
-  "opis": "Jeden formularz o kliencie (osoby, daty urodzenia, zawód, kredyt, budżet) → składki z portali Vienna, Warta, Simplea i Leadenhall, PDF-y kalkulacji, wycinki do slajdów, 3 propozycje w budżecie z rekomendacją i slajdy-gotowce PPTX. Logowanie wspólne z Porównaniami (Pęk kluczy, kody z maila/SMS-a) albo ręcznie w otwartym oknie. Tylko liczy — nie składa wniosków i nic nie wysyła do klienta. Tylko panel Andrzeja.",
+  "wersja": "1.1.0",
+  "rdzen": "2.42",
+  "opis": "Formularz o kliencie z sumami z analizy (choroby, uszczerbek, życie, L4 + dodatkowe ryzyka) → składki z Warty, Vie na Życie, Simplei i Leadenhalla, 3 warianty z klocków tych czterech (Rozszerzony nieco ponad budżet, Dopasowany ★, Budżetowy), PDF-y kalkulacji, wycinki i slajdy PPTX w stylu „Audyt Ubezpieczeń” (do importu w Google Prezentacjach). Tylko liczy — nie składa wniosków i nic nie wysyła do klienta. Tylko panel Andrzeja.",
   "domyslnie_wlaczony": true,
   "tik_co_sekund": 15,
   "uprawnienia": [
@@ -36,15 +36,21 @@
     "simplea_szablon": "",
     "simplea_min": 43,
     "leadenhall_url": "https://lis.leadenhall.com/iau_live/bts/broker/dashboard",
-    "zycie_sumy": "200000,150000,100000",
-    "warta_pz": "50000,30000",
-    "warta_tu": 50000,
-    "vienna_pz": "100000,50000",
     "vienna_pz_wariant": "PZ_2",
-    "vienna_tunw": 50000,
-    "vienna_szpital": 100,
-    "lh_swiadczenia": "4000,3000",
+    "vienna_szpital": 0,
     "lh_trwala": 100000,
-    "kpp_min": 100
+    "cel_zycie": 200000,
+    "cel_pz": 100000,
+    "cel_tu": 50000,
+    "cel_l4": 4000,
+    "poziomy_zycie": "100,60",
+    "poziomy_pz": "130,100,60",
+    "poziomy_tu": "130,100,50",
+    "poziomy_l4": "100,75",
+    "simplea_zycie": 0,
+    "simplea_pz": 0,
+    "simplea_tu": 50000,
+    "rozszerzony_proc": 20,
+    "budzetowy_proc": 70
   }
 }

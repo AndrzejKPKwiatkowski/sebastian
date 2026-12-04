@@ -13,7 +13,8 @@ _ENV = jinja2.Environment(loader=jinja2.FileSystemLoader(str(Path(__file__).pare
 _ENV.filters["zl"] = R.money
 STATUS = {"czeka": "w kolejce", "liczy": "liczę w portalach", "gotowa": "gotowa", "czesciowo": "gotowa (bez części portali)", "blad": "błąd"}
 POLA = ["doradca", "okno_przegladarki", "warta_url", "warta_api", "vienna_url", "simplea_url", "simplea_szablon", "leadenhall_url",
-        "zycie_sumy", "warta_pz", "warta_tu", "vienna_pz", "vienna_tunw", "vienna_szpital", "lh_swiadczenia", "lh_trwala", "kpp_min"]
+        "cel_zycie", "cel_pz", "cel_tu", "cel_l4", "poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_l4", "simplea_zycie", "simplea_pz",
+        "simplea_tu", "vienna_szpital", "lh_trwala", "rozszerzony_proc", "budzetowy_proc"]
 
 
 def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana")):
@@ -50,7 +51,7 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
             r["best"] = best
         st = M.settings(ctx)
         missing = [n for n, k in (("Warta — adres kalkulacji-szablonu", "warta_url"), ("Simplea — kalkulacja-szablon", "simplea_szablon")) if not st.get(k)]
-        return page("lista.html", rows=rows, src=src, missing=missing, busy=any(r["status"] in ("czeka", "liczy") for r in rows))
+        return page("lista.html", rows=rows, src=src, missing=missing, st=st, busy=any(r["status"] in ("czeka", "liczy") for r in rows))
 
     @app.route(prefix + "/nowa", methods=["POST"], endpoint="kalkulacje_nowa")
     def new():
@@ -79,8 +80,7 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
         with contextlib.closing(M.con(ctx)) as c:
             row = load(c, kid)
             dane = R.jload(row["dane"], {})
-            dane.update({"budzet": R.kwota(fm.get("budzet")), "stale": R.pozycje(fm.get("stale")), "obecne": R.pozycje(fm.get("obecne")),
-                         "kpp": bool(fm.get("kpp"))})
+            dane.update({"budzet": R.kwota(fm.get("budzet")), "stale": R.pozycje(fm.get("stale"))})
             M._save(c, kid, dane=dane)
         if not R.jload(row["wyniki"], {}):
             return go(f"/{kid}", "Zapisane — propozycje powstaną po policzeniu w portalach.")

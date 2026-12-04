@@ -1,4 +1,4 @@
-"""Kalkulacje — dane, baza i drobne narzędzia (Sebastian 2.41)."""
+"""Kalkulacje — dane, baza i drobne narzędzia (Sebastian 2.42)."""
 import contextlib, datetime as dt, json, re, sqlite3, unicodedata
 
 PORTALE = {
@@ -132,6 +132,8 @@ def osoba(form_row, dzis=None):
         "lh_job": (form_row.get("lh_job") or "").strip().upper(), "lh_klasa": (form_row.get("lh_klasa") or "").strip().upper(),
         "simplea_id": (form_row.get("simplea_id") or "").strip(),
         "dochod": str(form_row.get("dochod", "tak")).lower() not in ("", "0", "nie", "false", "off"),
+        "cel": {k: int(kwota(form_row.get(f"cel_{k}"))) for k in ("zycie", "pz", "tu", "l4")},
+        "dodatkowe": ryzyka_dod(form_row.get("dodatkowe")),
     }
     p["warta_kod_z_klasy"] = not p["warta_zawod"]
     p["warta_zawod"] = p["warta_zawod"] or wz
@@ -139,6 +141,49 @@ def osoba(form_row, dzis=None):
     p["lh_job"] = p["lh_job"] or lj
     p["lh_klasa"] = p["lh_klasa"] or lk
     return p
+
+
+RYZYKA = [("pz", "Choroby (poważne zachorowanie)"), ("tu", "Uszczerbek (NW)"), ("zycie", "Życie"), ("l4", "L4 — utrata dochodu / mies.")]
+
+
+def ryzyka_dod(text):
+    """„szpital 150; operacje 5000” (albo po jednym w linii) → [{nazwa, kwota}] — dodatkowe ryzyka z analizy."""
+    out = []
+    for part in re.split(r"[;\n]+", str(text or "")):
+        part = part.strip(" ,")
+        if not part:
+            continue
+        m = re.match(r"(.+?)[\s:=-]+([\d\s.,]+(?:\s*tys\.?)?)\s*(zł|pln)?(\s*/\s*\w+)?\s*$", part, re.I)
+        if m and kwota(m.group(2)) > 0:
+            out.append({"nazwa": m.group(1).strip(" -–:")[:60], "kwota": int(kwota(m.group(2))), "jedn": (m.group(4) or "").strip()})
+        else:
+            out.append({"nazwa": part[:60], "kwota": 0, "jedn": ""})
+    return out[:8]
+
+
+def cele(p, st):
+    """Sumy z analizy (wpisuje planer); puste → kredyt / ustawienia. L4 tylko dla osób, które pracują."""
+    c = dict(p.get("cel") or {})
+    zycie = c.get("zycie") or (max(50000, int(round(p["kredyt"] / 10000.0)) * 10000) if p.get("kredyt") else 0) \
+        or int(kwota(st.get("cel_zycie", 200000)))
+    return {"zycie": zycie, "pz": c.get("pz") or int(kwota(st.get("cel_pz", 100000))),
+            "tu": c.get("tu") or int(kwota(st.get("cel_tu", 50000))),
+            "l4": (c.get("l4") or int(kwota(st.get("cel_l4", 4000)))) if p.get("dochod") else 0}
+
+
+def poziomy(cel, procenty, krok=10000, minimum=None):
+    """Cel × „100,70,50” % → poziomy sum zaokrąglone do kroku, od najwyższego."""
+    minimum = minimum or krok
+    vals = {max(minimum, int(cel * x / 100.0 / krok + 0.5) * krok) for x in liczby(procenty) or [100]} if cel else {0}
+    return sorted(vals, reverse=True)
+
+
+def szpital(p, st):
+    """Pobyt w szpitalu (Vienna SZP, zł za dzień) z dodatkowych ryzyk osoby; inaczej z ustawień (0 = bez)."""
+    for r in p.get("dodatkowe") or []:
+        if "szpital" in plain(r["nazwa"]) and r["kwota"]:
+            return int(r["kwota"])
+    return int(kwota(st.get("vienna_szpital", 0)))
 
 
 def sumy_zycia(p, ustawienia):

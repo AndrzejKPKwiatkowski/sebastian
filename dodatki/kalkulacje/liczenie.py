@@ -34,9 +34,16 @@ def warta_code(raw, fallback):
     return fallback[0], fallback[1], False
 
 
-def options_grid(lifes, pzs):
-    """Kolejność od najlepszej: najpierw najwyższe życie, w nim najpierw najwyższe PZ (obniżamy PZ, potem życie)."""
-    return [(l, z) for l in sorted(lifes, reverse=True) for z in sorted(pzs, reverse=True)]
+def options_grid(lifes, pzs, tus=(0,)):
+    """Wszystkie układy sum od najwyższych: (życie, choroby, uszczerbek)."""
+    return [(l, z, u) for l in sorted(set(lifes), reverse=True) for z in sorted(set(pzs), reverse=True) for u in sorted(set(tus), reverse=True)]
+
+
+def grid_for(p, st):
+    """Poziomy sum z celów planera (analiza): życie, choroby (PZ), uszczerbek."""
+    c = R.cele(p, st)
+    return options_grid(R.poziomy(c["zycie"], st.get("poziomy_zycie", "100,60")), R.poziomy(c["pz"], st.get("poziomy_pz", "100,70,50")),
+                        R.poziomy(c["tu"], st.get("poziomy_tu", "100,50")))
 
 
 def _warta_cfg(drv, st):
@@ -77,24 +84,27 @@ def warta(drv, st, people, log, only=None):
             continue
         cfg, note = _warta_person(drv, st, p, log)
         opts, pdfs = [], {}
-        grid = only[i] if only is not None else options_grid(R.sumy_zycia(p, st), R.liczby(st.get("warta_pz", "50000,30000")))
-        for life, pz in grid:
-            res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": int(st.get("warta_tu", 50000))})
+        grid = only[i] if only is not None else grid_for(p, st)
+        for life, pz, tu in grid:
+            res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu})
             price, by_rows = warta_price(res)
-            opts.append({"zycie": life, "pz": pz, "tu": int(st.get("warta_tu", 50000)), "lata": p["lata_ochrony"], "skladka": price,
+            opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": price,
                          "wiersze": (res or {}).get("wiersze", [])[:12], "kontrola": by_rows})
-            log(f"warta: {R.nazwa(p)} życie {life} PZ {pz} → {R.money(price)}")
+            log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} → {R.money(price)}")
             if only is not None:
-                pdfs[f"{life}_{pz}"] = PB.pdf_bytes(drv.call("wpdf"))
+                pdfs[f"{life}_{pz}_{tu}"] = PB.pdf_bytes(drv.call("wpdf"))
         out[str(i)] = {"opcje": opts, "info": note, "pdfy": pdfs}
     return out
 
 
-def _vienna_p(p, st, life, pz):
+def _vienna_p(p, st, life, pz, tu):
+    riders = [{"code": "PZ", "v": st.get("vienna_pz_wariant", "PZ_2"), "sum": pz}]
+    if tu:
+        riders.append({"code": "TUNW", "sum": tu})
+    if R.szpital(p, st):
+        riders.append({"code": "SZP", "sum": R.szpital(p, st)})
     return {"dob": p["dob"], "prof": p["zawod"], "fn": p["imie"], "ln": p.get("nazwisko") or "-", "life": life, "years": p["lata_ochrony"],
-            "riders": [{"code": "PZ", "v": st.get("vienna_pz_wariant", "PZ_2"), "sum": pz},
-                       {"code": "TUNW", "sum": int(st.get("vienna_tunw", 50000))},
-                       {"code": "SZP", "sum": int(st.get("vienna_szpital", 100))}]}
+            "riders": riders}
 
 
 def vienna(drv, st, people, log, only=None):
@@ -104,18 +114,29 @@ def vienna(drv, st, people, log, only=None):
         if only is not None and i not in only:
             continue
         opts, pdfs = [], {}
-        grid = only[i] if only is not None else options_grid(R.sumy_zycia(p, st), R.liczby(st.get("vienna_pz", "100000,50000")))
-        for life, pz in grid:
-            res = drv.call("vcalc", _vienna_p(p, st, life, pz), (R.slug(R.nazwa(p)) if only is not None else None))
+        grid = only[i] if only is not None else grid_for(p, st)
+        for life, pz, tu in grid:
+            res = drv.call("vcalc", _vienna_p(p, st, life, pz, tu), (R.slug(R.nazwa(p)) if only is not None else None))
             if not isinstance(res, dict) or res.get("err"):
                 raise PB.PortalError(f"Vienna ({(res or {}).get('err')}): {str((res or {}).get('info', res))[:200]}")
-            opts.append({"zycie": life, "pz": pz, "tu": int(st.get("vienna_tunw", 50000)), "lata": p["lata_ochrony"], "skladka": float(res["razem"]),
-                         "dodatki": res.get("dodatki", [])})
-            log(f"vienna: {R.nazwa(p)} życie {life} PZ {pz} → {R.money(res['razem'])}")
+            opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": float(res["razem"]),
+                         "szpital": R.szpital(p, st), "dodatki": res.get("dodatki", [])})
+            log(f"vienna: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} → {R.money(res['razem'])}")
             if only is not None:
-                pdfs[f"{life}_{pz}"] = PB.pdf_bytes(drv.call("vpdf", res.get("docId")))
+                pdfs[f"{life}_{pz}_{tu}"] = PB.pdf_bytes(drv.call("vpdf", res.get("docId")))
         out[str(i)] = {"opcje": opts, "pdfy": pdfs}
     return out
+
+
+def simplea_cover_rows(rows):
+    """Sumy z wierszy Simplei: FAM_…DTH → życie, …ACC → uszczerbek, choroby (CI/ILL/SER) → PZ. Puste, gdy portal nie podał sum."""
+    cov = {"zycie": 0, "pz": 0, "tu": 0}
+    for r in rows or []:
+        kod, suma = str(r.get("kod") or "").upper(), float(r.get("suma") or 0)
+        k = "zycie" if "DTH" in kod else "tu" if "ACC" in kod else "pz" if re.search(r"CI|ILL|SER|CRIT", kod) else None
+        if k and suma:
+            cov[k] += suma
+    return cov
 
 
 def simplea(drv, st, people, log, only=None):
@@ -130,7 +151,7 @@ def simplea(drv, st, people, log, only=None):
             continue
         res = drv.call("scalc", tid, p["dob"], p["wiek"])
         price = max(float(res.get("razem") or 0), float(st.get("simplea_min", 43)))
-        out[str(i)] = {"opcje": [{"skladka": price, "wiersze": res.get("wiersze", []), "szablon": tid}],
+        out[str(i)] = {"opcje": [{"skladka": price, "wiersze": res.get("wiersze", []), "szablon": tid, "pokrycie": simplea_cover_rows(res.get("wiersze"))}],
                        "info": "minimalna składka Simplei" if price > float(res.get("razem") or 0) else ""}
         log(f"simplea: {R.nazwa(p)} → {R.money(price)}")
         if only is not None:
@@ -145,7 +166,8 @@ def leadenhall(drv, st, people, log, only=None):
         if not p.get("dochod"):
             continue
         opts = []
-        for ttd in sorted(R.liczby(st.get("lh_swiadczenia", "4000,3000")), reverse=True):
+        cel = R.cele(p, st)["l4"]
+        for ttd in R.poziomy(cel, st.get("poziomy_l4", "100,75"), 500, 1000):
             res = drv.call("lhq", {"dob": R.dmy(R.data_ur(p["dob"])), "job": p["lh_job"], "cls": p["lh_klasa"], "ttd": ttd,
                                    "ptd": int(st.get("lh_trwala", 100000)), "wait": "_30_DAYS", "comp": "_24_MONTHS", "inst": "_12"})
             base = next((o for o in (res or []) if o.get("wariant") == "BAZA"), (res or [None])[0])
@@ -178,8 +200,8 @@ def grid_pass(drv, st, people, portals, log, results=None):
 
 
 def pdf_pass(drv, st, people, chosen, folder, log):
-    """Przebieg 2: PDF-y wariantów wybranych do propozycji. chosen = {portal: {osoba: [[życie, pz], …] | True}}.
-    → {portal: {osoba: {"życie_pz" | "": ścieżka}}}"""
+    """Przebieg 2: PDF-y wariantów wybranych do propozycji. chosen = {portal: {osoba: [[życie, pz, uszczerbek], …] | True}}.
+    → {portal: {osoba: {"życie_pz_uszczerbek" | "": ścieżka}}}"""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     saved = {}
@@ -193,7 +215,7 @@ def pdf_pass(drv, st, people, chosen, folder, log):
             for k, v in res.items():
                 p = people[int(k)]
                 for key, data in (v.get("pdfy") or {}).items():
-                    extra = f"_{int(key.split('_')[0]) // 1000}k" if key and len(v.get("pdfy")) > 1 else ""
+                    extra = ("_" + "_".join(f"{int(x) // 1000}k" for x in key.split("_"))) if key and len(v.get("pdfy")) > 1 else ""
                     path = folder / f"{pid.title()}_{R.slug(p.get('nazwisko') or '')}_{R.slug(p['imie'])}_{p['wiek']}{extra}.pdf"
                     path.write_bytes(data)
                     saved.setdefault(pid, {}).setdefault(k, {})[key] = str(path)

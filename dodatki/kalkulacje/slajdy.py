@@ -1,4 +1,4 @@
-"""Slajdy-gotowce (PPTX 16:9) do wklejenia w prezentację: zestawienie 3 propozycji, każda propozycja osobno,
+"""Slajdy-gotowce (PPTX 16:9, do importu w Google Prezentacjach): zestawienie 3 wariantów, każdy wariant osobno (sumy vs analiza),
 wycinki z PDF-ów kalkulacji (Warta, Vienna, Simplea) i tabela Leadenhall. Styl inPartners z prezentacji „Audyt Ubezpieczeń”."""
 import datetime as dt
 from pathlib import Path
@@ -132,57 +132,85 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
          f"{dane.get('klient', '')}\n" + ", ".join(f"{R.nazwa(p)} ({p['wiek']} l.)" for p in people), 14, False, TEKST)
     text(sl, Inches(0.8), Inches(3.55), Inches(8), Inches(0.4), f"{doradca} · {dzis.strftime('%d.%m.%Y')}", 11, False, SZARY)
 
-    # 2. zestawienie
+    # 2. zestawienie trzech wariantów
     budzet = float(dane.get("budzet") or 0)
-    sl = slide("Trzy propozycje w budżecie", f"Budżet miesięczny: {R.money(budzet)}" if budzet else "")
+    sl = slide("Trzy warianty ochrony", f"Budżet klienta: {R.money(budzet)} / mies." if budzet else "")
     cw, gap, top, ch = Inches(3.0), Inches(0.2), Inches(1.05), Inches(3.3)
     for n, p in enumerate(propozycje):
         x = Inches(0.4) + n * (cw + gap)
         box(sl, x, top, cw, ch, "FFFFFF", BLUE if p["najlepsza"] else "C9D6E3")
-        if p["najlepsza"]:
-            box(sl, x, top, cw, Inches(0.3), BLUE)
-            text(sl, x, top + Inches(0.03), cw, Inches(0.28), "★ REKOMENDACJA", 9, True, "FFFFFF", PP_ALIGN.CENTER, TYTUL)
-        text(sl, x + Inches(0.15), top + Inches(0.38), cw - Inches(0.3), Inches(0.5), f"{p['kod']}  {p['nazwa']}", 10, True, NAVY, font=TYTUL)
-        text(sl, x + Inches(0.15), top + Inches(0.9), cw - Inches(0.3), Inches(0.4), R.money(p["suma"]) + " / mies.", 17, True, TEKST, font=TYTUL)
-        lines = [f"• {l['nazwa']} — {l['kto'].split(' ')[0]}: {R.money(l['skladka'])}" for l in p["linie"]]
-        lines += [f"• {e['nazwa']} ({e['rodzaj']}): {R.money(e['kwota'])}" for e in p["dodatki"]]
-        if p["kpp"]:
-            lines.append(f"• KPP — kapitał dla dziecka: {R.money(p['kpp'])}")
-        text(sl, x + Inches(0.15), top + Inches(1.35), cw - Inches(0.3), Inches(1.6), "\n".join(lines[:9]), 8, False, TEKST)
+        box(sl, x, top, cw, Inches(0.32), BLUE if p["najlepsza"] else NAVY)
+        text(sl, x, top + Inches(0.04), cw, Inches(0.28), (p.get("wariant") or p["kod"]).upper() + ("  ★ REKOMENDACJA" if p["najlepsza"] else ""),
+             9, True, "FFFFFF", PP_ALIGN.CENTER, TYTUL)
+        text(sl, x + Inches(0.15), top + Inches(0.4), cw - Inches(0.3), Inches(0.3), p["nazwa"], 9, True, NAVY, font=TYTUL)
+        text(sl, x + Inches(0.15), top + Inches(0.7), cw - Inches(0.3), Inches(0.4), R.money(p["suma"]) + " / mies.", 17, True, TEKST, font=TYTUL)
+        lines = []
+        for c in p.get("pokrycie") or []:
+            lines.append(c["kto"])
+            lines += [f"   {n_.split(' ')[0]}: {R.money(c['ma'][k])}" for k, n_ in R.RYZYKA if c["cel"].get(k)]
+        text(sl, x + Inches(0.15), top + Inches(1.15), cw - Inches(0.3), Inches(1.7), "\n".join(lines[:12]), 8, False, TEKST)
+        foot = f"ochrona {p.get('procent', 0)}% sum z analizy" + (" + więcej" if p.get("ponad_analize") else "")
         if budzet:
-            ok = p["miesci"]
-            text(sl, x + Inches(0.15), top + ch - Inches(0.35), cw - Inches(0.3), Inches(0.3),
-                 ("✓ w budżecie" + (f", zostaje {R.money(p['roznica'])}" if p["roznica"] > 0.5 else "")) if ok else f"ponad budżet o {R.money(-p['roznica'])}",
-                 9, True, "2F7A4F" if ok else "A23B3B")
+            foot += ("\n✓ w budżecie" + (f", zostaje {R.money(p['roznica'])}" if p["roznica"] > 0.5 else "")) if p["miesci"] \
+                else f"\n+{R.money(-p['roznica'])} ponad budżet"
+        text(sl, x + Inches(0.15), top + ch - Inches(0.5), cw - Inches(0.3), Inches(0.45), foot, 8.5, True,
+             "2F7A4F" if p["miesci"] else ("B06A00" if p.get("wariant") == "Rozszerzony" else "A23B3B"))
 
-    # 3. każda propozycja
+    # 3. każdy wariant: sumy wobec analizy + składki
     for p in propozycje:
-        sl = slide(f"Propozycja {p['kod'][1:]} - {p['nazwa']}", ("★ Rekomendacja — " + p.get("dlaczego", "")) if p["najlepsza"] else "")
-        rows = [["Osoba", "Ubezpieczenie", "Zakres", "Składka / mies."]]
-        for l in p["linie"]:
-            rows.append([l["kto"], l["nazwa"], l["opis"], R.money(l["skladka"])])
+        sl = slide(f"Wariant {p.get('wariant') or p['kod']} - {p['nazwa']}",
+                   ("★ Rekomendacja — " + p.get("dlaczego", "")) if p["najlepsza"] else p.get("sens", ""))
+        rows = [["Osoba / ubezpieczenie", "Choroby", "Uszczerbek", "Życie", "L4 / mies.", "Składka / mies."]]
+        for c in p.get("pokrycie") or []:
+            rows.append([f"{c['kto']} — z analizy", *(R.money(c["cel"][k]) if c["cel"].get(k) else "—" for k in ("pz", "tu", "zycie", "l4")), ""])
+            for l in [l for l in p["linie"] if l["osoba"] == c["osoba"]]:
+                o = l["opcja"]
+                if l["portal"] in ("warta", "vienna"):
+                    vals = [R.money(o["pz"]), R.money(o.get("tu") or 0), R.money(o["zycie"]), ""]
+                elif l["portal"] == "leadenhall":
+                    vals = ["", "", "", R.money(o["ttd"])]
+                else:
+                    sc = D.simplea_cover({}, o)
+                    vals = [R.money(sc["pz"]) if sc["pz"] else "", R.money(sc["tu"]) if sc["tu"] else "wg szablonu",
+                            R.money(sc["zycie"]) if sc["zycie"] else "", ""]
+                rows.append(["   " + l["nazwa"], *vals, R.money(l["skladka"])])
         for e in p["dodatki"]:
-            rows.append(["—", e["nazwa"], e["rodzaj"], R.money(e["kwota"])])
-        if p["kpp"]:
-            rows.append(["dziecko", "Vienna Kapitalna Przyszłość Pro (KPP)", "kapitał dla dziecka — reszta budżetu", R.money(p["kpp"])])
-        rows.append(["Razem", "", (f"budżet {R.money(budzet)}" if budzet else ""), R.money(p["suma"])])
-        table(sl, rows, Inches(0.25), Inches(1.05), Inches(9.4), [0.17, 0.25, 0.43, 0.15], 9 if len(rows) < 11 else 7.5, total=True)
+            rows.append([f"{e['nazwa']} ({e['rodzaj']})", "", "", "", "", R.money(e["kwota"])])
+        rows.append(["Razem" + (f" (budżet {R.money(budzet)})" if budzet else ""), "", "", "", "", R.money(p["suma"])])
+        t = table(sl, rows, Inches(0.25), Inches(1.0), Inches(9.4), [0.33, 0.12, 0.12, 0.13, 0.12, 0.18],
+                  9 if len(rows) < 12 else 7.5, total=True)
+        for i, r in enumerate(rows):
+            if r[0].endswith("— z analizy"):
+                for j in range(len(r)):
+                    c = t.cell(i, j)
+                    c.fill.fore_color.rgb = col(LIGHT)
+                    c.text_frame.paragraphs[0].font.bold = True
+                    c.text_frame.paragraphs[0].font.color.rgb = col(NAVY)
+        dod = [f"{c['kto'].split(' ')[0]}: " + ", ".join(r["nazwa"] + (f" {r['kwota']}{r['jedn']}" if r["kwota"] else "") for r in c["dodatkowe"])
+               for c in p.get("pokrycie") or [] if c["dodatkowe"]]
+        if dod:
+            y = Inches(1.0) + Inches(0.27) * len(rows) + Inches(0.12)
+            text(sl, Inches(0.25), y, Inches(9.4), Inches(0.5), "Dodatkowe ryzyka z analizy (do dopisania w kalkulacji, szpital liczony w Vie na Życie): "
+                 + " · ".join(dod), 8.5, False, SZARY)
 
     # 4. wycinki z kalkulacji — jak slajdy audytu: opis z lewej, wycinek z PDF z prawej
     for (portal, i, key), png in wycinki:
         p = people[int(i)]
         opts = ((wyniki.get(portal) or {}).get("osoby") or {}).get(str(i), {}).get("opcje") or []
-        o = next((o for o in opts if key == f"{o.get('zycie')}_{o.get('pz')}"), opts[0] if opts else {})
+        o = next((o for o in opts if key == f"{o.get('zycie')}_{o.get('pz')}_{o.get('tu') or 0}"), opts[0] if opts else {})
         sl = slide(f"{D.NAZWY[portal]} - kalkulacja")
         opis = [f"{R.nazwa(p)}, {p['wiek']} lat", "", f"Składka: {R.money(o.get('skladka', 0))} / mies.", ""]
         if portal in ("warta", "vienna") and o:
-            opis += [f"● Śmierć: {R.money(o['zycie'])}", f"● Poważne zachorowanie: {R.money(o['pz'])}"]
+            opis += [f"● Choroby (poważne zachorowanie): {R.money(o['pz'])}"]
             if o.get("tu"):
                 opis.append(f"● Uszczerbek NW: {R.money(o['tu'])}")
+            opis.append(f"● Życie: {R.money(o['zycie'])}")
+            if o.get("szpital"):
+                opis.append(f"● Pobyt w szpitalu: {R.money(o['szpital'])} / dzień")
             if o.get("lata"):
                 opis.append(f"● Okres ochrony: {o['lata']} lat")
         elif portal == "simplea":
-            opis.append("● Zakres wg kalkulacji-szablonu Simplea")
+            opis.append("● " + D.describe("simplea", o))
         opis += ["", "Szczegóły na wycinku z kalkulacji ubezpieczyciela obok."]
         text(sl, Inches(0.25), Inches(0.75), Inches(3.4), Inches(3.5), "\n".join(opis), 11, False, TEKST)
         from PIL import Image
@@ -197,7 +225,7 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
 
     lh = wyniki.get("leadenhall") or {}
     if lh.get("status") == "ok" and lh.get("osoby"):
-        sl = slide("Leadenhall - utrata dochodu", "Świadczenie miesięczne do 24 miesięcy (choroba i wypadek), karencja 30 dni")
+        sl = slide("Leadenhall - utrata dochodu (L4)", "Świadczenie miesięczne do 24 miesięcy (choroba i wypadek), karencja 30 dni")
         rows = [["Osoba", "Świadczenie / mies.", "Trwała niezdolność", "Składka roczna", "Składka / mies."]]
         for i, v in sorted(lh["osoby"].items(), key=lambda x: int(x[0])):
             for o in v.get("opcje", []):

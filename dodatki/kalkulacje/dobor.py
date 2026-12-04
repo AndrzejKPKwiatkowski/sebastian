@@ -1,124 +1,198 @@
-"""Dobór 3 propozycji w budżecie i wybór najlepszej.
+"""Dobór 3 wariantów propozycji (Sebastian 2.42).
 
-Szablony (z wzoru Andrzeja):
-  P1  Warta + Simplea + Leadenhall
-  P2  obecna polisa zostaje + Simplea + Leadenhall + KPP   (bez obecnej polisy: Warta + Leadenhall + KPP)
-  P3  wszystko w Vienna + Leadenhall + KPP
-Suma = składki + stałe koszty ≤ budżet. Za dużo → obniżamy kolejno: PZ, życie, (świadczenie Leadenhall), na końcu KPP.
-KPP (kapitał dla dziecka, Vienna Kapitalna Przyszłość Pro) wypełnia resztę budżetu.
-Najlepsza = mieści się w budżecie i daje najwięcej ochrony (życie + 2×PZ + uszczerbek + 24×świadczenie L4); remis → taniej.
+Klocki: Warta Ochrona i Vienna Vie na Życie (życie + poważne zachorowanie + uszczerbek NW), Simplea (dokładka wg szablonu)
+i Leadenhall (L4 — utrata dochodu). Dla każdej osoby Sebastian sam wybiera układ, który wychodzi lepiej:
+Warta albo Vienna (z jednym z policzonych poziomów sum) + ewentualnie Simplea + ewentualnie Leadenhall.
+
+Cele bierze od planera (z analizy): życie, choroby (PZ), uszczerbek, L4. Najważniejsze są choroby i uszczerbki.
+Ocena ochrony = ważone pokrycie celów (PZ ×3, uszczerbek ×3, życie ×2, L4 ×2), każde ryzyko liczone najwyżej do 100 % celu.
+Ocena „rozszerzona” dodatkowo nagradza sumy ponad analizę (do 150 %, za pół wagi).
+
+Trzy warianty (budżet = budżet klienta − stałe koszty):
+  Dopasowany   — najbliżej sum z analizy w budżecie, najtaniej (★ rekomendacja),
+  Rozszerzony  — najwięcej ochrony (także ponad analizę) do budżet + rozszerzony_proc % — może wyjść nieco ponad budżet,
+  Budżetowy    — najwięcej ochrony do budzetowy_proc % ceny Dopasowanego.
+Przy równej ochronie wygrywa tańszy układ.
 """
 from . import rdzen as R
 
 NAZWY = {"warta": "Warta Ochrona", "vienna": "Vienna — Vie na Życie", "simplea": "Simplea", "leadenhall": "Leadenhall (utrata dochodu)"}
-ETAP = {"pz": 0, "zycie": 1, "lh": 2}
-
-
-def templates(dane):
-    obecne = dane.get("obecne") or []
-    return [
-        {"kod": "P1", "nazwa": "Warta + Simplea + Leadenhall", "sklad": ["warta", "simplea", "leadenhall"]},
-        ({"kod": "P2", "nazwa": "Obecna polisa zostaje + Simplea + Leadenhall + KPP", "sklad": ["obecne", "simplea", "leadenhall", "kpp"]}
-         if obecne else {"kod": "P2", "nazwa": "Warta + Leadenhall + KPP", "sklad": ["warta", "leadenhall", "kpp"]}),
-        {"kod": "P3", "nazwa": "Vienna + Leadenhall + KPP", "sklad": ["vienna", "leadenhall", "kpp"]},
-    ]
+KROTKO = {"warta": "Warta", "vienna": "Vie na Życie", "simplea": "Simplea", "leadenhall": "Leadenhall"}
+WAGI = {"pz": 3, "tu": 3, "zycie": 2, "l4": 2}
+WARIANTY = [("P1", "Rozszerzony", "pełniejsza ochrona, nieco ponad budżet"),
+            ("P2", "Dopasowany", "najwięcej ochrony w budżecie klienta"),
+            ("P3", "Budżetowy", "najważniejsze ryzyka taniej")]
 
 
 def _opts(wyniki, pid, i):
-    r = (wyniki.get(pid) or {})
+    r = wyniki.get(pid) or {}
     if r.get("status") != "ok":
         return []
     return ((r.get("osoby") or {}).get(str(i)) or {}).get("opcje") or []
 
 
-def _step_kind(pid, cur, nxt):
-    if pid == "leadenhall":
-        return "lh"
-    return "pz" if cur.get("zycie") == nxt.get("zycie") else "zycie"
+def simplea_cover(st, o=None):
+    """Co daje Simplea: sumy odczytane z kalkulacji, a gdy portal ich nie podał — z ustawień („co daje szablon Simplei”)."""
+    found = (o or {}).get("pokrycie") or {}
+    if any(found.values()):
+        return {k: float(found.get(k) or 0) for k in ("zycie", "pz", "tu")}
+    return {k: float(R.kwota(st.get(f"simplea_{k}", 0))) for k in ("zycie", "pz", "tu")}
 
 
-def score(lines):
-    s = 0
-    for l in lines:
-        o = l.get("opcja") or {}
-        s += o.get("zycie", 0) + 2 * o.get("pz", 0) + o.get("tu", 0) + 24 * o.get("ttd", 0)
-    return s
+def coverage(parts, st):
+    """Sumy ochrony osoby z wybranych klocków."""
+    cov = {"zycie": 0.0, "pz": 0.0, "tu": 0.0, "l4": 0.0}
+    for pid, o in parts:
+        if pid in ("warta", "vienna"):
+            for k in ("zycie", "pz", "tu"):
+                cov[k] += float(o.get(k) or 0)
+        elif pid == "simplea":
+            for k, v in simplea_cover(st, o).items():
+                cov[k] += v
+        elif pid == "leadenhall":
+            cov["l4"] += float(o.get("ttd") or 0)
+    return cov
+
+
+def score(cov, cel, ext=False):
+    s = 0.0
+    for k, w in WAGI.items():
+        if cel.get(k):
+            r = cov[k] / cel[k]
+            s += w * (min(r, 1.0) + (0.5 * min(max(r - 1.0, 0.0), 0.5) if ext else 0.0))
+    return round(s, 4)
+
+
+def person_options(wyniki, i, p, st, ext=False):
+    """Wszystkie układy klocków dla jednej osoby: [(koszt, ocena, części)]. Warta albo Vienna obowiązkowo."""
+    cel = R.cele(p, st)
+    bases = [(pid, o) for pid in ("warta", "vienna") for o in _opts(wyniki, pid, i)]
+    simp = [None] + [("simplea", o) for o in _opts(wyniki, "simplea", i)[:1]]
+    lh = [None] + [("leadenhall", o) for o in _opts(wyniki, "leadenhall", i)] if p.get("dochod") else [None]
+    out = []
+    for b in bases:
+        for s in simp:
+            for l in lh:
+                parts = [x for x in (b, s, l) if x]
+                cost = round(sum(float(o["skladka"]) for _, o in parts), 2)
+                out.append((cost, score(coverage(parts, st), cel, ext), parts))
+    return out
+
+
+def pareto(opts):
+    """Tylko układy, w których za więcej pieniędzy jest więcej ochrony."""
+    best, out = -1.0, []
+    for o in sorted(opts, key=lambda x: (x[0], -x[1])):
+        if o[1] > best + 1e-9:
+            out.append(o)
+            best = o[1]
+    return out
+
+
+def combine(fronts):
+    """Łączy fronty osób: [(koszt, ocena, [części osoby 0, części osoby 1, …])]."""
+    acc = [(0.0, 0.0, [])]
+    for f in fronts:
+        acc = pareto([(round(a[0] + b[0], 2), round(a[1] + b[1], 4), a[2] + [b[2]]) for a in acc for b in f])
+    return acc
+
+
+def pick(front, cap):
+    ok = [x for x in front if x[0] <= cap + 0.01]
+    return max(ok, key=lambda x: (x[1], -x[0])) if ok else None
 
 
 def describe(pid, o):
     if pid in ("warta", "vienna"):
-        return f"życie {R.money(o['zycie'])}, poważne zachorowanie {R.money(o['pz'])}, uszczerbek NW {R.money(o['tu'])}, {o['lata']} lat"
+        return f"życie {R.money(o['zycie'])}, choroby {R.money(o['pz'])}, uszczerbek {R.money(o.get('tu', 0))}, {o.get('lata', '')} lat"
     if pid == "leadenhall":
-        return f"świadczenie {R.money(o['ttd'])}/mies. przez 24 mies., trwała niezdolność {R.money(o['ptd'])}"
+        return f"L4 {R.money(o['ttd'])}/mies. do 24 mies., trwała niezdolność {R.money(o.get('ptd', 0))}"
     if pid == "simplea":
-        return "ochrona wg kalkulacji-szablonu Simplea"
+        c = o.get("pokrycie") or {}
+        parts = [f"{n} {R.money(c[k])}" for k, n in (("tu", "uszczerbek"), ("zycie", "życie"), ("pz", "choroby")) if c.get(k)]
+        return "dokładka Simplea" + (": " + ", ".join(parts) if parts else " wg kalkulacji-szablonu")
     return ""
 
 
 def build(dane, wyniki, ustawienia):
+    st = ustawienia
     people = dane["osoby"]
     budzet = float(dane.get("budzet") or 0)
-    stale = sum(x["kwota"] for x in dane.get("stale") or [])
-    obecne = sum(x["kwota"] for x in dane.get("obecne") or [])
-    kpp_min = float(ustawienia.get("kpp_min", 100))
-    kpp_on = dane.get("kpp", True)
+    stale = [{"nazwa": x["nazwa"], "kwota": x["kwota"], "rodzaj": "stały koszt"} for x in dane.get("stale") or []]
+    stale_sum = sum(x["kwota"] for x in stale)
+    fronts, ext_fronts, brak, idx = [], [], [], []
+    for i, p in enumerate(people):
+        f = pareto(person_options(wyniki, i, p, st))
+        if not f:
+            brak.append(R.nazwa(p))
+            continue
+        idx.append(i)
+        fronts.append(f)
+        ext_fronts.append(pareto(person_options(wyniki, i, p, st, ext=True)))
+    portale_brak = [NAZWY[x] for x in ("warta", "vienna", "simplea", "leadenhall") if x in (dane.get("portale") or NAZWY)
+                    and (wyniki.get(x) or {}).get("status") != "ok"]
+    if not fronts:
+        return []
+    front, ext = combine(fronts), combine(ext_fronts)
+    top = max(x[1] for x in front)
+    full = min((x for x in front if x[1] >= top - 1e-9), key=lambda x: x[0])
+    limit = (budzet - stale_sum) if budzet else full[0]
+    roz = float(R.kwota(st.get("rozszerzony_proc", 20))) / 100
+    bud = float(R.kwota(st.get("budzetowy_proc", 70))) / 100
+    p2 = pick(front, limit) or front[0]
+    p1 = pick(ext, max(limit, p2[0]) * (1 + roz)) or p2
+    if p1[0] < p2[0] or [[id(x[1]) for x in pp] for pp in p1[2]] == [[id(x[1]) for x in pp] for pp in p2[2]]:
+        p1 = p2
+    p3 = pick(front, p2[0] * bud) or front[0]
+    if p3[0] >= p2[0] and front.index(p2) > 0:          # budżetowy ma być wyraźnie tańszy
+        p3 = front[front.index(p2) - 1]
+    p1 = (p1[0], sum(score(coverage(pp, st), R.cele(people[i], st)) for i, pp in zip(idx, p1[2])), p1[2])
     out = []
-    for t in templates(dane):
-        comps = [c for c in t["sklad"] if c in NAZWY]
-        brak = [NAZWY[c] for c in comps if (wyniki.get(c) or {}).get("status") != "ok"]
-        idx = {(i, c): 0 for i in range(len(people)) for c in comps if _opts(wyniki, c, i)}
-        limit = budzet - stale - (obecne if "obecne" in t["sklad"] else 0)
-        reserve = kpp_min if ("kpp" in t["sklad"] and kpp_on) else 0
-
-        def total():
-            return sum(_opts(wyniki, c, i)[k]["skladka"] for (i, c), k in idx.items())
-        while budzet and total() > limit - reserve:
-            steps = []
-            for (i, c), k in idx.items():
-                o = _opts(wyniki, c, i)
-                if k + 1 < len(o):
-                    steps.append((ETAP[_step_kind(c, o[k], o[k + 1])], -(o[k]["skladka"] - o[k + 1]["skladka"]), i, c))
-            if not steps:
-                if reserve:
-                    reserve = 0
-                    continue
-                break
-            _, _, i, c = min(steps)
-            idx[(i, c)] += 1
-        lines = []
-        for (i, c), k in sorted(idx.items(), key=lambda x: (x[0][0], comps.index(x[0][1]))):
-            o = _opts(wyniki, c, i)[k]
-            lines.append({"portal": c, "nazwa": NAZWY[c], "osoba": i, "kto": R.nazwa(people[i]), "opcja": o, "opis": describe(c, o),
-                          "skladka": round(o["skladka"], 2), "wariant": k})
-        ins = round(total(), 2)
-        kpp = 0
-        if "kpp" in t["sklad"] and kpp_on and budzet:
-            rest = limit - ins
-            kpp = int(rest // 10 * 10) if rest >= kpp_min else 0
-        extra = [{"nazwa": x["nazwa"], "kwota": x["kwota"], "rodzaj": "obecna"} for x in (dane.get("obecne") or []) if "obecne" in t["sklad"]]
-        extra += [{"nazwa": x["nazwa"], "kwota": x["kwota"], "rodzaj": "stały koszt"} for x in dane.get("stale") or []]
-        suma = round(ins + kpp + sum(x["kwota"] for x in extra), 2)
-        out.append({"kod": t["kod"], "nazwa": t["nazwa"], "linie": lines, "dodatki": extra, "kpp": kpp, "skladki": ins, "suma": suma,
-                    "budzet": budzet, "roznica": round(budzet - suma, 2) if budzet else 0, "miesci": (not budzet) or suma <= budzet + 0.01,
-                    "brak": brak, "ochrona": score(lines), "najlepsza": False})
-    ok = [p for p in out if p["linie"] and not p["brak"]] or [p for p in out if p["linie"]]
-    if ok:
-        fit = [p for p in ok if p["miesci"]]
-        best = max(fit, key=lambda p: (p["ochrona"], -p["suma"])) if fit else min(ok, key=lambda p: p["suma"])
-        best["najlepsza"] = True
-        best["dlaczego"] = ("mieści się w budżecie i daje najwięcej ochrony" if fit else "żadna nie mieści się w budżecie — ta jest najbliżej")
+    for (kod, wariant, sens), (cost, sc, parts) in zip(WARIANTY, (p1, p2, p3)):
+        lines, pokrycie = [], []
+        for i, person_parts in zip(idx, parts):
+            p = people[i]
+            cel = R.cele(p, st)
+            cov = coverage(person_parts, st)
+            pokrycie.append({"osoba": i, "kto": R.nazwa(p), "cel": cel, "ma": cov, "dodatkowe": p.get("dodatkowe") or []})
+            for pid, o in person_parts:
+                lines.append({"portal": pid, "nazwa": NAZWY[pid], "osoba": i, "kto": R.nazwa(p), "opcja": o, "opis": describe(pid, o),
+                              "skladka": round(float(o["skladka"]), 2)})
+        used = [KROTKO[x] for x in ("warta", "vienna", "simplea", "leadenhall") if any(l["portal"] == x for l in lines)]
+        suma = round(cost + stale_sum, 2)
+        out.append({"kod": kod, "wariant": wariant, "sens": sens, "nazwa": " + ".join(used), "linie": lines, "dodatki": stale,
+                    "pokrycie": pokrycie, "kpp": 0, "skladki": round(cost, 2), "suma": suma, "budzet": budzet,
+                    "roznica": round(budzet - suma, 2) if budzet else 0, "miesci": (not budzet) or suma <= budzet + 0.01,
+                    "procent": round(100 * sc / top) if top else 0, "pelne": sc >= top - 1e-9,
+                    "ponad_analize": any(c["ma"][k] > c["cel"][k] > 0 for c in pokrycie for k in ("pz", "tu", "zycie", "l4")),
+                    "brak": portale_brak, "bez_ochrony": brak, "najlepsza": False})
+    best = out[1]
+    best["najlepsza"] = True
+    best["dlaczego"] = ("najwięcej ochrony w budżecie klienta" if best["miesci"]
+                        else "nawet najtańszy układ nie mieści się w budżecie — ten jest najbliżej")
+    if out[0]["suma"] <= out[1]["suma"] + 0.01:
+        out[0]["sens"] = "wyższych sum nie da się dobrać w tym budżecie — ten sam układ co Dopasowany"
+    elif out[0]["miesci"]:
+        out[0]["sens"] = "sumy wyższe niż w analizie — nadal w budżecie"
     return out
 
 
+def key(l):
+    o = l["opcja"]
+    return f"{int(o['zycie'])}_{int(o['pz'])}_{int(o.get('tu') or 0)}" if l["portal"] in ("warta", "vienna") else ""
+
+
 def chosen(propozycje):
-    """Warianty potrzebne do PDF-ów: {portal: {osoba: [[życie, pz], …] | True}}."""
+    """Warianty potrzebne do PDF-ów: {portal: {osoba: [[życie, pz, uszczerbek], …] | True}}."""
     want = {}
     for p in propozycje:
         for l in p["linie"]:
             if l["portal"] in ("warta", "vienna"):
+                o = l["opcja"]
                 lst = want.setdefault(l["portal"], {}).setdefault(str(l["osoba"]), [])
-                if [l["opcja"]["zycie"], l["opcja"]["pz"]] not in lst:
-                    lst.append([l["opcja"]["zycie"], l["opcja"]["pz"]])
+                t = [int(o["zycie"]), int(o["pz"]), int(o.get("tu") or 0)]
+                if t not in lst:
+                    lst.append(t)
             elif l["portal"] == "simplea":
                 want.setdefault("simplea", {})[str(l["osoba"])] = True
     return want
