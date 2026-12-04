@@ -376,7 +376,8 @@ if __name__ == "__main__":
 
 
 class ViennaSalsaBrowser(unittest.TestCase):
-    """2.43.3: Salsa bez własnego logowania — Sebastian wchodzi przez pulpit vLife i klika kafelek „Salsa” (nowa karta)."""
+    """2.43.3/2.43.4: Salsa przez pulpit vLife: kafelek „Salsa” (nowa karta) → ekran wyboru → drugi przycisk (logowanie
+    standardowe) → login i hasło Vienny → kalkulator."""
 
     def test_goes_from_vlife_dashboard_to_salsa(self):
         try:
@@ -390,12 +391,20 @@ class ViennaSalsaBrowser(unittest.TestCase):
             if "vlife.viennalife.pl" in u:
                 body = ("<html><body><h2>Mój pulpit</h2><input placeholder='wyszukaj klienta lub umowę'>"
                         "<a href='https://salsa.viennalife.pl/salsa/sso?t=1' target='_blank'>Salsa</a></body></html>")
-            elif "/salsa/sso" in u:
-                state["salsa"] = True
+            elif "/salsa/sso" in u:                                               # ekran wyboru: dwa różowe przyciski
+                body = ("<html><body><h1>Salsa</h1><a href='https://salsa.viennalife.pl/salsa/vlife'>Zaloguj przez vLife</a>"
+                        "<a href='https://salsa.viennalife.pl/salsa/std'>Zaloguj się</a></body></html>")
+            elif "/salsa/vlife" in u:
+                body = "<html><body>Błąd SSO — spróbuj ponownie</body></html>"
+            elif "/salsa/std" in u:
+                body = ("<html><body><form method='post' action='https://salsa.viennalife.pl/salsa/wejdz'><input type='text' name='u'>"
+                        "<input type='password' name='p'><button type='submit'>Zaloguj</button></form></body></html>")
+            elif "/salsa/wejdz" in u:
+                state["salsa"] = r.request.post_data == "u=agent7&p=Tajne%211"
                 return r.fulfill(status=302, headers={"Location": "https://salsa.viennalife.pl/salsa/home"})
             elif "salsa.viennalife.pl" in u:
-                body = ("<html><body>Salsa — kalkulator</body></html>" if state["salsa"] else
-                        "<html><body><form action='/login'><input type='password' name='p'></form></body></html>")
+                body = ("<html><body>Salsa — kalkulator · Wyloguj</body></html>" if state["salsa"] else
+                        "<html><body><a href='https://salsa.viennalife.pl/salsa/sso'>Zaloguj</a></body></html>")
             else:
                 body = "<html><body></body></html>"
             r.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
@@ -415,6 +424,7 @@ class ViennaSalsaBrowser(unittest.TestCase):
                     b.route("**/*", route)
                     return b
                 drv._browser = browser
+                drv._creds = lambda pid: ("agent7", "Tajne!1")                       # bez Pęku kluczy w testach
                 drv.inject = lambda pid=None: None
                 page = drv.open("vienna")
                 self.assertIn("salsa.viennalife.pl/salsa/calculation", page.url)

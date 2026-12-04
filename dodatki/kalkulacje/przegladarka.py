@@ -156,8 +156,12 @@ class Driver:
         return page
 
     def _on_salsa(self, page):
+        """W Salsie = adres Salsy, bez pola hasła i bez przycisków „Zaloguj” (ekran wyboru logowania ma zwykły adres Salsy)."""
         with contextlib.suppress(Exception):
-            return "salsa" in page.url and not self.PT.LOGIN_URL.search(page.url) and not page.locator('input[type="password"]').count()
+            if "salsa" not in page.url or self.PT.LOGIN_URL.search(page.url) or self.PT._visible(page.locator('input[type="password"]')):
+                return False
+            return not [b for b in self.PT._visible(page.locator('button, a, input[type="submit"], [role="button"]'), 40)
+                        if re.search(r"^\s*(zaloguj|log ?in|sign ?in)", self.PT._label(b) or "", re.I)]
         return False
 
     def _vienna_salsa(self, b, page, salsa_url):
@@ -179,6 +183,8 @@ class Driver:
                 with contextlib.suppress(Exception):
                     tile.click()
         self._settle(page, 4000)
+        if not self._on_salsa(page):
+            self._salsa_login(page)
         if "salsa" in page.url and salsa_url.split("#")[0] not in page.url:
             page.goto(salsa_url, wait_until="domcontentloaded", timeout=90000)
             self._settle(page)
@@ -186,6 +192,44 @@ class Driver:
             raise PortalError("vienna: zalogowany w vLife, ale nie udało się przejść do Salsy — kliknij kafelek „Salsa” ręcznie i wyślij mi zrzut.")
         self.pages["vienna"] = page
         return page
+
+    def _creds(self, pid):
+        return self.PT.creds(pid) if self.PT.has_creds(pid) else None
+
+    def _salsa_login(self, page):
+        """Ekran logowania po kafelku „Salsa”: drugi (dolny, różowy) przycisk = logowanie standardowe, potem — jeśli trzeba —
+        login i hasło Vienny. Czasem Salsa otwiera się od razu; wtedy nic nie robi."""
+        PT = self.PT
+        for _ in range(4):
+            if self._on_salsa(page):
+                return
+            pw = PT._visible(page.locator('input[type="password"]'))
+            if pw:
+                cr = self._creds("vienna")
+                if not cr:
+                    break
+                users = PT._user_fields(page)
+                if users:
+                    users[0].fill(cr[0])
+                pw[0].fill(cr[1])
+                self.log("vienna: Salsa — wpisane login i hasło")
+                PT._submit(page, pw[0])
+                continue
+            btns = [b for b in PT._visible(page.locator('button, a, input[type="submit"], [role="button"]'), 40)
+                    if re.search(r"zaloguj|login|log in|sign in|logowanie", PT._label(b) or "", re.I)]
+            if not btns:
+                break
+            choice = btns[1] if len(btns) > 1 else btns[0]
+            self.log(f"vienna: Salsa — klikam „{(PT._label(choice) or '')[:40]}”")
+            PT.safe_click(choice)
+            self._settle(page, 3000)
+        if not self._on_salsa(page) and self.visible:
+            self.log("vienna: czekam, aż zalogujesz się do Salsy w otwartym oknie")
+            with contextlib.suppress(Exception):
+                self.ctx.send_text("🔐 Kalkulacje: zaloguj się proszę do Salsy w oknie Vienny na Macu — potem liczę dalej sam.", "kalkulacje")
+            end = time.time() + self.wait_login
+            while time.time() < end and not self._on_salsa(page):
+                page.wait_for_timeout(3000)
 
     def _capture(self, u):
         m = WARTA_API.search(u)

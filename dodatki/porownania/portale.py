@@ -338,17 +338,89 @@ def _error_hint(page):
     return ""
 
 
-def login(page, portal, credentials, get_code, log=lambda m: None):
-    """Logowanie na otwartej stronie. → True/rzuca LoginError. Działa dla formularzy jedno- i dwuetapowych oraz z kodem."""
-    page.goto(portal["url"], wait_until="domcontentloaded", timeout=60000)
+DEVICE_NAME = "Sebastian Mac Studio"
+DEVICE_TEXT = re.compile(r"nazw\w*\W+(\w+\W+){0,3}urządze|nazw\w* (dla )?(tego )?urządzenia|device name|name (this|your) device", re.I)
+CONFIRM = re.compile(r"zatwierd|zapisz|potwierd|dalej|kontynuuj|zaloguj|\bok\b|save|confirm|continue", re.I)
+CLOSE = re.compile(r"^\s*(zamknij|ok|rozumiem|zapozna\w+( się)?|później|pomiń|nie teraz|×|✕|x|close|dismiss|got it)\s*$", re.I)
+
+
+def _device_name_page(page):
+    with contextlib.suppress(Exception):
+        return bool(DEVICE_TEXT.search(page.inner_text("body", timeout=3000)))
+    return False
+
+
+def _name_device(page, log):
+    """Warta: po tokenie MFA „nadaj nazwę urządzenia” — zaznacza wpisanie nazwy, wpisuje „Sebastian Mac Studio”, zatwierdza."""
+    for el in _visible(page.locator('input[type="radio"], input[type="checkbox"]')):
+        with contextlib.suppress(Exception):
+            lab = R.plain(" ".join(filter(None, (el.get_attribute("value"), el.get_attribute("id"), el.get_attribute("aria-label"),
+                                                 el.evaluate("e => (e.labels && e.labels[0] && e.labels[0].innerText) || ''")))))
+            if re.search(r"nazw|wpisz|nowe|zapami|remember", lab) and not el.is_checked():
+                el.check(timeout=3000)
+    _settle(page, 800)
+    fields = [el for el in _visible(page.locator('input[type="text"], input:not([type])')) if not _is_search(el)]
+    if fields:
+        fields[0].fill(DEVICE_NAME)
+    buttons = [b for b in _visible(page.locator('button, input[type="submit"], [role="button"]'), 30) if not RESEND.search(_label(b))]
+    best = [b for b in buttons if CONFIRM.search(_label(b))] or [b for b in buttons if b.get_attribute("type") == "submit"]
+    if best:
+        safe_click(best[0])
+    elif fields:
+        fields[0].press("Enter")
+    log(f"nadana nazwa urządzenia: {DEVICE_NAME}")
     _settle(page)
+
+
+def dismiss_popups(page, log=lambda m: None, rounds=6):
+    """Zamyka okienka „nowości / komunikaty” po zalogowaniu (Warta). Klika tylko „Zamknij / OK / Rozumiem / ×”."""
+    closed = 0
+    for _ in range(rounds):
+        hit = None
+        for b in _visible(page.locator('button, [role="button"], a.close, .close, [aria-label*="zamknij" i], [aria-label*="close" i]'), 40):
+            with contextlib.suppress(Exception):
+                lab = _label(b) or b.get_attribute("aria-label") or ""
+                if CLOSE.search(lab) or re.search(r"zamknij|close", b.get_attribute("aria-label") or "", re.I):
+                    hit = b
+                    break
+        if not hit:
+            break
+        with contextlib.suppress(Exception):
+            safe_click(hit)
+            closed += 1
+        page.wait_for_timeout(1200)
+    if closed:
+        log(f"zamknięte komunikaty: {closed}")
+    return closed
+
+
+def login(page, portal, credentials, get_code, log=lambda m: None, navigate=True):
+    """Logowanie na otwartej stronie. → True/rzuca LoginError. Działa dla formularzy jedno- i dwuetapowych oraz z kodem.
+    Po zalogowaniu zamyka okienka z komunikatami."""
+    ok = _login_flow(page, portal, credentials, get_code, log, navigate)
+    if ok:
+        dismiss_popups(page, log)
+    return ok
+
+
+def _login_flow(page, portal, credentials, get_code, log, navigate):
+    if navigate:
+        page.goto(portal["url"], wait_until="domcontentloaded", timeout=60000)
+        _settle(page)
     if logged_in(page):
         log("już zalogowany (zapamiętana sesja)")
         return True
     user, pw = credentials
     filled_user = asked_code = pw_done = False
     retry_code, last_code, sent_at = True, "", time.time()
-    for step in range(8):
+    named = False
+    for step in range(10):
+        if asked_code and not named and _device_name_page(page):         # Warta: po tokenie — nazwa urządzenia
+            named = True
+            _name_device(page, log)
+            if logged_in(page, pw_done):
+                return True
+            continue
         codes = _code_fields(page, pw_done)
         if portal.get("kod") == "brak":                  # portal bez kodów (np. Vienna) — pojedyncze pole po haśle to nie kod
             codes = []
