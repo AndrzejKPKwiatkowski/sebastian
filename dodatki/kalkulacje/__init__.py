@@ -1,8 +1,10 @@
-"""Kalkulacje ubezpieczeń (Sebastian 2.41) — tylko w panelu Andrzeja.
+"""Kalkulacje ubezpieczeń (Sebastian 2.42) — tylko w panelu Andrzeja.
 
 Jeden formularz o kliencie (osoby, daty urodzenia, zawód, kredyt, budżet) → Sebastian liczy składki w portalach
-Vienna, Warta, Simplea i Leadenhall (skrypty Andrzeja), pobiera PDF-y kalkulacji, wycina z nich fragmenty, układa 3 propozycje
-w budżecie, wskazuje najlepszą i składa slajdy-gotowce (PPTX) do prezentacji „Audyt Ubezpieczeń”.
+Vienna, Warta, Simplea i Leadenhall (skrypty Andrzeja), pobiera PDF-y kalkulacji, wycina z nich fragmenty i układa 3 warianty
+z klocków Warta / Vie na Życie / Simplea / Leadenhall: Rozszerzony (nieco ponad budżet), Dopasowany (★) i Budżetowy.
+Sumy (życie, choroby, uszczerbek, L4 + dodatkowe ryzyka) wpisuje planer z analizy. Slajdy PPTX w stylu „Audyt Ubezpieczeń”
+(do zaimportowania w Google Prezentacjach).
 
 Logowanie: hasła z Pęku kluczy i profile przeglądarki są wspólne z dodatkiem Porównania (portal-haslo, zaloguj).
 Gdy hasła nie ma albo automat się nie zaloguje — Sebastian otwiera okno i czeka, aż zalogujesz się sam.
@@ -54,7 +56,8 @@ def parse_form(form, dzis=None):
     people = []
     for n in range(6):
         row = {k: form.get(f"o{n}_{k}", "") for k in ("imie", "nazwisko", "dob", "zawod", "klasa", "lata", "kredyt", "simplea_id",
-                                                      "warta_zawod", "warta_klasa", "lh_job", "lh_klasa", "dochod")}
+                                                      "warta_zawod", "warta_klasa", "lh_job", "lh_klasa", "dochod", "cel_zycie",
+                                                      "cel_pz", "cel_tu", "cel_l4", "dodatkowe")}
         if not row["imie"].strip():
             continue
         row["dochod"] = "tak" if form.get(f"o{n}_dochod") else "nie"
@@ -65,8 +68,7 @@ def parse_form(form, dzis=None):
         raise ValueError("Wpisz co najmniej jedną osobę (imię i datę urodzenia).")
     portals = [p for p in R.PORTALE if form.get(f"p_{p}")] or list(R.PORTALE)
     return {"klient": (form.get("klient") or people[0].get("nazwisko") or people[0]["imie"]).strip()[:80],
-            "budzet": R.kwota(form.get("budzet")), "stale": R.pozycje(form.get("stale")), "obecne": R.pozycje(form.get("obecne")),
-            "kpp": bool(form.get("kpp")), "osoby": people, "portale": portals}
+            "budzet": R.kwota(form.get("budzet")), "stale": R.pozycje(form.get("stale")), "osoby": people, "portale": portals}
 
 
 def new_job(ctx, dane):
@@ -112,8 +114,7 @@ def outputs(ctx, c, kid, dane, wyniki, propozycje, pdfy, log):
                         crops.append(((portal, i, key), png))
                 except Exception as e:
                     log(f"wycinek {Path(pdf).name}: {str(e)[:120]}")
-    used = {(l["portal"], str(l["osoba"]), (f"{l['opcja']['zycie']}_{l['opcja']['pz']}" if l["portal"] in ("warta", "vienna") else ""))
-            for p in propozycje for l in p["linie"]}
+    used = {(l["portal"], str(l["osoba"]), D.key(l)) for p in propozycje for l in p["linie"]}
     crops = [x for x in crops if x[0] in used]
     order = {k: n for n, k in enumerate(("warta", "simplea", "vienna"))}
     crops.sort(key=lambda x: (order.get(x[0][0], 9), int(x[0][1])))
@@ -158,7 +159,7 @@ def run(ctx, kid, driver=None, log_print=False):
                   blad=("Nie policzyłem: " + ", ".join(R.PORTALE[p] for p in bad)) if bad else "")
             best = next((p for p in props if p["najlepsza"]), None)
             if best:
-                msg = (f"🧮 Kalkulacje — {dane['klient']}: rekomenduję {best['kod']} {best['nazwa']} za {R.money(best['suma'])}/mies."
+                msg = (f"🧮 Kalkulacje — {dane['klient']}: rekomenduję wariant {best['wariant']} ({best['nazwa']}) za {R.money(best['suma'])}/mies."
                        + (f" Nie policzyłem: {', '.join(bad)}." if bad else "") + " Slajdy: panel → Kalkulacje.")
                 with contextlib.suppress(Exception):
                     if not log_print:
@@ -241,7 +242,8 @@ def cmd_licz(ctx, args):
         print(f"❌ {e}")
         return 1
     for p in props:
-        print(f"{'★' if p['najlepsza'] else ' '} {p['kod']} {p['nazwa']}: {R.money(p['suma'])}" + ("" if p["miesci"] else " (ponad budżet)"))
+        print(f"{'★' if p['najlepsza'] else ' '} {p['wariant']:<11} {p['nazwa']}: {R.money(p['suma'])}, ochrona {p['procent']}%"
+              + ("" if p["miesci"] else " (ponad budżet)"))
     return 0
 
 
@@ -252,8 +254,10 @@ def cmd_sprawdz(ctx, args):
         print("Użycie: sprawdz warta | vienna | simplea | leadenhall")
         return 1
     st = settings(ctx)
-    test = R.osoba({"imie": "Jan", "nazwisko": "Testowy", "dob": "1985-06-15", "zawod": "pracownik biurowy", "klasa": "1", "lata": "15"})
-    st["zycie_sumy"], st["warta_pz"], st["vienna_pz"], st["lh_swiadczenia"] = "100000", "30000", "50000", "3000"
+    test = R.osoba({"imie": "Jan", "nazwisko": "Testowy", "dob": "1985-06-15", "zawod": "pracownik biurowy", "klasa": "1", "lata": "15",
+                    "cel_zycie": "100000", "cel_pz": "50000", "cel_tu": "30000", "cel_l4": "3000"})
+    for k in ("poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_l4"):
+        st[k] = "100"                                    # jeden wariant — szybka próba
     try:
         with PB.Driver(ctx, urls(st), visible=True, log=print) as drv:
             res = L.RUN[pid](drv, st, [test], print)

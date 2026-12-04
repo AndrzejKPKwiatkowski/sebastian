@@ -15,6 +15,14 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.42 — Kalkulacje: 3 warianty z sum z analizy
+
+- `test_kalkulacje.Selection` — Rozszerzony (nieco ponad budżet, lepsza ochrona), Dopasowany ★ w budżecie, Budżetowy ≤ 70 % ceny Dopasowanego;
+  różni ubezpieczyciele dla różnych osób; Simplea wchodzi, gdy tani uszczerbek się opłaca (sumy z portalu mają pierwszeństwo przed ustawieniami);
+  brak portalu i osoba bez dochodu (bez L4).
+- `test_kalkulacje.Form` — cele z analizy i dodatkowe ryzyka z formularza, życie z kredytu, siatka 18 poziomów (z 130 %).
+- `test_kalkulacje.EndToEnd` — szpital z dodatkowych ryzyk trafia do Vie na Życie (SZP), slajdy z wierszami „z analizy” i dodatkowymi ryzykami.
+
 ## Czego nie sprawdzono w tym środowisku
 
 Prawdziwych serwerów IMAP, uprawnień i haseł, Pęku kluczy macOS, launchd, ruchu do rzeczywistej Ollamy, jakości odpowiedzi wybranego modelu oraz instalacji narzędzia we własnym Open WebUI/Docker. Ilustracje w PDF są schematami, nie zrzutami działającej instalacji użytkownika.

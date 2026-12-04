@@ -4,9 +4,13 @@ const API = '/api/online-poland/agent-web/';
 const SH = () => ({'Content-Type': 'application/json', 'X-Simplea-Auth-Token': localStorage.getItem('token')});
 window.sload = async id => { const t = await (await fetch(API + 'model-data/load', {method: 'POST', headers: SH(), body: JSON.stringify({onlinePolicyExternalId: id})})).text();
   try { return JSON.parse(t) } catch (e) { throw new Error('Simplea: nie wczytałem kalkulacji-szablonu ' + id + ': ' + t.slice(0, 200)) } };
+const __sum = (o, d) => { if (!o || typeof o !== 'object' || d > 3) return 0;      // suma ubezpieczenia w grupie (best effort)
+  for (const [k, v] of Object.entries(o)) { if (/premium/i.test(k)) continue;
+    if (/(sum|amount|limit|benefit)/i.test(k) && typeof v === 'number' && v >= 1000) return v;
+    const r = __sum(v, d + 1); if (r) return r; } return 0; };
 window.ssum = m => { const rows = []; let tot = 0;
   m.InsuredPersons[0].SuggestedInsurance.ProtectionGroups.forEach(x => { const f = x.PremiumChosenTotal && x.PremiumChosenTotal.Frequency;
-    if (f > 0) { tot += f; rows.push({kod: x.RiderCategoryCode, skladka: f}) } });
+    if (f > 0) { tot += f; rows.push({kod: x.RiderCategoryCode, skladka: f, suma: __sum(x, 0)}) } });
   return {razem: +tot.toFixed(2), wiersze: rows}; };   // FAM_1DTH=życie, FAM_1ACC=uszczerbek NW, FAM_1ASSIST=assistance
 window.scalc = async (id, dob, age) => {
   const m = await sload(id); const c = JSON.parse(JSON.stringify(m)); const idn = c.Participants[0].Identification;

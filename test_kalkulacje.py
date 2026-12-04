@@ -1,4 +1,4 @@
-"""2.41: Kalkulacje ubezpieczeń — formularz → portale (atrapa przeglądarki) → 3 propozycje w budżecie → PDF-y, wycinki, slajdy PPTX."""
+"""2.41/2.42: Kalkulacje ubezpieczeń — formularz z sumami z analizy → portale (atrapa) → 3 warianty (Rozszerzony, Dopasowany, Budżetowy) → PDF-y, wycinki, slajdy."""
 import base64, contextlib, datetime as dt, io, json, tempfile, unittest, zipfile
 from pathlib import Path
 
@@ -85,7 +85,7 @@ class FakeDriver:
             return [200, 200]
         if fn == "wconf":
             c = a[0]
-            price = round(c["life"] / 1000 * 0.4 + c["pz"] / 1000 * 1.1 + age(self.person[2]) * 0.5, 2)
+            price = round(c["life"] / 1000 * 0.4 + c["pz"] / 1000 * 1.1 + c["tu"] / 1000 * 0.3 + age(self.person[2]) * 0.5, 2)
             return {"razem": f"Wariant 1 99,00 zł Wariant 2 {str(price).replace('.', ',')}0 zł",
                     "wiersze": [{"nazwa": "Śmierć ubezpieczonego", "wl": True, "wartosc": str(c["life"]), "cena": "1,00 zł"}]}
         if fn == "wpdf":
@@ -93,12 +93,14 @@ class FakeDriver:
         if fn == "vcalc":
             p = a[0]
             pz = next(r["sum"] for r in p["riders"] if r["code"] == "PZ")
-            tot = round(p["life"] / 1000 * 0.35 + pz / 1000 * 0.6 + age(p["dob"]) * 0.4, 2)
+            tu = next((r["sum"] for r in p["riders"] if r["code"] == "TUNW"), 0)
+            szp = next((r["sum"] for r in p["riders"] if r["code"] == "SZP"), 0)
+            tot = round(p["life"] / 1000 * 0.35 + pz / 1000 * 0.6 + tu / 1000 * 0.35 + szp * 0.2 + age(p["dob"]) * 0.4, 2)
             return {"docId": "doc-1" if a[1] else None, "podstawowa": tot - 20, "dodatki": [], "razem": tot}
         if fn == "vpdf":
             return as_res(pdf(2, "Vienna"))
         if fn == "scalc":
-            return {"wiek": a[2], "razem": 30.0 if a[2] < 45 else 61.5, "wiersze": [{"kod": "FAM_1DTH", "skladka": 30}]}
+            return {"wiek": a[2], "razem": 30.0 if a[2] < 45 else 61.5, "wiersze": [{"kod": "FAM_1ACC", "skladka": 30, "suma": 60000}]}
         if fn == "spdf":
             return as_res(pdf(1, "Simplea"))
         if fn == "lhq":
@@ -108,7 +110,9 @@ class FakeDriver:
         raise AssertionError(fn)
 
 
-FORM = {"klient": "Testowi", "budzet": "1000", "kpp": "on", "stale": "Warta Dom Komfort; 95",
+FORM = {"klient": "Testowi", "budzet": "1000", "stale": "Warta Dom Komfort; 95",
+        "o0_cel_pz": "100 000", "o0_cel_tu": "50000", "o0_cel_zycie": "200000", "o0_cel_l4": "4000", "o0_dodatkowe": "szpital 150/dzień; operacje 5000",
+        "o1_cel_pz": "100000", "o1_cel_tu": "50000", "o1_cel_zycie": "150000", "o1_cel_l4": "3000",
         "o0_imie": "Paweł", "o0_nazwisko": "Testowy", "o0_dob": "01.01.1975", "o0_zawod": "monter mechanik", "o0_klasa": "3", "o0_lata": "15",
         "o0_dochod": "on", "o1_imie": "Maria", "o1_nazwisko": "Testowa", "o1_dob": "1987-01-01", "o1_zawod": "pracownik biurowy",
         "o1_klasa": "1", "o1_lata": "20", "o1_dochod": "on"}
@@ -121,7 +125,12 @@ class Form(unittest.TestCase):
         self.assertEqual((a["dob"], a["wiek"], a["lh_job"], a["lh_klasa"], a["warta_zawod"]), ("1975-01-01", 51, "FITTER", "KLASA_3", "P143"))
         self.assertEqual((b["wiek"], b["lh_job"], b["warta_zawod"], b["warta_klasa"]), (39, "ADMINISTRATIVE_EMPLOYEE", "P33", "1"))
         self.assertEqual(d["stale"], [{"nazwa": "Warta Dom Komfort", "kwota": 95.0}])
-        self.assertEqual((d["budzet"], d["kpp"], d["portale"]), (1000.0, True, list(R.PORTALE)))
+        self.assertEqual((d["budzet"], d["portale"]), (1000.0, list(R.PORTALE)))
+        self.assertEqual(a["cel"], {"zycie": 200000, "pz": 100000, "tu": 50000, "l4": 4000})
+        self.assertEqual(a["dodatkowe"][0], {"nazwa": "szpital", "kwota": 150, "jedn": "/dzień"})
+        self.assertEqual(R.szpital(a, {}), 150)
+        self.assertEqual(R.cele(dict(b, cel={}, kredyt=310000), MANIFEST["ustawienia"])["zycie"], 310000)   # bez celu: kredyt
+        self.assertEqual(R.cele(dict(b, dochod=False), MANIFEST["ustawienia"])["l4"], 0)
         self.assertEqual(R.dmy(R.data_ur(a["dob"])), "01-01-1975")
         with self.assertRaises(ValueError):
             M.parse_form({"o0_imie": "X", "o0_dob": "jutro"})
@@ -141,52 +150,85 @@ class Form(unittest.TestCase):
         self.assertEqual(L.warta_price({"razem": "", "wiersze": [{"cena": "40,00 zł"}, {"cena": "12,30 zł"}]})[0], 52.3)
         self.assertEqual(L.warta_code('[{"code":"P77","riskClass":"3"}]', ("P33", "1")), ("P77", "3", True))
         self.assertEqual(L.warta_code("[]", ("P33", "1")), ("P33", "1", False))
-        self.assertEqual(L.options_grid([100000, 200000], [30000, 50000])[:3], [(200000, 50000), (200000, 30000), (100000, 50000)])
+        self.assertEqual(L.options_grid([100000, 200000], [30000, 50000], [50000])[:3],
+                         [(200000, 50000, 50000), (200000, 30000, 50000), (100000, 50000, 50000)])
+        p = R.osoba({"imie": "A", "dob": "1980-01-01", "cel_pz": "100000", "cel_tu": "50000", "cel_zycie": "200000"})
+        g = L.grid_for(p, MANIFEST["ustawienia"])
+        self.assertEqual(len(g), 18)                                                             # 2 × 3 × 3 poziomy
+        self.assertEqual(g[0], (200000, 130000, 70000))                                           # 130 % dla Rozszerzonego
 
 
 def wyniki_fixed():
-    o = lambda l, z, s: {"zycie": l, "pz": z, "tu": 50000, "lata": 15, "skladka": s}  # noqa: E731
-    return {"warta": {"status": "ok", "osoby": {"0": {"opcje": [o(200000, 50000, 300), o(200000, 30000, 250), o(100000, 50000, 220), o(100000, 30000, 170)]}}},
-            "vienna": {"status": "ok", "osoby": {"0": {"opcje": [o(200000, 100000, 260), o(200000, 50000, 200), o(100000, 100000, 190), o(100000, 50000, 140)]}}},
-            "simplea": {"status": "ok", "osoby": {"0": {"opcje": [{"skladka": 43}]}}},
-            "leadenhall": {"status": "ok", "osoby": {"0": {"opcje": [{"ttd": 4000, "ptd": 100000, "skladka": 120, "rocznie": 1440},
-                                                                     {"ttd": 3000, "ptd": 100000, "skladka": 90, "rocznie": 1080}]}}}}
+    """Jan (0): Vienna tańsza; Anna (1): Warta tańsza. Cele: choroby 100k, uszczerbek 50k, życie 200k, L4 4000."""
+    def grid(base, k):
+        return [{"zycie": l, "pz": z, "tu": u, "lata": 15, "skladka": round(base + l / 1000 * 0.3 * k + z / 1000 * 0.9 * k + u / 1000 * 0.5 * k, 2)}
+                for l in (200000, 120000) for z in (130000, 100000, 60000) for u in (70000, 50000, 30000)]
+    lh = lambda m: {"opcje": [{"ttd": 4000, "ptd": 100000, "skladka": 120 * m, "rocznie": 1440 * m},  # noqa: E731
+                              {"ttd": 3000, "ptd": 100000, "skladka": 90 * m, "rocznie": 1080 * m}]}
+    return {"warta": {"status": "ok", "osoby": {"0": {"opcje": grid(30, 1.2)}, "1": {"opcje": grid(20, 0.8)}}},
+            "vienna": {"status": "ok", "osoby": {"0": {"opcje": grid(25, 0.9)}, "1": {"opcje": grid(25, 1.1)}}},
+            "simplea": {"status": "ok", "osoby": {"0": {"opcje": [{"skladka": 43}]}, "1": {"opcje": [{"skladka": 43}]}}},
+            "leadenhall": {"status": "ok", "osoby": {"0": lh(1), "1": lh(0.8)}}}
+
+
+CEL = {"zycie": 200000, "pz": 100000, "tu": 50000, "l4": 4000}
+ST = dict(MANIFEST["ustawienia"], simplea_tu=50000, simplea_zycie=20000)
 
 
 class Selection(unittest.TestCase):
-    dane = {"klient": "X", "budzet": 500, "kpp": True, "stale": [{"nazwa": "Dom", "kwota": 50}], "obecne": [],
-            "osoby": [{"imie": "Jan", "nazwisko": "T", "wiek": 40}]}
+    dane = {"klient": "X", "budzet": 600, "stale": [{"nazwa": "Dom", "kwota": 50}],
+            "osoby": [{"imie": "Jan", "nazwisko": "T", "wiek": 40, "dochod": True, "cel": CEL},
+                      {"imie": "Anna", "nazwisko": "T", "wiek": 38, "dochod": True, "cel": CEL}]}
 
-    def test_reduce_pz_then_life_and_kpp_fills_rest(self):
-        props = D.build(self.dane, wyniki_fixed(), {"kpp_min": 100})
-        p1, p2, p3 = props
-        self.assertEqual([p["kod"] for p in props], ["P1", "P2", "P3"])
-        self.assertEqual(p2["nazwa"], "Warta + Leadenhall + KPP")              # bez obecnej polisy
-        w = next(l for l in p1["linie"] if l["portal"] == "warta")["opcja"]
-        self.assertEqual((w["zycie"], w["pz"]), (200000, 30000))               # najpierw obniżone PZ, życie zostaje
-        self.assertTrue(p1["miesci"] and p1["suma"] <= 500)
-        self.assertEqual(p1["kpp"], 0)
-        v = next(l for l in p3["linie"] if l["portal"] == "vienna")["opcja"]
-        self.assertEqual((v["zycie"], v["pz"]), (200000, 50000))
-        self.assertEqual(p3["kpp"], 500 - 50 - 200 - 120 - 0)                  # KPP = reszta budżetu (130 zł), zaokrąglona do 10 zł
-        self.assertEqual(sum(p["najlepsza"] for p in props), 1)
-        self.assertTrue(all(p["suma"] <= 500 for p in props))
+    def test_three_variants_rozszerzony_dopasowany_budzetowy(self):
+        p1, p2, p3 = D.build(self.dane, wyniki_fixed(), ST)
+        self.assertEqual([p["wariant"] for p in (p1, p2, p3)], ["Rozszerzony", "Dopasowany", "Budżetowy"])
+        self.assertTrue(p2["najlepsza"] and not p1["najlepsza"] and not p3["najlepsza"])
+        self.assertTrue(p2["miesci"] and p2["suma"] <= 600)
+        self.assertTrue(600 < p1["suma"] <= 50 + 550 * 1.2 + 0.01)               # nieco ponad budżet, ale lepszy
+        self.assertGreater(p1["procent"], p2["procent"])
+        self.assertLessEqual(p3["suma"] - 50, 550 * 0.7 + 0.01)
+        self.assertLess(p3["suma"], p2["suma"])
+        self.assertGreaterEqual(p2["procent"], p3["procent"])
 
-    def test_current_policy_template_and_over_budget(self):
-        dane = dict(self.dane, obecne=[{"nazwa": "ERGO", "kwota": 180}], budzet=200)
-        props = D.build(dane, wyniki_fixed(), {"kpp_min": 100})
-        self.assertIn("Obecna polisa", props[1]["nazwa"])
-        self.assertTrue(any(e["nazwa"] == "ERGO" for e in props[1]["dodatki"]))
-        best = next(p for p in props if p["najlepsza"])
-        self.assertFalse(best["miesci"])
-        self.assertIn("najbliżej", best["dlaczego"])
+    def test_mixes_insurers_per_person(self):
+        dane = dict(self.dane, budzet=5000)
+        p2 = D.build(dane, wyniki_fixed(), ST)[1]
+        base = {l["osoba"]: l["portal"] for l in p2["linie"] if l["portal"] in ("warta", "vienna")}
+        self.assertEqual(base, {0: "vienna", 1: "warta"})                         # każdej osobie to, co u niej tańsze
+        self.assertEqual(p2["nazwa"], "Warta + Vie na Życie + Leadenhall")
+        self.assertTrue(p2["pelne"] and p2["procent"] == 100)
+        p1 = D.build(dane, wyniki_fixed(), ST)[0]
+        self.assertGreater(p1["suma"], p2["suma"])                                  # Rozszerzony: sumy ponad analizę
+        self.assertIn("nadal w budżecie", p1["sens"])
+        self.assertTrue(any(l["opcja"].get("pz", 0) > 100000 for l in p1["linie"]))
+        for l in p2["linie"]:
+            self.assertIn(l["portal"], ("warta", "vienna", "simplea", "leadenhall"))
+        self.assertTrue(all(len(D.key(l).split("_")) == 3 for l in p2["linie"] if l["portal"] in ("warta", "vienna")))
 
-    def test_missing_portal_is_marked(self):
+    def test_simplea_used_when_it_covers_uszczerbek_cheaper(self):
+        w = wyniki_fixed()
+        p = D.build(dict(self.dane, budzet=300), w, ST)[1]
+        cov = {c["osoba"]: c for c in p["pokrycie"]}
+        self.assertTrue(all(c["ma"]["pz"] > 0 for c in cov.values()))              # choroby u każdego
+        self.assertEqual(L.simplea_cover_rows([{"kod": "FAM_1DTH", "suma": 20000}, {"kod": "FAM_1ACC", "suma": 60000}, {"kod": "FAM_1ASSIST"}]),
+                         {"zycie": 20000, "pz": 0, "tu": 60000})
+        self.assertEqual(D.simplea_cover(ST, {"pokrycie": {"tu": 70000}})["tu"], 70000)    # z portalu ma pierwszeństwo
+        cheap = wyniki_fixed()
+        for k in ("0", "1"):
+            cheap["simplea"]["osoby"][k]["opcje"] = [{"skladka": 5, "pokrycie": {"tu": 50000, "zycie": 0, "pz": 0}}]
+        props = D.build(dict(self.dane, budzet=250), cheap, ST)
+        self.assertTrue(any(l["portal"] == "simplea" for q in props for l in q["linie"]))   # tani uszczerbek z Simplei wchodzi
+        st0 = dict(ST, simplea_tu=0, simplea_zycie=0)
+        self.assertFalse(any(l["portal"] == "simplea" for q in D.build(self.dane, w, st0) for l in q["linie"]))  # nic nie daje → nie dokładamy
+
+    def test_missing_portal_marked_and_no_income_no_l4(self):
         w = wyniki_fixed()
         w["warta"] = {"status": "blad", "osoby": {}, "komunikat": "x"}
-        props = D.build(self.dane, w, {"kpp_min": 100})
-        self.assertIn("Warta Ochrona", props[0]["brak"])
-        self.assertFalse(props[0]["najlepsza"])
+        dane = dict(self.dane, osoby=[dict(self.dane["osoby"][0], dochod=False)])
+        props = D.build(dane, w, ST)
+        self.assertIn("Warta Ochrona", props[1]["brak"])
+        self.assertFalse(any(l["portal"] in ("warta", "leadenhall") for p in props for l in p["linie"]))
 
 
 class EndToEnd(unittest.TestCase):
@@ -201,8 +243,11 @@ class EndToEnd(unittest.TestCase):
         best = [p for p in props if p["najlepsza"]]
         self.assertEqual(len(best), 1)
         self.assertTrue(all(p["suma"] <= 1000.01 for p in props if p["miesci"]))
-        w = next(l for l in props[0]["linie"] if l["portal"] == "warta" and l["osoba"] == 0)["opcja"]
-        self.assertEqual((w["zycie"], w["pz"]), (200000, 50000))                # mieści się — najwyższy wariant
+        self.assertEqual([p["wariant"] for p in props], ["Rozszerzony", "Dopasowany", "Budżetowy"])
+        self.assertTrue(props[1]["najlepsza"])
+        vc = [c[1][0] for c in drv.calls if c[0] == "vcalc"]
+        self.assertTrue(any(r["code"] == "SZP" and r["sum"] == 150 for r in vc[0]["riders"]))   # szpital z dodatkowych ryzyk Pawła
+        self.assertEqual(sorted({r["sum"] for v in vc for r in v["riders"] if r["code"] == "PZ"}), [60000, 100000, 130000])
         names = [c[0] for c in drv.calls]
         self.assertIn("reload", names)                                          # Warta: przeładowanie po zmianie osoby
         self.assertEqual(drv.vars["__wcfg"]["page"], "/life/api/rest/polon/page/111/222/action/variants/VIEW?aid=333")
@@ -216,8 +261,10 @@ class EndToEnd(unittest.TestCase):
         self.assertTrue(Path(files["pptx"]).exists() and Path(files["zip"]).exists())
         self.assertTrue(files["wycinki"])
         pdfs = [p for per in files["pdfy"].values() for f in per.values() for p in f.values()]
-        self.assertTrue(any("Warta_Testowy_Pawel_51" in p for p in pdfs))
-        self.assertTrue(any("Simplea_" in p for p in pdfs))
+        self.assertTrue(any("_Testowy_Pawel_51" in p for p in pdfs))
+        self.assertTrue(any(c[0] == "scalc" for c in drv.calls))
+        if any(l["portal"] == "simplea" for p in props for l in p["linie"]):
+            self.assertTrue(any("Simplea_" in p for p in pdfs))
         with zipfile.ZipFile(files["zip"]) as z:
             n = z.namelist()
         self.assertTrue(any(x.startswith("PDF/") for x in n) and any(x.startswith("wycinki/") for x in n) and any(x.endswith(".pptx") for x in n))
@@ -225,7 +272,11 @@ class EndToEnd(unittest.TestCase):
         prs = Presentation(files["pptx"])
         texts = " ".join(sh.text_frame.text for s in prs.slides for sh in s.shapes if sh.has_text_frame)
         self.assertIn("REKOMENDACJA", texts)
-        self.assertIn("WARTA OCHRONA - KALKULACJA", texts)
+        self.assertIn("WARIANT DOPASOWANY", texts)
+        self.assertIn("z analizy", texts.replace("\n", " ") + " ".join(c.text for s in prs.slides for sh in s.shapes if sh.has_table
+                                                                      for r in sh.table.rows for c in r.cells))
+        self.assertIn("operacje 5000", texts)
+        self.assertRegex(texts, r"(WARTA OCHRONA|VIE NA ŻYCIE) - KALKULACJA")
         self.assertIn("Montserrat", {r.font.name for s in prs.slides for sh in s.shapes if sh.has_text_frame for pp in sh.text_frame.paragraphs for r in pp.runs})
         self.assertEqual(prs.slide_width, 9144000)                              # 16:9 jak „Audyt Ubezpieczeń”
         self.assertGreaterEqual(len(prs.slides), 6)
@@ -248,7 +299,7 @@ class EndToEnd(unittest.TestCase):
             M._save(c, self.kid, dane=dane)
         props = M.recompute(self.ctx, self.kid)
         self.assertTrue(all(p["budzet"] == 1500 for p in props))
-        self.assertTrue(any(p["kpp"] > 0 for p in props))
+        self.assertGreaterEqual(props[1]["procent"], 90)
 
 
 class Crops(unittest.TestCase):
@@ -299,8 +350,9 @@ class Panel(unittest.TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertEqual(self.c.get("/kalkulacje?z=%d" % kid).status_code, 200)
         self.assertEqual(self.c.get("/kalkulacje/ustawienia").status_code, 200)
-        self.c.post("/kalkulacje/ustawienia", data={"simplea_szablon": "abc", "warta_tu": "60 000", "okno_przegladarki": ""})
-        self.assertEqual((self.ctx.extra["simplea_szablon"], self.ctx.extra["warta_tu"], self.ctx.extra["okno_przegladarki"]), ("abc", "60000", "nie"))
+        self.c.post("/kalkulacje/ustawienia", data={"simplea_szablon": "abc", "cel_pz": "120 000", "okno_przegladarki": ""})
+        self.assertEqual((self.ctx.extra["simplea_szablon"], self.ctx.extra["cel_pz"], self.ctx.extra["okno_przegladarki"]), ("abc", "120000", "nie"))
+        self.assertIn("Importuj slajdy", page)
 
 
 class Wiring(unittest.TestCase):

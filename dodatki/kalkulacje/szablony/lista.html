@@ -1,7 +1,8 @@
 {% set tab = 'lista' %}{% include "_gora.html" %}
 <h1>Kalkulacje ubezpieczeń</h1>
-<p class="mut">Wpisz podstawowe dane — Sebastian sam policzy składki w portalach (Vienna, Warta, Simplea, Leadenhall), pobierze PDF-y,
-ułoży 3 propozycje w budżecie, wskaże najlepszą i zrobi slajdy do prezentacji. Tylko liczy — żadnych wniosków.</p>
+<p class="mut">Wpisz osoby i sumy z analizy — Sebastian policzy je w Warcie, Vie na Życie, Simplei i Leadenhallu, dla każdej osoby sam wybierze
+układ, który wychodzi lepiej, i ułoży 3 warianty: <b>Rozszerzony</b> (nieco ponad budżet), <b>Dopasowany ★</b> i <b>Budżetowy</b>.
+Do tego PDF-y, wycinki i slajdy w stylu „Audyt Ubezpieczeń”. Tylko liczy — żadnych wniosków.</p>
 {% if missing %}<p class="err">Zanim policzysz pierwszy raz, uzupełnij w <a href="{{ prefix }}/ustawienia">Ustawieniach portali</a>: {{ missing|join(', ') }}.
 Bez tego te portale zostaną pominięte.</p>{% endif %}
 
@@ -9,18 +10,27 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 <form method="post" action="{{ prefix }}/nowa">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <p class="row"><label>Klient <input type="text" name="klient" value="{{ src.klient or '' }}" placeholder="np. Kowalscy" required></label>
-<label>Budżet miesięczny <input type="text" name="budzet" value="{{ (src.budzet|int) if src.budzet else '' }}" placeholder="1000" style="width:90px"> zł</label>
-<label><input type="checkbox" name="kpp" {{ 'checked' if src.kpp is not defined or src.kpp }}> KPP — kapitał dla dziecka z reszty budżetu</label></p>
-<table class="osoby"><tr><th>Imię</th><th>Nazwisko</th><th>Data urodzenia</th><th>Zawód</th><th>Praca</th><th>Lata ochrony</th><th>Kredyt (zł)</th><th>Pracuje (L4)</th></tr>
-{% for n in range(4) %}{% set o = (src.osoby or [])[n] if (src.osoby or [])|length > n else {} %}
-<tr><td><input type="text" name="o{{n}}_imie" value="{{ o.imie or '' }}" {{ 'required' if n == 0 }}></td>
-<td><input type="text" name="o{{n}}_nazwisko" value="{{ o.nazwisko or '' }}"></td>
-<td><input type="text" name="o{{n}}_dob" value="{{ o.dob or '' }}" placeholder="1980-05-20" style="width:110px"></td>
-<td><input type="text" name="o{{n}}_zawod" value="{{ o.zawod or '' }}" placeholder="np. monter mechanik"></td>
-<td><select name="o{{n}}_klasa">{% for k, t in [(1,'biurowa'),(2,'lekka fizyczna'),(3,'fizyczna')] %}<option value="{{k}}" {{ 'selected' if o.klasa == k }}>{{ t }}</option>{% endfor %}</select></td>
-<td><input type="text" name="o{{n}}_lata" value="{{ o.lata_ochrony or '' }}" placeholder="auto" style="width:60px"></td>
-<td><input type="text" name="o{{n}}_kredyt" value="{{ o.kredyt or '' }}" placeholder="—" style="width:100px"></td>
-<td><input type="checkbox" name="o{{n}}_dochod" {{ 'checked' if not o or o.dochod }}></td></tr>{% endfor %}</table>
+<label>Budżet klienta <input type="text" name="budzet" value="{{ (src.budzet|int) if src.budzet else '' }}" placeholder="1000" style="width:90px"> zł / mies.</label></p>
+{% for n in range(4) %}{% set o = (src.osoby or [])[n] if (src.osoby or [])|length > n else {} %}{% set cel = o.cel or {} %}
+<fieldset class="osoba" {{ 'style=opacity:.75' if n > 1 and not o }}><legend>Osoba {{ n + 1 }}{{ ' (opcjonalnie)' if n > 0 }}</legend>
+<p class="row"><label>Imię <input type="text" name="o{{n}}_imie" value="{{ o.imie or '' }}" {{ 'required' if n == 0 }} style="width:110px"></label>
+<label>Nazwisko <input type="text" name="o{{n}}_nazwisko" value="{{ o.nazwisko or '' }}" style="width:130px"></label>
+<label>Data ur. <input type="text" name="o{{n}}_dob" value="{{ o.dob or '' }}" placeholder="1980-05-20" style="width:100px"></label>
+<label>Zawód <input type="text" name="o{{n}}_zawod" value="{{ o.zawod or '' }}" placeholder="np. monter mechanik" style="width:150px"></label>
+<label>Praca <select name="o{{n}}_klasa">{% for k, t in [(1,'biurowa'),(2,'lekka fizyczna'),(3,'fizyczna')] %}<option value="{{k}}" {{ 'selected' if o.klasa == k }}>{{ t }}</option>{% endfor %}</select></label>
+<label>Lata <input type="text" name="o{{n}}_lata" value="{{ o.lata_ochrony or '' }}" placeholder="auto" style="width:45px"></label>
+<label><input type="checkbox" name="o{{n}}_dochod" {{ 'checked' if not o or o.dochod }}> pracuje (L4)</label></p>
+<p class="row cele"><b>Z analizy:</b>
+<label>Choroby (PZ) <input type="text" name="o{{n}}_cel_pz" value="{{ cel.pz or '' }}" placeholder="{{ st.cel_pz }}" style="width:85px"></label>
+<label>Uszczerbek <input type="text" name="o{{n}}_cel_tu" value="{{ cel.tu or '' }}" placeholder="{{ st.cel_tu }}" style="width:85px"></label>
+<label>Życie <input type="text" name="o{{n}}_cel_zycie" value="{{ cel.zycie or '' }}" placeholder="kredyt / {{ st.cel_zycie }}" style="width:110px"></label>
+<label>L4 zł/mies. <input type="text" name="o{{n}}_cel_l4" value="{{ cel.l4 or '' }}" placeholder="{{ st.cel_l4 }}" style="width:65px"></label>
+<label>Kredyt <input type="text" name="o{{n}}_kredyt" value="{{ o.kredyt or '' }}" placeholder="—" style="width:90px"></label></p>
+<p class="row"><label style="flex:1">Dodatkowe ryzyka <input type="text" name="o{{n}}_dodatkowe" style="width:100%"
+ value="{% for r in o.dodatkowe or [] %}{{ r.nazwa }}{% if r.kwota %} {{ r.kwota }}{{ r.jedn }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}"
+ placeholder="np. szpital 150/dzień; operacje 5000; złamania 10000"></label></p>
+</fieldset>{% endfor %}
+<p class="small mut">Puste pola sum = wartości z Ustawień (życie: wysokość kredytu, jeśli wpisany). „Szpital” liczy się w Vie na Życie, pozostałe dodatkowe ryzyka trafiają na slajdy jako do dopisania w kalkulacji.</p>
 <details class="small" style="margin-top:8px"><summary>Kody zawodów i szablony (opcjonalnie — inaczej Sebastian dobierze je sam)</summary>
 <table><tr><th>Osoba</th><th>Warta: kod / klasa</th><th>Leadenhall: zawód / klasa</th><th>Simplea: id kalkulacji-szablonu</th></tr>
 {% for n in range(4) %}{% set o = (src.osoby or [])[n] if (src.osoby or [])|length > n else {} %}
@@ -29,11 +39,9 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 <td><input type="text" name="o{{n}}_lh_job" value="" placeholder="ADMINISTRATIVE_EMPLOYEE" style="width:210px"> <input type="text" name="o{{n}}_lh_klasa" placeholder="KLASA_1" style="width:90px"></td>
 <td><input type="text" name="o{{n}}_simplea_id" value="{{ o.simplea_id or '' }}" style="width:260px"></td></tr>{% endfor %}</table>
 <p class="mut">Sprawdzone kody: Warta P33 pracownik biurowy (kl. 1), P143 monter (kl. 2); Leadenhall ADMINISTRATIVE_EMPLOYEE / KLASA_1, FITTER / KLASA_3.</p></details>
-<div class="grid" style="margin-top:10px">
-<div><b>Stałe koszty</b> (np. polisa domu) — „nazwa; kwota” w linii<textarea name="stale" placeholder="Warta Dom Komfort; 95">{% for x in src.stale or [] %}{{ x.nazwa }}; {{ x.kwota }}
+<div style="margin-top:10px"><b>Stałe koszty, które zostają</b> (np. polisa domu) — „nazwa; kwota” w linii, liczą się do budżetu
+<textarea name="stale" placeholder="Warta Dom Komfort; 95">{% for x in src.stale or [] %}{{ x.nazwa }}; {{ x.kwota }}
 {% endfor %}</textarea></div>
-<div><b>Obecna polisa, która może zostać</b> (propozycja P2)<textarea name="obecne" placeholder="ERGO Hestia — Paweł; 180">{% for x in src.obecne or [] %}{{ x.nazwa }}; {{ x.kwota }}
-{% endfor %}</textarea></div></div>
 <p class="row">Portale: {% for p, n in R.PORTALE.items() %}<label><input type="checkbox" name="p_{{ p }}" {{ 'checked' if not src.portale or p in src.portale }}> {{ n }}</label>{% endfor %}</p>
 <p><button class="main">Licz we wszystkich portalach</button> <span class="small mut">Okna portali otworzą się na Macu; gdy któryś poprosi o logowanie bez zapisanego hasła — napiszę na WhatsAppie.</span></p>
 </form></div>
@@ -42,6 +50,6 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 {% if not rows %}<p class="mut">Jeszcze żadnej.</p>{% endif %}
 <table>{% for r in rows %}<tr><td><a href="{{ prefix }}/{{ r.id }}">{{ r.klient }}</a> <span class="small mut">nr {{ r.id }}</span></td>
 <td><span class="tag {{ 'ok' if r.status in ('gotowa','czesciowo') else ('bad' if r.status == 'blad' else '') }}">{{ STATUS.get(r.status, r.status) }}</span></td>
-<td>{% if r.best %}<span class="star">★</span> {{ r.best.kod }} · {{ r.best.suma|zl }}{% endif %}</td>
+<td>{% if r.best %}<span class="star">★</span> {{ r.best.wariant or r.best.kod }} · {{ r.best.suma|zl }}{% endif %}</td>
 <td class="small mut">{{ r.zmieniono }}</td><td class="small"><a href="{{ prefix }}?z={{ r.id }}">użyj jako wzoru</a></td></tr>{% endfor %}</table></div>
 </div></body></html>
