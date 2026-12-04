@@ -118,8 +118,12 @@ def has_creds(pid, kr=None):
 # ================================================================ kody jednorazowe
 
 def code_from_text(text):
-    """Kod z treści maila: najpierw liczba przy słowie kod/code/hasło, inaczej pierwsza 4–8-cyfrowa."""
+    """Kod z treści maila: token z prefiksem (Warta: „CASMFA-358028532” — cały), potem liczba przy słowie kod/code/hasło,
+    inaczej pierwsza 4–8-cyfrowa."""
     t = re.sub(r"\s+", " ", text or "")
+    m = re.search(r"(?<![\w-])([A-Z]{2,12}-\d{4,12})(?![\w-])", t)
+    if m:
+        return m.group(1)
     m = re.search(r"(?:kod\w*|code|hasł\w* jednorazow\w*|token|pin)\D{0,40}?(\d{4,8})(?!\d)", t, re.I)
     if m:
         return m.group(1)
@@ -317,10 +321,13 @@ def login(page, portal, credentials, get_code, log=lambda m: None):
         return True
     user, pw = credentials
     filled_user = asked_code = pw_done = False
-    for step in range(6):
+    alt_code = ""
+    for step in range(8):
         codes = _code_fields(page, pw_done)
+        if portal.get("kod") == "brak":                  # portal bez kodów (np. Vienna) — pojedyncze pole po haśle to nie kod
+            codes = []
         pws = _visible(page.locator('input[type="password"]'))
-        if pw_done and pws and not codes:
+        if pw_done and pws and not codes and portal.get("kod") != "brak":
             codes = _secret_code_fields(page)          # Warta: token MFA w polu typu „hasło”
             if codes:
                 pws = []
@@ -339,10 +346,20 @@ def login(page, portal, credentials, get_code, log=lambda m: None):
             _submit(page, pws[0])
         elif codes:
             if asked_code:
+                if alt_code:                                              # „CASMFA-123…” nie przeszedł — same cyfry
+                    log("portal nie przyjął pełnego tokenu — próbuję samych cyfr")
+                    codes[0].fill(alt_code)
+                    alt_code = ""
+                    _submit(page, codes[0])
+                    if logged_in(page, pw_done):
+                        return True
+                    continue
                 raise LoginError("Portal nie przyjął kodu.")
             since = time.time() - 90
             log("portal prosi o kod jednorazowy")
             code = get_code(portal, since)
+            alt_code = code.rsplit("-", 1)[1] if re.match(r"^[A-Za-z]+-\d+$", code or "") else ""
+            log(f"kod z {'maila' if portal.get('kod') == 'mail' else 'odpowiedzi'}: {code[:3]}…")
             codes[0].fill(code)
             _tick_remember(page)
             asked_code = True

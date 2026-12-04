@@ -15,6 +15,12 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.43.1 — token Warty z maila, Vienna bez kodu
+
+- `PortalCodes` — „CASMFA-358028532” z treści HTML maila Warty rozpoznany w całości.
+- `Portals.test_warta_mfa_token_in_password_field` — pełny token; portal chcący samych cyfr — druga próba cyframi.
+- `Portals.test_no_code_portal_ignores_lone_field_after_password` — Vienna: pulpit z wyszukiwarką po haśle, bez pytania o kod.
+
 ## 2.43 — Token MFA Warty
 
 - `test_porownania.Portals.test_warta_mfa_token_in_password_field` — atrapa Warty CAS: login + hasło, potem „Przekaż Token MFA” z polem `type=password`;
