@@ -226,6 +226,11 @@ class FakePortal:
         elif path == "/login/kod":
             body = "<html><body><h1>Kalkulator ochrony</h1><a href='/wyloguj'>Wyloguj</a><button>Wyślij wniosek</button></body></html>" \
                 if (data.get("otp") or data.get("f1")) == self.code else self.page("Weryfikacja", "/login/kod", code_in, "Błędny kod.")
+        elif path == "/vienna":                                                 # Vienna: login+hasło → pulpit z wyszukiwarką, bez kodu
+            body = self.page("vLife", "/vienna/pulpit", user_pw)
+        elif path == "/vienna/pulpit":
+            body = ("<html><body><h1>Pulpit agenta</h1><input type='text' name='q'><a href='/wyloguj'>Wyloguj</a></body></html>"
+                    if data.get("password") == "Tajne!1" else self.page("vLife", "/vienna/pulpit", user_pw, "Nieprawidłowy login lub hasło."))
         elif path == "/cas":                                                    # Warta CAS: login+hasło, potem token MFA w polu „password”
             body = self.page("CAS", "/cas/haslo", '<input type="text" name="username"><input type="password" name="password">')
         elif path == "/cas/haslo":
@@ -300,11 +305,29 @@ class Portals(unittest.TestCase):
         self.assertEqual(asked, [])
 
     def test_warta_mfa_token_in_password_field(self):
+        fake = FakePortal()
+        fake.code = "CASMFA-358028532"
+        ok, asked, _ = self.run_portal(fake, "https://portal.test/cas")
+        self.assertIs(ok, True)
+        fake2 = FakePortal()                                                     # portal chce samych cyfr — druga próba
+        fake2.code = "358028532"
+        page = self.browser.new_page()
+        page.route("https://portal.test/**", fake2)
+        self.assertIs(PT.login(page, {"id": "t", "nazwa": "T", "url": "https://portal.test/cas"}, ("agent7", "Tajne!1"),
+                               lambda p, since: "CASMFA-358028532"), True)
         ok, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas")
         self.assertIs(ok, True)                                                  # 2.43: token MFA nie jest brany za odrzucone hasło
         self.assertEqual(asked, ["test"])
         msg, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas", creds=("agent7", "zle"))
         self.assertIn("Nieprawidłowy login lub hasło", msg)
+        self.assertEqual(asked, [])
+
+    def test_no_code_portal_ignores_lone_field_after_password(self):
+        page = self.browser.new_page()                                           # 2.43: Vienna — po haśle pulpit z wyszukiwarką
+        page.route("https://portal.test/**", FakePortal())
+        asked = []
+        self.assertIs(PT.login(page, {"id": "vienna", "nazwa": "V", "url": "https://portal.test/vienna", "kod": "brak"},
+                               ("agent7", "Tajne!1"), lambda p, since: asked.append(1) or "0000"), True)
         self.assertEqual(asked, [])
 
     def test_wrong_password_is_reported(self):
@@ -317,6 +340,8 @@ class PortalCodes(unittest.TestCase):
     def test_codes_from_mail_text_and_whatsapp_reply(self):
         self.assertEqual(PT.code_from_text("Warta CAS: Twój kod weryfikacyjny to 482913. Ważny 5 minut. Tel. 22 123 45 67"), "482913")
         self.assertEqual(PT.code_from_text("Hasło jednorazowe: 7731"), "7731")
+        self.assertEqual(PT.code_from_text("Twoj dwuetapowy kod bezpieczenstwa to  CASMFA-358028532 \r\n www.warta.pl KRS 0000016432"),
+                         "CASMFA-358028532")                                     # 2.43: token Warty w całości
         ctx = FakeCtx(Path(tempfile.mkdtemp()) / "porownania")
         sent = []
         ctx.send_text = lambda text, purpose="": sent.append(text)
