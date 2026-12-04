@@ -3,7 +3,7 @@ import base64, contextlib, datetime as dt, io, json, tempfile, unittest, zipfile
 from pathlib import Path
 
 import dodatki.kalkulacje as M
-from dodatki.kalkulacje import dobor as D, liczenie as L, rdzen as R, wycinki as WY
+from dodatki.kalkulacje import dobor as D, liczenie as L, przegladarka as PB, rdzen as R, wycinki as WY
 
 MANIFEST = json.loads((Path(__file__).parent / "dodatki" / "kalkulacje" / "dodatek.json").read_text(encoding="utf-8"))
 DZIS = dt.date(2026, 12, 3)
@@ -373,3 +373,52 @@ class Wiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ViennaSalsaBrowser(unittest.TestCase):
+    """2.43.3: Salsa bez własnego logowania — Sebastian wchodzi przez pulpit vLife i klika kafelek „Salsa” (nowa karta)."""
+
+    def test_goes_from_vlife_dashboard_to_salsa(self):
+        try:
+            import playwright.sync_api  # noqa: F401
+        except ImportError:
+            self.skipTest("brak Playwright")
+        state = {"salsa": False}
+
+        def route(r):
+            u = r.request.url
+            if "vlife.viennalife.pl" in u:
+                body = ("<html><body><h2>Mój pulpit</h2><input placeholder='wyszukaj klienta lub umowę'>"
+                        "<a href='https://salsa.viennalife.pl/salsa/sso?t=1' target='_blank'>Salsa</a></body></html>")
+            elif "/salsa/sso" in u:
+                state["salsa"] = True
+                return r.fulfill(status=302, headers={"Location": "https://salsa.viennalife.pl/salsa/home"})
+            elif "salsa.viennalife.pl" in u:
+                body = ("<html><body>Salsa — kalkulator</body></html>" if state["salsa"] else
+                        "<html><body><form action='/login'><input type='password' name='p'></form></body></html>")
+            else:
+                body = "<html><body></body></html>"
+            r.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+        with tempfile.TemporaryDirectory() as d:
+            ctx = FakeCtx(Path(d))
+            try:
+                drv = PB.Driver(ctx, {"vienna": "https://salsa.viennalife.pl/salsa/calculation"}, visible=False, log=lambda m: None)
+                drv.__enter__()
+            except Exception as e:
+                self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+            try:
+                orig = drv._browser
+
+                def browser(pid):
+                    b = orig(pid)
+                    b.route("**/*", route)
+                    return b
+                drv._browser = browser
+                drv.inject = lambda pid=None: None
+                page = drv.open("vienna")
+                self.assertIn("salsa.viennalife.pl/salsa/calculation", page.url)
+                self.assertTrue(state["salsa"])
+                self.assertIs(drv.pages["vienna"], page)
+            finally:
+                drv.__exit__(None, None, None)

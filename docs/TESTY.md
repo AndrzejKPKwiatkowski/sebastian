@@ -15,6 +15,17 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.43.3 — Vienna: pulpit vLife i przejście do Salsy
+
+- `test_porownania.Portals.test_no_code_portal_ignores_lone_field_after_password` — pulpit jak na zrzucie Andrzeja (bez „Wyloguj”, z wyszukiwarką): zalogowany, bez pytania o kod.
+- `test_kalkulacje.ViennaSalsaBrowser` — prawdziwa przeglądarka: Salsa bez sesji → pulpit vLife → kafelek „Salsa” (nowa karta) → kalkulator.
+
+## 2.43.2 — „Zaloguj”, nie „Wyślij ponownie”
+
+- Atrapa Warty CAS ma — jak prawdziwa — „Wyślij ponownie” przed „Zaloguj”; Enter unieważniał token (test odtwarza błąd
+  „Portal nie przyjął kodu” przy starym zachowaniu). `test_warta_mfa_token_in_password_field` sprawdza, że nie było ponownej wysyłki.
+- `test_stale_token_retried_with_fresh_mail` — pierwszy token nieaktualny, drugi ze świeżego maila przechodzi.
+
 ## 2.43.1 — token Warty z maila, Vienna bez kodu
 
 - `PortalCodes` — „CASMFA-358028532” z treści HTML maila Warty rozpoznany w całości.
