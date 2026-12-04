@@ -1,11 +1,11 @@
 """Dobór 3 wariantów propozycji (Sebastian 2.42).
 
 Klocki: Warta Ochrona i Vienna Vie na Życie (życie + poważne zachorowanie + uszczerbek NW), Simplea (dokładka wg szablonu)
-i Leadenhall (L4 — utrata dochodu). Dla każdej osoby Sebastian sam wybiera układ, który wychodzi lepiej:
+i Leadenhall SquareLife (dokładka na życie). Dla każdej osoby Sebastian sam wybiera układ, który wychodzi lepiej:
 Warta albo Vienna (z jednym z policzonych poziomów sum) + ewentualnie Simplea + ewentualnie Leadenhall.
 
-Cele bierze od planera (z analizy): życie, choroby (PZ), uszczerbek, L4. Najważniejsze są choroby i uszczerbki.
-Ocena ochrony = ważone pokrycie celów (PZ ×3, uszczerbek ×3, życie ×2, L4 ×2), każde ryzyko liczone najwyżej do 100 % celu.
+Cele bierze od planera (z analizy): choroby (PZ), uszczerbek, życie. Najważniejsze są choroby i uszczerbki.
+Ocena ochrony = ważone pokrycie celów (PZ ×3, uszczerbek ×3, życie ×2), każde ryzyko liczone najwyżej do 100 % celu.
 Ocena „rozszerzona” dodatkowo nagradza sumy ponad analizę (do 150 %, za pół wagi).
 
 Trzy warianty (budżet = budżet klienta − stałe koszty):
@@ -16,9 +16,9 @@ Przy równej ochronie wygrywa tańszy układ.
 """
 from . import rdzen as R
 
-NAZWY = {"warta": "Warta Ochrona", "vienna": "Vienna — Vie na Życie", "simplea": "Simplea", "leadenhall": "Leadenhall (utrata dochodu)"}
+NAZWY = {"warta": "Warta Ochrona", "vienna": "Vienna — Vie na Życie", "simplea": "Simplea", "leadenhall": "Leadenhall SquareLife (życie)"}
 KROTKO = {"warta": "Warta", "vienna": "Vie na Życie", "simplea": "Simplea", "leadenhall": "Leadenhall"}
-WAGI = {"pz": 3, "tu": 3, "zycie": 2, "l4": 2}
+WAGI = {"pz": 3, "tu": 3, "zycie": 2}
 WARIANTY = [("P1", "Rozszerzony", "pełniejsza ochrona, nieco ponad budżet"),
             ("P2", "Dopasowany", "najwięcej ochrony w budżecie klienta"),
             ("P3", "Budżetowy", "najważniejsze ryzyka taniej")]
@@ -41,7 +41,7 @@ def simplea_cover(st, o=None):
 
 def coverage(parts, st):
     """Sumy ochrony osoby z wybranych klocków."""
-    cov = {"zycie": 0.0, "pz": 0.0, "tu": 0.0, "l4": 0.0}
+    cov = {"zycie": 0.0, "pz": 0.0, "tu": 0.0}
     for pid, o in parts:
         if pid in ("warta", "vienna"):
             for k in ("zycie", "pz", "tu"):
@@ -49,8 +49,8 @@ def coverage(parts, st):
         elif pid == "simplea":
             for k, v in simplea_cover(st, o).items():
                 cov[k] += v
-        elif pid == "leadenhall":
-            cov["l4"] += float(o.get("ttd") or 0)
+        elif pid == "leadenhall":                       # SquareLife — dokładka na życie
+            cov["zycie"] += float(o.get("zycie") or 0)
     return cov
 
 
@@ -68,7 +68,7 @@ def person_options(wyniki, i, p, st, ext=False):
     cel = R.cele(p, st)
     bases = [(pid, o) for pid in ("warta", "vienna") for o in _opts(wyniki, pid, i)]
     simp = [None] + [("simplea", o) for o in _opts(wyniki, "simplea", i)[:1]]
-    lh = [None] + [("leadenhall", o) for o in _opts(wyniki, "leadenhall", i)] if p.get("dochod") else [None]
+    lh = [None] + [("leadenhall", o) for o in _opts(wyniki, "leadenhall", i)]
     out = []
     for b in bases:
         for s in simp:
@@ -106,7 +106,7 @@ def describe(pid, o):
     if pid in ("warta", "vienna"):
         return f"życie {R.money(o['zycie'])}, choroby {R.money(o['pz'])}, uszczerbek {R.money(o.get('tu', 0))}, {o.get('lata', '')} lat"
     if pid == "leadenhall":
-        return f"L4 {R.money(o['ttd'])}/mies. do 24 mies., trwała niezdolność {R.money(o.get('ptd', 0))}"
+        return f"życie {R.money(o['zycie'])} na {o.get('lata', '')} lat (SquareLife)"
     if pid == "simplea":
         c = o.get("pokrycie") or {}
         parts = [f"{n} {R.money(c[k])}" for k, n in (("tu", "uszczerbek"), ("zycie", "życie"), ("pz", "choroby")) if c.get(k)]
@@ -164,7 +164,7 @@ def build(dane, wyniki, ustawienia):
                     "pokrycie": pokrycie, "kpp": 0, "skladki": round(cost, 2), "suma": suma, "budzet": budzet,
                     "roznica": round(budzet - suma, 2) if budzet else 0, "miesci": (not budzet) or suma <= budzet + 0.01,
                     "procent": round(100 * sc / top) if top else 0, "pelne": sc >= top - 1e-9,
-                    "ponad_analize": any(c["ma"][k] > c["cel"][k] > 0 for c in pokrycie for k in ("pz", "tu", "zycie", "l4")),
+                    "ponad_analize": any(c["ma"][k] > c["cel"][k] > 0 for c in pokrycie for k in ("pz", "tu", "zycie")),
                     "brak": portale_brak, "bez_ochrony": brak, "najlepsza": False})
     best = out[1]
     best["najlepsza"] = True

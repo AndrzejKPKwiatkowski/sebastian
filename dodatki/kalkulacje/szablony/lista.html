@@ -1,6 +1,6 @@
 {% set tab = 'lista' %}{% include "_gora.html" %}
 <h1>Kalkulacje ubezpieczeń</h1>
-<p class="mut">Wpisz osoby i sumy z analizy — Sebastian policzy je w Warcie, Vie na Życie, Simplei i Leadenhallu, dla każdej osoby sam wybierze
+<p class="mut">Wpisz osoby i sumy z analizy — Sebastian policzy je w Warcie, Vie na Życie, Simplei i Leadenhallu (dokładka na życie), dla każdej osoby sam wybierze
 układ, który wychodzi lepiej, i ułoży 3 warianty: <b>Rozszerzony</b> (nieco ponad budżet), <b>Dopasowany ★</b> i <b>Budżetowy</b>.
 Do tego PDF-y, wycinki i slajdy w stylu „Audyt Ubezpieczeń”. Tylko liczy — żadnych wniosków.</p>
 {% if missing %}<p class="err">Zanim policzysz pierwszy raz, uzupełnij w <a href="{{ prefix }}/ustawienia">Ustawieniach portali</a>: {{ missing|join(', ') }}.
@@ -19,12 +19,11 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 <label>Zawód <input type="text" name="o{{n}}_zawod" value="{{ o.zawod or '' }}" placeholder="np. monter mechanik" style="width:150px"></label>
 <label>Praca <select name="o{{n}}_klasa">{% for k, t in [(1,'biurowa'),(2,'lekka fizyczna'),(3,'fizyczna')] %}<option value="{{k}}" {{ 'selected' if o.klasa == k }}>{{ t }}</option>{% endfor %}</select></label>
 <label>Lata <input type="text" name="o{{n}}_lata" value="{{ o.lata_ochrony or '' }}" placeholder="auto" style="width:45px"></label>
-<label><input type="checkbox" name="o{{n}}_dochod" {{ 'checked' if not o or o.dochod }}> pracuje (L4)</label></p>
+</p>
 <p class="row cele"><b>Z analizy:</b>
 <label>Choroby (PZ) <input type="text" name="o{{n}}_cel_pz" value="{{ cel.pz or '' }}" placeholder="{{ st.cel_pz }}" style="width:85px"></label>
 <label>Uszczerbek <input type="text" name="o{{n}}_cel_tu" value="{{ cel.tu or '' }}" placeholder="{{ st.cel_tu }}" style="width:85px"></label>
 <label>Życie <input type="text" name="o{{n}}_cel_zycie" value="{{ cel.zycie or '' }}" placeholder="kredyt / {{ st.cel_zycie }}" style="width:110px"></label>
-<label>L4 zł/mies. <input type="text" name="o{{n}}_cel_l4" value="{{ cel.l4 or '' }}" placeholder="{{ st.cel_l4 }}" style="width:65px"></label>
 <label>Kredyt <input type="text" name="o{{n}}_kredyt" value="{{ o.kredyt or '' }}" placeholder="—" style="width:90px"></label></p>
 <p class="row"><label style="flex:1">Dodatkowe ryzyka <input type="text" name="o{{n}}_dodatkowe" style="width:100%"
  value="{% for r in o.dodatkowe or [] %}{{ r.nazwa }}{% if r.kwota %} {{ r.kwota }}{{ r.jedn }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}"
@@ -32,13 +31,13 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 </fieldset>{% endfor %}
 <p class="small mut">Puste pola sum = wartości z Ustawień (życie: wysokość kredytu, jeśli wpisany). „Szpital” liczy się w Vie na Życie, pozostałe dodatkowe ryzyka trafiają na slajdy jako do dopisania w kalkulacji.</p>
 <details class="small" style="margin-top:8px"><summary>Kody zawodów i szablony (opcjonalnie — inaczej Sebastian dobierze je sam)</summary>
-<table><tr><th>Osoba</th><th>Warta: kod / klasa</th><th>Leadenhall: zawód / klasa</th><th>Simplea: id kalkulacji-szablonu</th></tr>
+<table><tr><th>Osoba</th><th>Warta: kod / klasa</th><th>Leadenhall (życie): kod zawodu</th><th>Simplea: id kalkulacji-szablonu</th></tr>
 {% for n in range(4) %}{% set o = (src.osoby or [])[n] if (src.osoby or [])|length > n else {} %}
 <tr><td>{{ n + 1 }}</td><td><input type="text" name="o{{n}}_warta_zawod" value="{{ o.warta_zawod if o and not o.warta_kod_z_klasy else '' }}" placeholder="P33" style="width:70px">
 <input type="text" name="o{{n}}_warta_klasa" value="" placeholder="1" style="width:40px"></td>
-<td><input type="text" name="o{{n}}_lh_job" value="" placeholder="ADMINISTRATIVE_EMPLOYEE" style="width:210px"> <input type="text" name="o{{n}}_lh_klasa" placeholder="KLASA_1" style="width:90px"></td>
+<td><input type="text" name="o{{n}}_lh_job" value="{{ o.lh_job_zycie or '' }}" placeholder="auto z zawodu, np. PRACOWNIK_BIUROWY" style="width:250px"></td>
 <td><input type="text" name="o{{n}}_simplea_id" value="{{ o.simplea_id or '' }}" style="width:260px"></td></tr>{% endfor %}</table>
-<p class="mut">Sprawdzone kody: Warta P33 pracownik biurowy (kl. 1), P143 monter (kl. 2); Leadenhall ADMINISTRATIVE_EMPLOYEE / KLASA_1, FITTER / KLASA_3.</p></details>
+<p class="mut">Sprawdzone kody: Warta P33 pracownik biurowy (kl. 1), P143 monter (kl. 2); Leadenhall SquareLife: kody to nazwy zawodów, np. PRACOWNIK_BIUROWY, DORADCA_ROLNICZY (Sebastian dobiera je sam z listy Leadenhalla).</p></details>
 <div style="margin-top:10px"><b>Stałe koszty, które zostają</b> (np. polisa domu) — „nazwa; kwota” w linii, liczą się do budżetu
 <textarea name="stale" placeholder="Warta Dom Komfort; 95">{% for x in src.stale or [] %}{{ x.nazwa }}; {{ x.kwota }}
 {% endfor %}</textarea></div>

@@ -3,7 +3,7 @@
 Jeden formularz o kliencie (osoby, daty urodzenia, zawód, kredyt, budżet) → Sebastian liczy składki w portalach
 Vienna, Warta, Simplea i Leadenhall (skrypty Andrzeja), pobiera PDF-y kalkulacji, wycina z nich fragmenty i układa 3 warianty
 z klocków Warta / Vie na Życie / Simplea / Leadenhall: Rozszerzony (nieco ponad budżet), Dopasowany (★) i Budżetowy.
-Sumy (życie, choroby, uszczerbek, L4 + dodatkowe ryzyka) wpisuje planer z analizy. Slajdy PPTX w stylu „Audyt Ubezpieczeń”
+Sumy (choroby, uszczerbek, życie + dodatkowe ryzyka) wpisuje planer z analizy; Leadenhall SquareLife dokłada życie. Slajdy PPTX w stylu „Audyt Ubezpieczeń”
 (do zaimportowania w Google Prezentacjach).
 
 Logowanie: hasła z Pęku kluczy i profile przeglądarki są wspólne z dodatkiem Porównania (portal-haslo, zaloguj).
@@ -56,11 +56,10 @@ def parse_form(form, dzis=None):
     people = []
     for n in range(6):
         row = {k: form.get(f"o{n}_{k}", "") for k in ("imie", "nazwisko", "dob", "zawod", "klasa", "lata", "kredyt", "simplea_id",
-                                                      "warta_zawod", "warta_klasa", "lh_job", "lh_klasa", "dochod", "cel_zycie",
-                                                      "cel_pz", "cel_tu", "cel_l4", "dodatkowe")}
+                                                      "warta_zawod", "warta_klasa", "lh_job", "lh_klasa", "cel_zycie",
+                                                      "cel_pz", "cel_tu", "dodatkowe")}
         if not row["imie"].strip():
             continue
-        row["dochod"] = "tak" if form.get(f"o{n}_dochod") else "nie"
         p = R.osoba(row, dzis)
         if p:
             people.append(p)
@@ -255,8 +254,8 @@ def cmd_sprawdz(ctx, args):
         return 1
     st = settings(ctx)
     test = R.osoba({"imie": "Jan", "nazwisko": "Testowy", "dob": "1985-06-15", "zawod": "pracownik biurowy", "klasa": "1", "lata": "15",
-                    "cel_zycie": "100000", "cel_pz": "50000", "cel_tu": "30000", "cel_l4": "3000"})
-    for k in ("poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_l4"):
+                    "cel_zycie": "100000", "cel_pz": "50000", "cel_tu": "30000"})
+    for k in ("poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_lh"):
         st[k] = "100"                                    # jeden wariant — szybka próba
     try:
         with PB.Driver(ctx, urls(st), visible=True, log=print) as drv:

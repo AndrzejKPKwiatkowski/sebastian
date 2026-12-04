@@ -160,24 +160,24 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
     for p in propozycje:
         sl = slide(f"Wariant {p.get('wariant') or p['kod']} - {p['nazwa']}",
                    ("★ Rekomendacja — " + p.get("dlaczego", "")) if p["najlepsza"] else p.get("sens", ""))
-        rows = [["Osoba / ubezpieczenie", "Choroby", "Uszczerbek", "Życie", "L4 / mies.", "Składka / mies."]]
+        rows = [["Osoba / ubezpieczenie", "Choroby", "Uszczerbek", "Życie", "Składka / mies."]]
         for c in p.get("pokrycie") or []:
-            rows.append([f"{c['kto']} — z analizy", *(R.money(c["cel"][k]) if c["cel"].get(k) else "—" for k in ("pz", "tu", "zycie", "l4")), ""])
+            rows.append([f"{c['kto']} — z analizy", *(R.money(c["cel"][k]) if c["cel"].get(k) else "—" for k in ("pz", "tu", "zycie")), ""])
             for l in [l for l in p["linie"] if l["osoba"] == c["osoba"]]:
                 o = l["opcja"]
                 if l["portal"] in ("warta", "vienna"):
-                    vals = [R.money(o["pz"]), R.money(o.get("tu") or 0), R.money(o["zycie"]), ""]
+                    vals = [R.money(o["pz"]), R.money(o.get("tu") or 0), R.money(o["zycie"])]
                 elif l["portal"] == "leadenhall":
-                    vals = ["", "", "", R.money(o["ttd"])]
+                    vals = ["", "", R.money(o["zycie"])]
                 else:
                     sc = D.simplea_cover({}, o)
                     vals = [R.money(sc["pz"]) if sc["pz"] else "", R.money(sc["tu"]) if sc["tu"] else "wg szablonu",
-                            R.money(sc["zycie"]) if sc["zycie"] else "", ""]
+                            R.money(sc["zycie"]) if sc["zycie"] else ""]
                 rows.append(["   " + l["nazwa"], *vals, R.money(l["skladka"])])
         for e in p["dodatki"]:
-            rows.append([f"{e['nazwa']} ({e['rodzaj']})", "", "", "", "", R.money(e["kwota"])])
-        rows.append(["Razem" + (f" (budżet {R.money(budzet)})" if budzet else ""), "", "", "", "", R.money(p["suma"])])
-        t = table(sl, rows, Inches(0.25), Inches(1.0), Inches(9.4), [0.33, 0.12, 0.12, 0.13, 0.12, 0.18],
+            rows.append([f"{e['nazwa']} ({e['rodzaj']})", "", "", "", R.money(e["kwota"])])
+        rows.append(["Razem" + (f" (budżet {R.money(budzet)})" if budzet else ""), "", "", "", R.money(p["suma"])])
+        t = table(sl, rows, Inches(0.25), Inches(1.0), Inches(9.4), [0.36, 0.15, 0.15, 0.15, 0.19],
                   9 if len(rows) < 12 else 7.5, total=True)
         for i, r in enumerate(rows):
             if r[0].endswith("— z analizy"):
@@ -224,13 +224,13 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
         pic.line.width = Pt(0.75)
 
     lh = wyniki.get("leadenhall") or {}
-    if lh.get("status") == "ok" and lh.get("osoby"):
-        sl = slide("Leadenhall - utrata dochodu (L4)", "Świadczenie miesięczne do 24 miesięcy (choroba i wypadek), karencja 30 dni")
-        rows = [["Osoba", "Świadczenie / mies.", "Trwała niezdolność", "Składka roczna", "Składka / mies."]]
+    if lh.get("status") == "ok" and any((v.get("opcje") or []) for v in (lh.get("osoby") or {}).values()):
+        sl = slide("Leadenhall SquareLife - ubezpieczenie na życie", "Dokładka na wypadek śmierci; składka miesięczna z opłatą, stała przez cały okres")
+        rows = [["Osoba", "Suma na życie", "Okres", "Składka / mies."]]
         for i, v in sorted(lh["osoby"].items(), key=lambda x: int(x[0])):
             for o in v.get("opcje", []):
-                rows.append([R.nazwa(people[int(i)]), R.money(o["ttd"]), R.money(o["ptd"]), R.money(o["rocznie"]), R.money(o["skladka"])])
-        table(sl, rows, Inches(0.25), Inches(1.05), Inches(9.4), [0.26, 0.19, 0.19, 0.18, 0.18], 10)
+                rows.append([R.nazwa(people[int(i)]), R.money(o["zycie"]), f"{o.get('lata', '')} lat", R.money(o["skladka"])])
+        table(sl, rows, Inches(0.25), Inches(1.05), Inches(9.4), [0.34, 0.24, 0.16, 0.26], 10)
 
     if wzor is not None:  # slajd-wzór z ozdobami nie trafia do wyniku
         ids = prs.slides._sldIdLst
