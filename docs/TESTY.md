@@ -15,6 +15,12 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.43.4 — nazwa urządzenia w Warcie, logowanie do Salsy
+
+- `test_porownania.Portals.test_warta_mfa_token_in_password_field` — po tokenie „Nadaj nazwę dla tego urządzenia” (radio „Wpisz nazwę” + pole + Zatwierdź),
+  potem okienko „Nowość w eAgencie” zamknięte; nazwa = „Sebastian Mac Studio”.
+- `test_kalkulacje.ViennaSalsaBrowser` — kafelek „Salsa” → ekran z dwoma przyciskami → drugi („Zaloguj się”) → login i hasło → kalkulator.
+
 ## 2.43.3 — Vienna: pulpit vLife i przejście do Salsy
 
 - `test_porownania.Portals.test_no_code_portal_ignores_lone_field_after_password` — pulpit jak na zrzucie Andrzeja (bez „Wyloguj”, z wyszukiwarką): zalogowany, bez pytania o kod.

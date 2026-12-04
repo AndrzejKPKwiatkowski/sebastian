@@ -206,7 +206,7 @@ FORM = """<html><body><h1>{title}</h1><p>{msg}</p><form method="post" action="{a
 class FakePortal:
     """Udawany portal na https://portal.test — logowanie, dwa kroki, kod (opisany albo „gołe” pole), błędne hasło."""
     def __init__(self, code="482913", labeled=True):
-        self.code, self.labeled, self.hits, self.resent = code, labeled, [], 0
+        self.code, self.labeled, self.hits, self.resent, self.device = code, labeled, [], 0, None
 
     def cas_token(self, msg=""):
         """Warta CAS: pole tokenu typu „password” i — jak w prawdziwym — „Wyślij ponownie” PRZED „Zaloguj” (Enter = pierwszy przycisk)."""
@@ -250,8 +250,18 @@ class FakePortal:
             if data.get("akcja") == "ponownie":                                   # „Wyślij ponownie” — stary token przepada
                 self.code, self.resent = self.code + "9", self.resent + 1
                 body = self.cas_token()
+            elif data.get("token") == self.code:                                  # po tokenie — nazwa urządzenia
+                body = ("<html><body><h1>Nadaj nazwę dla tego urządzenia</h1><form method='post' action='/cas/urzadzenie'>"
+                        "<label><input type='radio' name='tryb' value='pomin' checked> Nie zapamiętuj</label>"
+                        "<label><input type='radio' name='tryb' value='nazwa'> Wpisz nazwę urządzenia</label>"
+                        "<input type='text' name='nazwa'><button type='submit'>Zatwierdź</button></form></body></html>")
             else:
-                body = "<html><body>eAgent · Wyloguj</body></html>" if data.get("token") == self.code else self.cas_token("Błędny token.")
+                body = self.cas_token("Błędny token.")
+        elif path == "/cas/urzadzenie":
+            self.device = data.get("nazwa") if data.get("tryb") == "nazwa" else ""
+            body = ("<html><body><div id='m' style='position:fixed;inset:0;background:#fff'><p>Nowość w eAgencie!</p>"
+                    "<button onclick=\"document.getElementById('m').remove()\">Zamknij</button></div>"
+                    "<p>eAgent — kalkulacje</p><a href='/wyloguj'>Wyloguj</a></body></html>")
         elif path == "/sso":
             body = self.page("Krok 1", "/sso/haslo", '<input type="email" name="email">')
         elif path == "/sso/haslo":
@@ -316,9 +326,11 @@ class Portals(unittest.TestCase):
 
     def test_warta_mfa_token_in_password_field(self):
         fake = FakePortal(code="CASMFA-358028532")
-        ok, asked, _ = self.run_portal(fake, "https://portal.test/cas")
+        ok, asked, page = self.run_portal(fake, "https://portal.test/cas")
         self.assertIs(ok, True)                                                  # token MFA w polu „hasło” rozpoznany jako kod
         self.assertEqual(asked, ["test"])
+        self.assertEqual(fake.device, PT.DEVICE_NAME)                           # 2.43.4: nazwa urządzenia po tokenie
+        self.assertEqual(page.locator("#m").count(), 0)                         # okienko „Nowość” zamknięte
         self.assertEqual(fake.resent, 0)                                         # 2.43.2: nie „Wyślij ponownie” (Enter), tylko „Zaloguj”
         msg, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas", creds=("agent7", "zle"))
         self.assertIn("Nieprawidłowy login lub hasło", msg)
