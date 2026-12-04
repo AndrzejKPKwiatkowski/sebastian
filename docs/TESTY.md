@@ -520,3 +520,7 @@ staż z dat; ponowne wgranie danych 2.18 nie nadpisuje poprawek Agi.
 # Weryfikacja 2.40.2
 
 `test_kampanie.OddHeaders2402`: surowe nagłówki UTF-8 (adresat i temat z polskimi znakami) → poprawny odbiorca i kampania; zepsuta data nie zatrzymuje czytania; „do zrobienia” pomija nienazwane paczki.
+
+# Weryfikacja 2.41
+
+`test_kalkulacje`: formularz → osoby (daty w kilku formatach, wiek, kody zawodów z klasy), atrapa portali (Warta: kod ze słownika, przeładowanie po zmianie osoby, adres API z ruchu sieciowego; Leadenhall: data dd-mm-rrrr), dobór (najpierw PZ, potem życie; KPP = reszta budżetu; obecna polisa w P2; ponad budżet; brakujący portal), PDF-y wybranych wariantów, wycinki o wymiarach z crop_*.py, slajdy PPTX z rekomendacją, ZIP, awaria jednego portalu, przeliczenie budżetu bez portali, zakładka (formularz, wynik, pliki bez wyjścia poza folder, ustawienia), jeden kafelek w Centrum.

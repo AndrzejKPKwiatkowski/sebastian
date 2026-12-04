@@ -461,6 +461,10 @@ def make_app():
         import dodatki_host
         dodatki_host.register_web(app,'kampanie',prefix='/kampanie',back=('/','← Panel Sebastiana'))
     except Exception as e: print(f'Kampanie: zakładka niedostępna ({type(e).__name__}: {e})')
+    try:                                             # 2.41: „Kalkulacje” — składki z portali, propozycje i slajdy (tylko panel Andrzeja)
+        import dodatki_host
+        dodatki_host.register_web(app,'kalkulacje',prefix='/kalkulacje',back=('/','← Panel Sebastiana'))
+    except Exception as e: print(f'Kalkulacje: zakładka niedostępna ({type(e).__name__}: {e})')
     return app
 
 def schedule(install):

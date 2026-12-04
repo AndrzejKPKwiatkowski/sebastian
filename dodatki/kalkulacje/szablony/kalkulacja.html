@@ -1,0 +1,50 @@
+{% set tab = 'lista' %}{% include "_gora.html" %}
+<h1>{{ row.klient }} <span class="small mut">kalkulacja nr {{ row.id }}</span></h1>
+<p><span class="tag {{ 'ok' if row.status in ('gotowa','czesciowo') else ('bad' if row.status == 'blad' else '') }}">{{ STATUS.get(row.status, row.status) }}</span>
+<span class="small mut">{{ row.zmieniono }} · {% for o in dane.osoby %}{{ R.nazwa(o) }} ({{ o.wiek }} l.){{ ', ' if not loop.last }}{% endfor %}</span></p>
+{% if row.blad %}<p class="err">{{ row.blad }}</p>{% endif %}
+
+{% if files.pptx %}<div class="card hl"><h2>Do pobrania</h2>
+<p class="row"><a href="{{ prefix }}/{{ row.id }}/plik/wynik/{{ files.pptx.split('/')[-1] }}"><button class="main">Slajdy PPTX</button></a>
+<a href="{{ prefix }}/{{ row.id }}/plik/wynik/{{ files.zip.split('/')[-1] }}"><button>Paczka ZIP (slajdy + PDF-y + wycinki)</button></a></p>
+{% if pdfs %}<p class="small">PDF-y kalkulacji: {% for f in pdfs %}<a href="{{ prefix }}/{{ row.id }}/plik/pdf/{{ f }}" target="_blank">{{ f }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+</div>{% endif %}
+
+{% if props %}<h2 style="margin-top:22px">Propozycje{% if dane.budzet %} — budżet {{ dane.budzet|zl }}{% endif %}</h2>
+<div class="grid">{% for p in props %}
+<div class="card {{ 'best' if p.najlepsza }}" style="margin:0">
+{% if p.najlepsza %}<p class="star">★ REKOMENDACJA <span class="small mut">— {{ p.dlaczego }}</span></p>{% endif %}
+<h2>{{ p.kod }} · {{ p.nazwa }}</h2>
+<p class="big">{{ p.suma|zl }} <span class="small mut">/ mies.</span></p>
+{% if dane.budzet %}<p>{% if p.miesci %}<span class="tag ok">w budżecie{% if p.roznica > 0.5 %}, zostaje {{ p.roznica|zl }}{% endif %}</span>{% else %}<span class="tag bad">ponad budżet o {{ (-p.roznica)|zl }}</span>{% endif %}</p>{% endif %}
+{% if p.brak %}<p class="small err">Brak wyników: {{ p.brak|join(', ') }}</p>{% endif %}
+<table>{% for l in p.linie %}<tr><td><b>{{ l.nazwa }}</b> — {{ l.kto }}<br><span class="small mut">{{ l.opis }}</span></td><td class="r">{{ l.skladka|zl }}</td></tr>{% endfor %}
+{% for e in p.dodatki %}<tr><td>{{ e.nazwa }} <span class="small mut">({{ e.rodzaj }})</span></td><td class="r">{{ e.kwota|zl }}</td></tr>{% endfor %}
+{% if p.kpp %}<tr><td>KPP — kapitał dla dziecka <span class="small mut">(reszta budżetu)</span></td><td class="r">{{ p.kpp|zl }}</td></tr>{% endif %}</table>
+</div>{% endfor %}</div>{% endif %}
+
+{% if wyniki %}<div class="card"><h2>Wyniki z portali</h2>
+{% for pid, w in wyniki.items() %}<h3 style="margin:14px 0 4px">{{ R.PORTALE.get(pid, pid) }}
+{% if w.status == 'ok' %}<span class="tag ok">policzone</span>{% else %}<span class="tag bad">nie policzone</span>{% endif %}</h3>
+{% if w.komunikat %}<p class="small err">{{ w.komunikat }}</p>{% endif %}
+{% for i, v in (w.osoby or {}).items() %}<p class="small"><b>{{ R.nazwa(dane.osoby[i|int]) }}</b>{% if v.info %} <span class="mut">· {{ v.info }}</span>{% endif %}<br>
+{% for o in v.opcje %}{% if o.zycie is defined %}życie {{ o.zycie|zl }} / PZ {{ o.pz|zl }}{% elif o.ttd is defined %}świadczenie {{ o.ttd|zl }}{% else %}wg szablonu{% endif %}: <b>{{ o.skladka|zl }}</b>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endfor %}
+{% endfor %}</div>{% endif %}
+
+{% if crops %}<div class="card"><h2>Wycinki do slajdów</h2><div class="grid">
+{% for f in crops %}<div><p class="small">{{ f }}</p><a href="{{ prefix }}/{{ row.id }}/plik/wycinek/{{ f }}" target="_blank"><img class="thumb" src="{{ prefix }}/{{ row.id }}/plik/wycinek/{{ f }}"></a></div>{% endfor %}
+</div></div>{% endif %}
+
+<div class="card"><h2>Zmień budżet i koszty</h2>
+<form method="post" action="{{ prefix }}/{{ row.id }}/budzet"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p class="row"><label>Budżet <input type="text" name="budzet" value="{{ dane.budzet|int if dane.budzet else '' }}" style="width:90px"> zł</label>
+<label><input type="checkbox" name="kpp" {{ 'checked' if dane.kpp }}> KPP z reszty budżetu</label></p>
+<div class="grid"><div>Stałe koszty<textarea name="stale">{% for x in dane.stale %}{{ x.nazwa }}; {{ x.kwota }}
+{% endfor %}</textarea></div><div>Obecna polisa, która może zostać<textarea name="obecne">{% for x in dane.obecne %}{{ x.nazwa }}; {{ x.kwota }}
+{% endfor %}</textarea></div></div>
+<p><button class="main">Przelicz propozycje</button> <span class="small mut">bez ponownego liczenia w portalach (PDF-y nowych wariantów — „Policz ponownie”)</span></p></form>
+<form method="post" action="{{ prefix }}/{{ row.id }}/ponow"><input type="hidden" name="csrf" value="{{ csrf }}"><button {{ 'disabled' if busy }}>Policz ponownie w portalach</button>
+<a href="{{ prefix }}?z={{ row.id }}" class="small">albo popraw dane osób w nowej kalkulacji ›</a></form></div>
+
+<details class="card"><summary>Dziennik</summary><pre>{{ row.dziennik or '—' }}</pre></details>
+</div></body></html>
