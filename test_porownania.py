@@ -226,6 +226,17 @@ class FakePortal:
         elif path == "/login/kod":
             body = "<html><body><h1>Kalkulator ochrony</h1><a href='/wyloguj'>Wyloguj</a><button>Wyślij wniosek</button></body></html>" \
                 if (data.get("otp") or data.get("f1")) == self.code else self.page("Weryfikacja", "/login/kod", code_in, "Błędny kod.")
+        elif path == "/cas":                                                    # Warta CAS: login+hasło, potem token MFA w polu „password”
+            body = self.page("CAS", "/cas/haslo", '<input type="text" name="username"><input type="password" name="password">')
+        elif path == "/cas/haslo":
+            body = self.page("Przekaż Token MFA", "/cas/token",
+                             '<p>Token uwierzytelnienia wieloskładnikowego został wysłany do Ciebie poprzez email lub wiadomość tekstową.</p>'
+                             '<label>Token: <input type="password" name="token" required></label>') if data.get("password") == "Tajne!1" \
+                else self.page("CAS", "/cas/haslo", '<input type="text" name="username"><input type="password" name="password">',
+                               "Nieprawidłowy login lub hasło.")
+        elif path == "/cas/token":
+            body = "<html><body>eAgent · Wyloguj</body></html>" if data.get("token") == self.code \
+                else self.page("Przekaż Token MFA", "/cas/token", '<p>Token MFA</p><input type="password" name="token">', "Błędny token.")
         elif path == "/sso":
             body = self.page("Krok 1", "/sso/haslo", '<input type="email" name="email">')
         elif path == "/sso/haslo":
@@ -286,6 +297,14 @@ class Portals(unittest.TestCase):
     def test_two_step_login_without_code(self):
         ok, asked, _ = self.run_portal(FakePortal(), "https://portal.test/sso", creds=("agent7@firma.pl", "Tajne!1"))
         self.assertIs(ok, True)
+        self.assertEqual(asked, [])
+
+    def test_warta_mfa_token_in_password_field(self):
+        ok, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas")
+        self.assertIs(ok, True)                                                  # 2.43: token MFA nie jest brany za odrzucone hasło
+        self.assertEqual(asked, ["test"])
+        msg, asked, _ = self.run_portal(FakePortal(), "https://portal.test/cas", creds=("agent7", "zle"))
+        self.assertIn("Nieprawidłowy login lub hasło", msg)
         self.assertEqual(asked, [])
 
     def test_wrong_password_is_reported(self):
