@@ -376,5 +376,39 @@ def cmd_nagraj(ctx, args):
     return r.returncode
 
 
+def cmd_ratownik(ctx, args):
+    """Co ratownik umie (podręcznik) i ostatnie raporty dla Claude."""
+    from . import ratownik as RT
+    rt = RT.make(ctx)
+    book = rt.book()
+    if not book:
+        print("Podręcznik ratownika jest pusty — jeszcze nie musiał nic rozwiązywać.")
+    for pid, steps in book.items():
+        print(f"{pid}: {len(steps)} zapamiętanych ekranów")
+        for sig, st in steps.items():
+            print(f"   {sig}  {st['akcja']} „{st.get('etykieta', '')}” {st.get('wartosc') or ''}")
+    reps = sorted((rt.folder / "raporty").glob("*.txt"))[-5:] if (rt.folder / "raporty").exists() else []
+    if reps:
+        print("\nOstatnie raporty (do wklejenia Claude'owi):")
+        for r in reps:
+            print("   " + str(r))
+    print(f"\nModel lokalny: {'tak' if rt.ask else 'nie'} · podręcznik: {rt.book_path}")
+    return 0
+
+
+def cmd_ratownik_zapomnij(ctx, args):
+    from . import ratownik as RT
+    rt = RT.make(ctx)
+    book = rt.book()
+    if not args or args[0] not in book:
+        print("Użycie: ratownik-zapomnij <portal>   (portale w podręczniku: " + (", ".join(book) or "brak") + ")")
+        return 1
+    book.pop(args[0])
+    rt._save_book(book)
+    print(f"Zapomniane kroki ratownika dla: {args[0]}")
+    return 0
+
+
 COMMANDS = {"status": cmd_status, "przetworz": cmd_przetworz, "owu": cmd_owu, "przygotuj": cmd_przygotuj, "portale": cmd_portale,
-            "portal-haslo": cmd_portal_haslo, "portal-dodaj": cmd_portal_dodaj, "zaloguj": cmd_zaloguj, "nagraj": cmd_nagraj}
+            "portal-haslo": cmd_portal_haslo, "portal-dodaj": cmd_portal_dodaj, "zaloguj": cmd_zaloguj, "nagraj": cmd_nagraj,
+            "ratownik": cmd_ratownik, "ratownik-zapomnij": cmd_ratownik_zapomnij}

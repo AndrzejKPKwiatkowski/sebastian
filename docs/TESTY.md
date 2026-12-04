@@ -15,6 +15,12 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.44 — Ratownik
+
+- `test_porownania.Rescue` (prawdziwa przeglądarka, model-atrapa): nieznany ekran → model wskazuje „Przejdź dalej” → zalogowany, krok w podręczniku;
+  drugi raz ten sam ekran → z podręcznika, bez modelu; hasło i liczby nie trafiają do modelu; „Wyślij wniosek” zablokowany → raport dla Claude
+  (zamaskowany, zapisany w pliku); hasło tylko w pole hasła; polecenia `ratownik` / `ratownik-zapomnij`; maskowanie PESEL/telefonów/e-maili.
+
 ## 2.43.4 — nazwa urządzenia w Warcie, logowanie do Salsy
 
 - `test_porownania.Portals.test_warta_mfa_token_in_password_field` — po tokenie „Nadaj nazwę dla tego urządzenia” (radio „Wpisz nazwę” + pole + Zatwierdź),

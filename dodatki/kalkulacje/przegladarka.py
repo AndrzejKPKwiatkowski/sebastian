@@ -113,7 +113,7 @@ class Driver:
                         return PT.ask_code_whatsapp(self.pctx, c, p)
                     raise PT.LoginError("portal prosi o kod")
                 try:
-                    PT.login(page, portal, PT.creds(pid), code, lambda m: self.log(f"{pid}: {m}"))
+                    PT.login(page, portal, PT.creds(pid), code, lambda m: self.log(f"{pid}: {m}"), ratownik=self.ratownik())
                     PT.remember_result(c, pid, "ok", f"Zalogowany (kalkulacje) {page.url[:100]}")
                     return
                 except Exception as e:
@@ -193,6 +193,13 @@ class Driver:
         self.pages["vienna"] = page
         return page
 
+    def ratownik(self):
+        """Ratownik z Porównań (podręcznik i model lokalny wspólne); bez Porównań — tylko podręcznik w folderze Kalkulacji."""
+        if getattr(self, "_rt", None) is None:
+            RT = importlib.import_module(self.PT.__name__.rsplit(".", 1)[0] + ".ratownik")
+            self._rt = RT.make(self.pctx, self.log) if self.pctx is not None else RT.Ratownik(self.ctx.folder() / "ratownik", log=self.log)
+        return self._rt
+
     def _creds(self, pid):
         return self.PT.creds(pid) if self.PT.has_creds(pid) else None
 
@@ -223,6 +230,10 @@ class Driver:
             self.log(f"vienna: Salsa — klikam „{(PT._label(choice) or '')[:40]}”")
             PT.safe_click(choice)
             self._settle(page, 3000)
+        if not self._on_salsa(page):
+            cr = self._creds("vienna") or ("", "")
+            self.ratownik().rescue(page, PT, "vienna-salsa", "wejść do kalkulatora Salsa (Vienna Life) zwykłym logowaniem",
+                                   lambda: self._on_salsa(page), {"login": cr[0], "haslo": cr[1], "nazwa_urzadzenia": PT.DEVICE_NAME})
         if not self._on_salsa(page) and self.visible:
             self.log("vienna: czekam, aż zalogujesz się do Salsy w otwartym oknie")
             with contextlib.suppress(Exception):
