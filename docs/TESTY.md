@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.6 — kilka polis na jednym slajdzie
+
+- `test_kalkulacje.EndToEnd.test_slides_combine_policies_on_one_slide` — wariant Rozszerzony (Vie na Życie + Simplea + Leadenhall): jeden slajd na osobę, co najmniej dwa wycinki obok siebie.
+
 ## 2.45.5 — Leadenhall: suma podniesiona do minimum
 
 - `test_kalkulacje.LeadenhallMinimum` — analiza 100 000 (za niska składka) → 150 000 oznaczone „ponad analizę”; przy limicie 120 % — brak opcji.

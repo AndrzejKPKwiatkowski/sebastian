@@ -193,35 +193,73 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
             text(sl, Inches(0.25), y, Inches(9.4), Inches(0.5), "Dodatkowe ryzyka z analizy (do dopisania w kalkulacji, szpital liczony w Vie na Życie): "
                  + " · ".join(dod), 8.5, False, SZARY)
 
-    # 4. wycinki z kalkulacji — jak slajdy audytu: opis z lewej, wycinek z PDF z prawej
-    for (portal, i, key), png in wycinki:
-        p = people[int(i)]
-        opts = ((wyniki.get(portal) or {}).get("osoby") or {}).get(str(i), {}).get("opcje") or []
-        o = next((o for o in opts if key == f"{o.get('zycie')}_{o.get('pz')}_{o.get('tu') or 0}"), opts[0] if opts else {})
-        sl = slide(f"{D.NAZWY[portal]} - kalkulacja")
-        opis = [f"{R.nazwa(p)}, {p['wiek']} lat", "", f"Składka: {R.money(o.get('skladka', 0))} / mies.", ""]
+    # 4. wycinki z kalkulacji (2.45.6): jedna polisa — opis z lewej, wycinek z prawej; kilka polis w wariancie (2–4) — wszystkie
+    #    wycinki danej osoby na JEDNYM slajdzie obok siebie (Leadenhall bez PDF — ramka z sumą, okresem i składką).
+    from PIL import Image
+    pngs = {(portal, str(i), key): png for (portal, i, key), png in wycinki}
+
+    def opis_opcji(portal, o):
+        out = []
         if portal in ("warta", "vienna") and o:
-            opis += [f"● Choroby (poważne zachorowanie): {R.money(o['pz'])}"]
+            out += [f"● Choroby (poważne zachorowanie): {R.money(o['pz'])}"]
             if o.get("tu"):
-                opis.append(f"● Uszczerbek NW: {R.money(o['tu'])}")
-            opis.append(f"● Życie: {R.money(o['zycie'])}")
+                out.append(f"● Uszczerbek NW: {R.money(o['tu'])}")
+            out.append(f"● Życie: {R.money(o['zycie'])}")
             if o.get("szpital"):
-                opis.append(f"● Pobyt w szpitalu: {R.money(o['szpital'])} / dzień")
+                out.append(f"● Pobyt w szpitalu: {R.money(o['szpital'])} / dzień")
             if o.get("lata"):
-                opis.append(f"● Okres ochrony: {o['lata']} lat")
-        elif portal == "simplea":
-            opis.append("● " + D.describe("simplea", o))
-        opis += ["", "Szczegóły na wycinku z kalkulacji ubezpieczyciela obok."]
-        text(sl, Inches(0.25), Inches(0.75), Inches(3.4), Inches(3.5), "\n".join(opis), 11, False, TEKST)
-        from PIL import Image
+                out.append(f"● Okres ochrony: {o['lata']} lat")
+        elif portal in ("simplea", "leadenhall"):
+            out.append("● " + D.describe(portal, o))
+        return out
+
+    def obraz(sl, png, x0, y0, maxw, maxh):
         with Image.open(png) as im:
             iw, ih = im.size
-        x0, y0, maxw, maxh = Inches(3.85), Inches(0.75), Inches(5.95), Inches(4.25)
         scale = min(maxw / iw, maxh / ih)
         w, h = int(iw * scale), int(ih * scale)
         pic = sl.shapes.add_picture(str(png), int(x0 + (maxw - w) / 2), int(y0 + (maxh - h) / 2), w, h)
         pic.line.color.rgb = col(NAVY)
         pic.line.width = Pt(0.75)
+
+    shown = set()
+    for prop in propozycje:
+        for i in sorted({str(l["osoba"]) for l in prop["linie"]}, key=int):
+            per = people[int(i)]
+            items = []
+            for l in [l for l in prop["linie"] if str(l["osoba"]) == i]:
+                png = pngs.get((l["portal"], i, D.key(l)))
+                if png or l["portal"] == "leadenhall":
+                    items.append((l["portal"], l["opcja"], png, l["skladka"]))
+            sig = (i, tuple((pt, str(pn), round(sk, 2)) for pt, _, pn, sk in items))
+            if not items or sig in shown:
+                continue
+            shown.add(sig)
+            wariant = prop.get("wariant") or prop["kod"]
+            if len(items) == 1 and items[0][2]:
+                portal, o, png, sk = items[0]
+                sl = slide(f"{D.NAZWY[portal]} - kalkulacja", f"Wariant {wariant}")
+                opis = [f"{R.nazwa(per)}, {per['wiek']} lat", "", f"Składka: {R.money(sk)} / mies.", ""] + opis_opcji(portal, o)
+                opis += ["", "Szczegóły na wycinku z kalkulacji ubezpieczyciela obok."]
+                text(sl, Inches(0.25), Inches(1.05), Inches(3.4), Inches(3.5), "\n".join(opis), 11, False, TEKST)
+                obraz(sl, png, Inches(3.85), Inches(1.05), Inches(5.9), Inches(4.05))
+                continue
+            razem = sum(x[3] for x in items)
+            sl = slide(f"Wariant {wariant} - " + " + ".join(D.KROTKO[x[0]] for x in items),
+                       f"{R.nazwa(per)}, {per['wiek']} lat — łącznie {R.money(razem)} / mies.")
+            n = len(items)
+            cols, rows_ = (n, 1) if n <= 3 else (2, (n + 1) // 2)
+            X0, Y0, W, H, gap = Inches(0.25), Inches(1.02), Inches(9.5), Inches(4.13), Inches(0.12)
+            cw, chh = (W - gap * (cols - 1)) / cols, (H - gap * (rows_ - 1)) / rows_
+            for k, (portal, o, png, sk) in enumerate(items):
+                x, y = int(X0 + (k % cols) * (cw + gap)), int(Y0 + (k // cols) * (chh + gap))
+                text(sl, x, y, int(cw), Inches(0.28), f"{D.KROTKO[portal]} — {R.money(sk)} / mies.", 9.5, True, NAVY)
+                if png:
+                    obraz(sl, png, x, y + Inches(0.3), int(cw), int(chh - Inches(0.3)))
+                else:
+                    box(sl, x, y + Inches(0.3), int(cw), int(min(chh - Inches(0.3), Inches(1.6))), fill=LIGHT, line=NAVY)
+                    text(sl, x + Inches(0.12), y + Inches(0.4), int(cw - Inches(0.24)), Inches(1.4),
+                         "\n".join(opis_opcji(portal, o) + [f"● Składka: {R.money(sk)} / mies."]), 9.5, False, TEKST)
 
     lh = wyniki.get("leadenhall") or {}
     if lh.get("status") == "ok" and any((v.get("opcje") or []) for v in (lh.get("osoby") or {}).values()):

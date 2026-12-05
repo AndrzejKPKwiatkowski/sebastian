@@ -111,6 +111,9 @@ def _warta_person(drv, st, p, log):
                 note = f"zawód „{p['zawod']}” → {code} {codes.get(code, '')}, klasa {cls} (słownik Warty, {skad})"
             else:
                 note = f"zawód {code}, klasa {cls} (z klasy ryzyka — sprawdź; w słowniku Warty: {len(codes)} podobnych)"
+                if not codes:                              # do raportu: co odpowiedział słownik Warty (2.45.6)
+                    log("warta: słownik zawodów — " + " · ".join(f"„{q}”: {len(r or '')} zn. {(r or '')[:160]!r}"
+                                                                for q, r in zip(Z.warta_szukaj(p["zawod"]), raws)))
     st_ = drv.call("wperson", p["imie"], p.get("nazwisko") or "-", R.dmy(R.data_ur(p["dob"])), code, cls)
     if any(int(x) >= 400 for x in (st_ or [])):
         raise PB.PortalError(f"Warta nie przyjęła osoby ({st_}).")

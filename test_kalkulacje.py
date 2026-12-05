@@ -263,6 +263,18 @@ class EndToEnd(unittest.TestCase):
         self.ctx = FakeCtx(tempfile.mkdtemp())
         self.kid = M.new_job(self.ctx, M.parse_form(FORM, DZIS))
 
+    def test_slides_combine_policies_on_one_slide(self):
+        """2.45.6 — kilka polis jednej osoby w wariancie: wycinki na jednym slajdzie obok siebie."""
+        import glob
+        from pptx import Presentation
+        M.run(self.ctx, self.kid, driver=lambda: FakeDriver())
+        prs = Presentation(glob.glob(str(self.ctx.root) + "/**/Slajdy_*.pptx", recursive=True)[0])
+        titles = [" ".join(sh.text_frame.text for sh in sl.shapes if sh.has_text_frame) for sl in prs.slides]
+        combo = [t for t in titles if "WARIANT ROZSZERZONY - VIE NA ŻYCIE + SIMPLEA" in t and "łącznie" in t]
+        self.assertTrue(combo)
+        sl = prs.slides[titles.index(combo[0])]
+        self.assertGreaterEqual(sum(1 for sh in sl.shapes if sh.shape_type == 13), 2)          # dwa wycinki (obrazy) na slajdzie
+
     def test_full_run_makes_proposals_pdfs_crops_slides(self):
         drv = FakeDriver()
         props = M.run(self.ctx, self.kid, driver=lambda: drv)
