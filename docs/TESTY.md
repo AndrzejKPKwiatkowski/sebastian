@@ -15,6 +15,16 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.3 — poważne uszczerbki: nadwyżka
+
+- `test_kalkulacje.WartaScript` — analiza 150 000: uszczerbek 100 000, poważne uszczerbki 50 000.
+
+## 2.45.2 — Warta bez dodatków, poważne uszczerbki, Leadenhall z nagłówkiem
+
+- `test_kalkulacje.WartaScript` — atrapa tabeli wariantów eAgenta: wyłączone leczenie specjalistyczne, szpital i śmierć NW; uszczerbek 100 000 + poważne uszczerbki 150 000;
+  szpital zostaje, gdy jest w dodatkowych ryzykach.
+- `test_kalkulacje.LeadenhallScript` — bez nagłówka `x-eis-id-qs` portal (atrapa) zwraca `[]`; data `"1985-06-15"`, suma jako obiekt.
+
 ## 2.45.1 — kwota Warty, id Simplei, init Leadenhalla
 
 - `test_kalkulacje.Form.test_warta_price_and_code` — tekst porównywarki z eAgenta „1 78,26 zł 2 148,82 zł … mies” → 148,82 zł/mies.;

@@ -107,7 +107,7 @@ class FakeDriver:
             return json.dumps({"JOB_LIST": [{"key": "PRACOWNIK_BIUROWY", "label": {"pl": "Pracownik biurowy"}},
                                             {"key": "MONTER_MECHANIK", "label": {"pl": "Monter mechanik"}}]})
         if fn == "lhlife":                                                        # jak w nagraniu Andrzeja (SquareLife)
-            assert "-" in a[0]["dob"][:3], "Leadenhall: data musi być dd-mm-rrrr"
+            assert a[0]["dob"][4] == "-", "SquareLife: data rrrr-mm-dd"
             sums = [50000, 100000, 150000, 200000, 250000, 300000, 400000, 500000]
             mies = round(a[0]["sum"] / 1000 * 0.1078, 2)
             err = ["MINIMUM_PREMIUM_REQUIREMENT"] if mies < 15 else []
@@ -531,14 +531,16 @@ class LeadenhallScript(unittest.TestCase):
             calls.append(u.split("?")[0].rsplit("/", 1)[-1])
             if "/init" in u:
                 state["init"] = True
-                return r.fulfill(status=200, content_type="application/json", body=json.dumps({"idQs": "x", "isQuickIndication": True}))
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps({"idQs": "585f-qs", "isQuickIndication": True}))
             if "/quote/LH-LI-SQUARELIFE-Q/quote" in u:
                 if not state["init"]:
                     return r.fulfill(status=200, content_type="application/json",
                                      body=json.dumps({"errorCode": "ERR1025", "message": "No 'quotationState' is set", "data": None}))
+                if r.request.headers.get("x-eis-id-qs") != "585f-qs":                       # bez nagłówka — pusta lista (jak na żywo)
+                    return r.fulfill(status=200, content_type="application/json", body="[]")
                 b = json.loads(r.request.post_data)
                 bodies.append(b)
-                limit = int(b["POLICY_LIMIT"])
+                limit = int(json.loads(b["POLICY_LIMIT"])["value"])
                 ok = limit >= 400000
                 o = {"productLabel": "Squarelife", "quotationErrors": None if ok else [{"type": "PRECONDITION", "message": "MINIMUM_PREMIUM_REQUIREMENT"}],
                      "totalPremium": "16170.00" if ok else None, "duration": int(b["INSURANCE_PERIOD"]), "limit": str(limit) if ok else None,
@@ -560,16 +562,76 @@ class LeadenhallScript(unittest.TestCase):
             page.route("https://lis.leadenhall.com/**", route)
             page.goto("https://lis.leadenhall.com/iau_live/bts/broker/dashboard")
             page.add_script_tag(content=PB.script("leadenhall"))
-            res = page.evaluate("async () => await window.lhlife({dob: '15-06-1985', job: 'PRACOWNIK_BIUROWY', sum: 500000, years: 25})")
+            res = page.evaluate("async () => await window.lhlife({dob: '1985-06-15', job: 'PRACOWNIK_BIUROWY', sum: 500000, years: 25})")
             self.assertEqual((res["mies"], res["skladka"], res["oplata"], res["okres"], res["bledy"]), (53.9, 49.0, 4.9, 25, []))
             self.assertEqual(bodies[0]["JOB_TITLE"], '"PRACOWNIK_BIUROWY"')               # napisy jako tekst JSON
-            self.assertEqual(bodies[0]["INSURED_DOB"], '"15-06-1985"')
-            self.assertEqual((bodies[0]["POLICY_LIMIT"], bodies[0]["INSURANCE_PERIOD"], bodies[0]["INSURED_PERSONAL_NUMBER_NONE"]), ("500000", "25", "true"))
+            self.assertEqual(bodies[0]["INSURED_DOB"], '"1985-06-15"')                     # rrrr-mm-dd w cudzysłowach
+            self.assertEqual(bodies[0]["POLICY_LIMIT"], '{"value":500000,"currencyType":"PLN"}')
+            self.assertEqual((bodies[0]["INSURANCE_PERIOD"], bodies[0]["INSURED_PERSONAL_NUMBER_NONE"]), ("25", "true"))
             self.assertEqual(bodies[0]["ADB_RIDER"], '"NOT_SELECTED"')
             self.assertIn("init", calls)                                                   # ERR1025 → init → ponownie
-            low = page.evaluate("async () => await window.lhlife({dob: '15-06-1985', job: 'PRACOWNIK_BIUROWY', sum: 100000, years: 25})")
+            low = page.evaluate("async () => await window.lhlife({dob: '1985-06-15', job: 'PRACOWNIK_BIUROWY', sum: 100000, years: 25})")
             self.assertEqual(low["bledy"], ["MINIMUM_PREMIUM_REQUIREMENT"])
             self.assertNotIn("quote-and-create-offer", calls)                            # nigdy nie zakłada oferty
+        finally:
+            br.close()
+            pw.stop()
+
+
+class WartaScript(unittest.TestCase):
+    """2.45.2: wconf na atrapie tabeli wariantów eAgenta — wyłącza leczenie specjalistyczne i szpital, uszczerbek maks. 100 000,
+    powyżej „poważne uszczerbki” na nadwyżkę ponad 100 000."""
+
+    PZR = "Poważne zachorowanie ubezpieczonego - wariant rozszerzony - katalog A"
+    TU = "Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku"
+    POW = "Poważne uszkodzenie ciała ubezpieczonego w wyniku wypadku"
+
+    def page_html(self):
+        tog = "this.previousElementSibling.checked=!this.previousElementSibling.checked"
+
+        def row(label, on2, val=""):
+            cb = lambda on: f'<checkbox><input type="checkbox" {"checked" if on else ""}><label class="checkradio-label" onclick="{tog}"></label></checkbox>'  # noqa: E731
+            return f'<tr><td>{label}</td><td>{cb(True)}</td><td>{cb(on2)}<input type="text" value="{val}"></td></tr>'
+        return ("<html><body><div>Porównywarka Wariantów - Ubezpieczony 1 78,26 zł 2 148,82 zł mies</div><table>"
+                '<tr><td>Okres ubezpieczenia umowy podstawowej</td><td></td><td><select><option value="number:15">15</option>'
+                '<option value="number:20">20</option></select></td></tr>'
+                '<tr><td>Śmierć ubezpieczonego</td><td></td><td><input type="text" value="100 000"></td></tr>'
+                + row("Śmierć ubezpieczonego w wyniku wypadku", True) + row(self.PZR, False) + row(self.TU, False)
+                + row("Leczenie specjalistyczne ubezpieczonego", True, "10 000") + row("Pobyt ubezpieczonego w szpitalu", True, "100")
+                + row(self.POW, False) + "</table></body></html>")
+
+    def test_wconf_switches_off_extras_and_caps_tu(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
+        try:
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        try:
+            page = br.new_page()
+            page.set_content(self.page_html())
+            page.add_script_tag(content=PB.script("warta"))
+            page.evaluate("() => { window.__wcfg.wait = 5; }")
+            res = page.evaluate("async () => await window.wconf({years: 20, life: 200000, pz: 100000, tu: 150000, szpital: false})")
+            on = {r["nazwa"]: r["wartosc"] for r in res["wiersze"] if r["wl"]}
+            self.assertNotIn("Leczenie specjalistyczne ubezpieczonego", on)
+            self.assertNotIn("Pobyt ubezpieczonego w szpitalu", on)
+            self.assertNotIn("Śmierć ubezpieczonego w wyniku wypadku", on)
+            self.assertEqual((on[self.PZR], on[self.TU], on[self.POW]), ("100000", "100000", "50000"))
+            self.assertEqual(L.warta_price(res)[0], 148.82)
+            page.set_content(self.page_html())                                       # szpital w dodatkowych ryzykach — zostaje
+            page.add_script_tag(content=PB.script("warta"))
+            page.evaluate("() => { window.__wcfg.wait = 5; }")
+            res = page.evaluate("async () => await window.wconf({years: 20, life: 200000, pz: 100000, tu: 50000, szpital: true})")
+            on = {r["nazwa"] for r in res["wiersze"] if r["wl"]}
+            self.assertIn("Pobyt ubezpieczonego w szpitalu", on)
+            self.assertNotIn(self.POW, on)
         finally:
             br.close()
             pw.stop()

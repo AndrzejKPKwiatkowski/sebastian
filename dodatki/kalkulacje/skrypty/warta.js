@@ -46,13 +46,25 @@ window.wfreq = () => { const r = [...document.querySelectorAll('tr, .row, div')]
   return sel && sel.options[sel.selectedIndex] ? (sel.options[sel.selectedIndex].text + ' ' + sel.value).replace(/\s+/g, ' ').trim() : ''; };
 const PZR = 'Poważne zachorowanie ubezpieczonego - wariant rozszerzony - katalog A';
 const TU = 'Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku';
-// c = {years, life, pz, tu}; wyłącza śmierć NW, włącza PZ rozszerzony i uszczerbek (jak w kalkulacjach Andrzeja)
+// c = {years, life, pz, tu, szpital}; wyłącza śmierć NW i dodatki spoza analizy (leczenie specjalistyczne, szpital…), włącza PZ
+// rozszerzony i uszczerbek. Uszczerbek w Warcie maks. 100 000 zł — wyżej: „poważne uszczerbki” na nadwyżkę ponad 100 000 zł z analizy (2.45.2).
+const TU_MAX = 100000;
+const POW = /poważn\S*\s.*(uszczerb|uszkodz)|(uszczerb|uszkodz).*poważn/i;
+const wlabels = () => { const t = wtable(); return t ? [...t.rows].filter(r => r.cells.length === 3).map(r => r.cells[0].innerText.split('\n')[0].trim()) : []; };
 window.wconf = async c => {
   await wsetR('Okres ubezpieczenia umowy podstawowej', 'number:' + c.years); await wsetR('Śmierć ubezpieczonego', String(c.life));
   if (wcheck('Śmierć ubezpieczonego w wyniku wypadku')[1]) await wtoggle('Śmierć ubezpieczonego w wyniku wypadku', 1);
+  const pow = wlabels().find(l => POW.test(l) && l !== TU);
+  const keep = l => l === PZR || l === TU || /^Śmierć ubezpieczonego$/.test(l) || (c.szpital && /szpital/i.test(l)) || (pow && l === pow && c.tu > TU_MAX);
+  for (const l of wlabels()) { const k = wcheck(l); if (k[1] && !keep(l)) await wtoggle(l, 1); }
   if (c.pz > 0) { if (!wcheck(PZR)[1]) await wtoggle(PZR, 1); await wsetR(PZR, String(c.pz)); }
   else if (wcheck(PZR)[1]) await wtoggle(PZR, 1);
-  if (c.tu > 0) { if (!wcheck(TU)[1]) await wtoggle(TU, 1); await wsetR(TU, String(c.tu)); }
+  if (c.tu > 0) { if (!wcheck(TU)[1]) await wtoggle(TU, 1); await wsetR(TU, String(Math.min(c.tu, TU_MAX))); }
+  if (c.tu > TU_MAX) {
+    if (!pow) throw new Error('Warta: uszczerbek ' + c.tu + ' zł > 100 000 zł, a nie widzę wiersza „poważne uszczerbki”. Wiersze z „uszczerb”: ' +
+      wlabels().filter(l => /uszczerb|uszkodz/i.test(l)).join(' | '));
+    if (!wcheck(pow)[1]) await wtoggle(pow, 1); await wsetR(pow, String(c.tu - TU_MAX));   // tylko nadwyżka ponad 100 000 (Andrzej, 04.12)
+  }
   return {razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq()};
 };
 window.wpdf = async () => {

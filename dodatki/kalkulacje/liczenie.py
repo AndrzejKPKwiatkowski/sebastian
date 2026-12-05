@@ -122,7 +122,7 @@ def warta(drv, st, people, log, only=None):
         opts, pdfs = [], {}
         grid = only[i] if only is not None else grid_for(p, st)
         for life, pz, tu in grid:
-            res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu})
+            res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))})
             price, by_rows, div = warta_price(res)
             opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": price,
                          "wiersze": (res or {}).get("wiersze", [])[:14], "kontrola": by_rows, "dzielnik": div,
@@ -226,25 +226,36 @@ def lh_job_codes(raw):
 
 
 def lh_job(zawod, codes, fallback=""):
-    """Zawód z formularza → kod Leadenhalla po polskiej nazwie („pracownik biurowy” → PRACOWNIK_BIUROWY). → (kod, czy_dopasowany)"""
+    """Zawód z formularza → kod Leadenhalla po polskiej nazwie. Kolejno: ta sama nazwa; nazwa zawierająca wszystkie słowa zawodu
+    (np. „biurowy” w „administracyjno-biurowy”), najkrótsza; bardzo podobna nazwa (≥ 0,85). Inaczej — domyślny z ustawień.
+    → (kod, czy_dopasowany)"""
     if isinstance(codes, (list, tuple)):
         codes = {c: c for c in codes}
     norm = lambda x: re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", R.plain(x).replace("_", " "))).strip()   # noqa: E731
-    by = {}
+    labels = {}
     for c, lab in codes.items():
-        by.setdefault(norm(lab), c)
-        by.setdefault(norm(c), c)
+        labels.setdefault(norm(lab), c)
+        labels.setdefault(norm(c), c)
     z = norm(zawod)
-    if z in by:
-        return by[z], True
-    hit = difflib.get_close_matches(z, list(by), 1, 0.6)
+    if not z:
+        return (fallback if fallback in codes or not codes else ""), False
+    if z in labels:
+        return labels[z], True
+    words = [w for w in z.split() if len(w) >= 3]
+    full = [(len(n), n) for n in labels if words and all(w in n.split() for w in words)]
+    if full:
+        return labels[min(full)[1]], True
+    hit = difflib.get_close_matches(z, list(labels), 1, 0.85)
     if hit:
-        return by[hit[0]], True
-    words = [w for w in z.split() if len(w) > 3]
-    part = next((c for n, c in by.items() if words and all(w[:5] in n for w in words[:2])), None)
-    if part:
-        return part, True
-    return (fallback if fallback in codes or not codes else next(iter(codes))), False
+        return labels[hit[0]], True
+    return (fallback if (fallback in codes or not codes) else ""), False
+
+
+def lh_suggest(zawod, codes, n=4):
+    """Podpowiedzi kodów, gdy zawód nie pasuje (do dziennika)."""
+    norm = lambda x: R.plain(x).replace("_", " ")                                  # noqa: E731
+    by = {norm(l): c for c, l in (codes or {}).items()}
+    return [f"{by[h]} ({codes[by[h]]})" for h in difflib.get_close_matches(norm(zawod), list(by), n, 0.5)]
 
 
 def lh_snap(value, allowed, up=True):
@@ -275,11 +286,12 @@ def leadenhall(drv, st, people, log, only=None):
                     why = f" ({str(e)[:120]})"
                 log(f"leadenhall: lista zawodów SquareLife: {len(codes)} pozycji{why}")
             job, matched = lh_job(p.get("zawod") or "", codes, st.get("lh_zawod_zycie", "PRACOWNIK_BIUROWY"))
-            log(f"leadenhall: {R.nazwa(p)} — zawód „{p.get('zawod')}” → {job} ({codes.get(job, '?') if codes else 'bez listy'})"
-                + ("" if matched else " — nie dopasowałem, biorę domyślny"))
+            log(f"leadenhall: {R.nazwa(p)} — zawód „{p.get('zawod')}” → {job or '?'} ({codes.get(job, '?') if codes else 'bez listy'})"
+                + ("" if matched else " — nie dopasowałem, biorę domyślny z ustawień (lh_zawod_zycie). Podobne: "
+                   + "; ".join(lh_suggest(p.get("zawod") or "", codes))))
         if not job:
             raise PB.PortalError("Leadenhall: nie znam kodu zawodu — wpisz go przy osobie (Kody zawodów) albo w Ustawieniach (lh_zawod_zycie).")
-        dob = R.dmy(R.data_ur(p["dob"]))
+        dob = R.data_ur(p["dob"]).isoformat()            # SquareLife: rrrr-mm-dd (nagranie 04.12)
         levels = R.poziomy(R.cele(p, st)["zycie"], st.get("poziomy_lh", "100,50"))
         years = int(p["lata_ochrony"])
         first = drv.call("lhlife", {"dob": dob, "job": job, "sum": levels[0], "years": years})
