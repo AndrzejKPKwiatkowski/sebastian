@@ -7,6 +7,7 @@
   "domyslnie_wlaczony": true,
   "tik_co_sekund": 15,
   "uprawnienia": [
+    "model",
     "whatsapp.wysylanie"
   ],
   "pomoc": [],
@@ -50,6 +51,7 @@
     "rozszerzony_proc": 20,
     "budzetowy_proc": 70,
     "poziomy_lh": "100,50",
-    "lh_zawod_zycie": "PRACOWNIK_BIUROWY"
+    "lh_maks_proc": 200,
+    "lh_zawod_zycie": "PRACOWNIK_OBSLUGI_BIUROWEJ"
   }
 }

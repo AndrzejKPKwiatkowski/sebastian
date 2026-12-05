@@ -13,7 +13,7 @@ _ENV = jinja2.Environment(loader=jinja2.FileSystemLoader(str(Path(__file__).pare
 _ENV.filters["zl"] = R.money
 STATUS = {"czeka": "w kolejce", "liczy": "liczę w portalach", "gotowa": "gotowa", "czesciowo": "gotowa (bez części portali)", "blad": "błąd"}
 POLA = ["doradca", "okno_przegladarki", "warta_url", "warta_api", "vienna_url", "simplea_url", "simplea_szablon", "leadenhall_url",
-        "cel_zycie", "cel_pz", "cel_tu", "poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_lh", "simplea_zycie", "simplea_pz",
+        "cel_zycie", "cel_pz", "cel_tu", "poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_lh", "lh_maks_proc", "simplea_zycie", "simplea_pz",
         "simplea_tu", "vienna_szpital", "lh_zawod_zycie", "rozszerzony_proc", "budzetowy_proc"]
 
 

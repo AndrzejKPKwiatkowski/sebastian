@@ -6,7 +6,7 @@ import contextlib, difflib, json, re
 from pathlib import Path
 
 from . import przegladarka as PB
-from . import rdzen as R
+from . import rdzen as R, zawody as Z
 
 MONEY = re.compile(r"(?<![\d,])(\d{1,3}(?:[ \u00a0\u202f]\d{3})*,\d\d)\s*zł")
 
@@ -101,8 +101,16 @@ def _warta_person(drv, st, p, log):
     note = f"zawód {code}, klasa {cls}"
     if p.get("warta_kod_z_klasy") and p.get("zawod"):
         with contextlib.suppress(Exception):
-            code, cls, found = warta_code(drv.call("wzawod", p["zawod"]), (code, cls))
-            note = f"zawód {code}, klasa {cls}" + (" (ze słownika Warty)" if found else " (z klasy ryzyka — sprawdź)")
+            raws = [drv.call("wzawod", q) for q in Z.warta_szukaj(p["zawod"])]
+            codes, klasy = Z.warta_lista(raws)
+            first = warta_code(raws[0] if raws else "", (code, cls))
+            kod, skad = Z.dopasuj(getattr(drv, "ctx", None), "Warta", p["zawod"], codes,
+                                  rules=lambda z, c: (first[0], first[2]), log=log)
+            if kod:
+                code, cls = kod, klasy.get(kod, first[1] if first[0] == kod else cls)
+                note = f"zawód „{p['zawod']}” → {code} {codes.get(code, '')}, klasa {cls} (słownik Warty, {skad})"
+            else:
+                note = f"zawód {code}, klasa {cls} (z klasy ryzyka — sprawdź; w słowniku Warty: {len(codes)} podobnych)"
     st_ = drv.call("wperson", p["imie"], p.get("nazwisko") or "-", R.dmy(R.data_ur(p["dob"])), code, cls)
     if any(int(x) >= 400 for x in (st_ or [])):
         raise PB.PortalError(f"Warta nie przyjęła osoby ({st_}).")
@@ -245,9 +253,17 @@ def lh_job(zawod, codes, fallback=""):
     full = [(len(n), n) for n in labels if words and all(w in n.split() for w in words)]
     if full:
         return labels[min(full)[1]], True
+    stems = [w[:5] for w in words]                    # odmiana: „biurowy” ~ „biurowej”, ale nie „biura” (2.45.4)
+    near = [(len(n), n) for n in labels
+            if stems and all(any(x.startswith(st) for x in n.split()) for st in stems)]
+    if near:
+        return labels[min(near)[1]], True
     hit = difflib.get_close_matches(z, list(labels), 1, 0.85)
     if hit:
         return labels[hit[0]], True
+    if fallback and codes and fallback not in codes:  # domyślny z ustawień też szukam po nazwie (np. PRACOWNIK_BIUROWY)
+        fb, ok = lh_job(fallback, codes, "")
+        return fb, False
     return (fallback if (fallback in codes or not codes) else ""), False
 
 
@@ -285,9 +301,14 @@ def leadenhall(drv, st, people, log, only=None):
                 except Exception as e:
                     why = f" ({str(e)[:120]})"
                 log(f"leadenhall: lista zawodów SquareLife: {len(codes)} pozycji{why}")
-            job, matched = lh_job(p.get("zawod") or "", codes, st.get("lh_zawod_zycie", "PRACOWNIK_BIUROWY"))
+            job, skad = Z.dopasuj(getattr(drv, "ctx", None), "Leadenhall", p.get("zawod") or "", codes, rules=lh_job, log=log)
+            matched = bool(job)
+            if not job:
+                job, _ = lh_job("", codes, st.get("lh_zawod_zycie", "PRACOWNIK_OBSLUGI_BIUROWEJ")) if codes else ("", False)
+                if not job and codes:
+                    job, _ = lh_job(st.get("lh_zawod_zycie", "PRACOWNIK_OBSLUGI_BIUROWEJ"), codes)
             log(f"leadenhall: {R.nazwa(p)} — zawód „{p.get('zawod')}” → {job or '?'} ({codes.get(job, '?') if codes else 'bez listy'})"
-                + ("" if matched else " — nie dopasowałem, biorę domyślny z ustawień (lh_zawod_zycie). Podobne: "
+                + (f" [{skad}]" if matched else " — nie dopasowałem, biorę domyślny z ustawień (lh_zawod_zycie). Podobne: "
                    + "; ".join(lh_suggest(p.get("zawod") or "", codes))))
         if not job:
             raise PB.PortalError("Leadenhall: nie znam kodu zawodu — wpisz go przy osobie (Kody zawodów) albo w Ustawieniach (lh_zawod_zycie).")
@@ -314,6 +335,24 @@ def leadenhall(drv, st, people, log, only=None):
                          "bez_oplaty": res.get("skladka"), "oplata": res.get("oplata"), "zawod": job})
             log(f"leadenhall: {R.nazwa(p)} życie {suma} na {res.get('okres') or years_ok} lat → {R.money(res['mies'])}/mies. "
                 f"(z opłatą; zawód {job}{'' if matched else ' — domyślny, sprawdź'})")
+        cel = R.cele(p, st)["zycie"]
+        if not opts and any("minimum Leadenhall" in x for x in skipped) and cel:
+            # 2.45.5 (Andrzej, 05.12): za niska składka — podnoszę sumę do najniższej, którą Leadenhall przyjmie, maks. lh_maks_proc % analizy
+            cap = cel * float(st.get("lh_maks_proc", 200) or 200) / 100
+            top = max(done) if done else 0
+            tries = [x for x in sorted(sums) if top < x <= cap] or \
+                [int(round(cel * k / 100 / 10000) * 10000) for k in (125, 150, 175, 200) if top < cel * k / 100 <= cap]
+            for suma in tries[:8]:
+                res = drv.call("lhlife", {"dob": dob, "job": job, "sum": suma, "years": years_ok}) or {}
+                if res.get("bledy") or not res.get("mies"):
+                    log(f"leadenhall: {R.nazwa(p)} życie {suma} — nadal: {', '.join(res.get('bledy') or ['brak składki'])}")
+                    continue
+                opts.append({"zycie": int(res.get("limit") or suma), "lata": int(res.get("okres") or years_ok), "skladka": round(float(res["mies"]), 2),
+                             "bez_oplaty": res.get("skladka"), "oplata": res.get("oplata"), "zawod": job, "ponad_analize": True})
+                skipped.append(f"podniesiona do {R.money(suma)} — najniższa suma, którą Leadenhall przyjmuje (ponad analizę: {R.money(cel)})")
+                log(f"leadenhall: {R.nazwa(p)} życie {suma} na {res.get('okres') or years_ok} lat → {R.money(res['mies'])}/mies. "
+                    f"— PONAD ANALIZĘ ({R.money(cel)}), bo niższe sumy są poniżej minimalnej składki Leadenhalla")
+                break
         info = f"zawód {job}" + ("" if matched else " (domyślny — sprawdź)") + (f"; okres {years_ok} zamiast {years}" if years_ok != years else "")
         if skipped:
             info += "; pominięte sumy: " + ", ".join(skipped)

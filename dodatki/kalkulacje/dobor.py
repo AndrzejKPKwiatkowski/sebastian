@@ -106,7 +106,7 @@ def describe(pid, o):
     if pid in ("warta", "vienna"):
         return f"życie {R.money(o['zycie'])}, choroby {R.money(o['pz'])}, uszczerbek {R.money(o.get('tu', 0))}, {o.get('lata', '')} lat"
     if pid == "leadenhall":
-        return f"życie {R.money(o['zycie'])} na {o.get('lata', '')} lat (SquareLife)"
+        return f"życie {R.money(o['zycie'])} na {o.get('lata', '')} lat (SquareLife" + (", ponad analizę — minimum Leadenhalla)" if o.get("ponad_analize") else ")")
     if pid == "simplea":
         c = o.get("pokrycie") or {}
         parts = [f"{n} {R.money(c[k])}" for k, n in (("tu", "uszczerbek"), ("zycie", "życie"), ("pz", "choroby")) if c.get(k)]

@@ -516,6 +516,84 @@ class SimpleaScript(unittest.TestCase):
             pw.stop()
 
 
+class LeadenhallJob(unittest.TestCase):
+    """2.45.4 — zawód „pracownik biurowy” → obsługa biurowa (nie biuro podróży); stary domyślny kod też trafia."""
+    CODES = {"PRACOWNIK_BIURA_PODROZY": "Pracownik biura podróży", "PRACOWNIK_OBSLUGI_BIUROWEJ": "Pracownik obsługi biurowej",
+             "PRACOWNIK_ZOO": "Pracownik zoo", "KIEROWNIK_BUDOWY": "Kierownik budowy"}
+
+    def test_odmiana(self):
+        from dodatki.kalkulacje import liczenie as L
+        self.assertEqual(L.lh_job("pracownik biurowy", self.CODES), ("PRACOWNIK_OBSLUGI_BIUROWEJ", True))
+        self.assertEqual(L.lh_job("kierownik budowy", self.CODES), ("KIEROWNIK_BUDOWY", True))
+
+    def test_domyslny_po_nazwie(self):
+        from dodatki.kalkulacje import liczenie as L
+        self.assertEqual(L.lh_job("astronauta", self.CODES, "PRACOWNIK_BIUROWY"), ("PRACOWNIK_OBSLUGI_BIUROWEJ", False))
+
+
+class JobModel(unittest.TestCase):
+    """2.45.4 — zawód dopasowuje lokalny model z aktualnej listy towarzystwa; odpowiedź spoza listy → reguły; pamięć."""
+    CODES = {"PRACOWNIK_BIURA_PODROZY": "Pracownik biura podróży", "PRACOWNIK_OBSLUGI_BIUROWEJ": "Pracownik obsługi biurowej",
+             "DORADCA_EURES": "Doradca EURES", "DORADCA_FINANSOWY": "Doradca finansowy", "KIEROWNIK_BUDOWY": "Kierownik budowy"}
+
+    def ctx(self, answer):
+        c = FakeCtx(tempfile.mkdtemp())
+        c.prompts = []
+
+        def ask(prompt, as_json=False, max_tokens=0, temperature=0):
+            c.prompts.append(prompt)
+            return answer
+        c.ask = ask
+        return c
+
+    def test_model_wybiera_z_listy(self):
+        from dodatki.kalkulacje import zawody as Z
+        c = self.ctx({"kod": "DORADCA_FINANSOWY", "pewnosc": "wysoka"})
+        self.assertEqual(Z.dopasuj(c, "Leadenhall", "doradca kredytowy w banku", self.CODES, L.lh_job)[0], "DORADCA_FINANSOWY")
+        self.assertIn("Doradca finansowy", c.prompts[0])
+        self.assertNotIn("Jan", c.prompts[0])                                     # tylko zawód i lista — bez danych klienta
+        c.ask = None                                                              # drugi raz — z pamięci, bez modelu
+        self.assertEqual(Z.dopasuj(c, "Leadenhall", "Doradca kredytowy w banku", self.CODES, L.lh_job), ("DORADCA_FINANSOWY", "pamięć"))
+
+    def test_zla_odpowiedz_modelu_reguly(self):
+        from dodatki.kalkulacje import zawody as Z
+        c = self.ctx({"kod": "ASTRONAUTA"})
+        self.assertEqual(Z.dopasuj(c, "Leadenhall", "pracownik biurowy", self.CODES, L.lh_job), ("PRACOWNIK_OBSLUGI_BIUROWEJ", "reguły"))
+
+    def test_ta_sama_nazwa_bez_modelu(self):
+        from dodatki.kalkulacje import zawody as Z
+        c = self.ctx({"kod": "DORADCA_EURES"})
+        self.assertEqual(Z.dopasuj(c, "Leadenhall", "kierownik budowy", self.CODES, L.lh_job), ("KIEROWNIK_BUDOWY", "lista"))
+        self.assertEqual(c.prompts, [])
+
+    def test_warta_lista(self):
+        from dodatki.kalkulacje import zawody as Z
+        codes, kl = Z.warta_lista(['[{"code":"P33","name":"pracownik biurowy","professionRiskClass":"1"}]',
+                                   '{"entries":[{"code":"P143","name":"monter","professionRiskClass":"2"}]}'])
+        self.assertEqual(codes, {"P33": "pracownik biurowy", "P143": "monter"})
+        self.assertEqual(kl, {"P33": "1", "P143": "2"})
+        self.assertEqual(Z.warta_szukaj("Pracownik biurowy"), ["Pracownik biurowy", "praco", "biuro"])
+
+
+class LeadenhallMinimum(unittest.TestCase):
+    """2.45.5 — za niska składka przy sumie z analizy → najniższa suma, którą Leadenhall przyjmie (maks. 200 % analizy), oznaczona."""
+
+    def people(self, zycie):
+        f = dict(FORM, o0_cel_zycie=str(zycie), o0_zawod="pracownik biurowy")
+        return [R.osoba({k[3:]: v for k, v in f.items() if k.startswith("o0_")}, dt.date(2026, 12, 5))]
+
+    def test_podnosi_sume(self):
+        st = dict(MANIFEST["ustawienia"])
+        out = L.leadenhall(FakeDriver(), st, self.people(100000), lambda m: None)["0"]
+        self.assertEqual([(o["zycie"], o.get("ponad_analize")) for o in out["opcje"]], [(150000, True)])
+        self.assertIn("ponad analizę", out["info"])
+        self.assertIn("ponad analizę", D.describe("leadenhall", out["opcje"][0]))
+
+    def test_limit_procent(self):
+        st = dict(MANIFEST["ustawienia"], lh_maks_proc=120)                      # 120 % z 100 000 — 150 000 już za dużo
+        self.assertEqual(L.leadenhall(FakeDriver(), st, self.people(100000), lambda m: None)["0"]["opcje"], [])
+
+
 class LeadenhallScript(unittest.TestCase):
     """2.45: skrypt SquareLife w prawdziwej przeglądarce — atrapa jak w nagraniu Andrzeja (init, format pól, minimalna składka)."""
 
@@ -585,20 +663,22 @@ class WartaScript(unittest.TestCase):
     PZR = "Poważne zachorowanie ubezpieczonego - wariant rozszerzony - katalog A"
     TU = "Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku"
     POW = "Poważne uszkodzenie ciała ubezpieczonego w wyniku wypadku"
+    SZP_CH = "Pobyt ubezpieczonego w szpitalu w wyniku choroby"          # 2.45.4: znika po wyłączeniu „Pobytu w szpitalu” (jak w eAgencie)
+    HIDE = "[...document.querySelectorAll('tr')].filter(r => r.cells[0].innerText.startsWith('Pobyt ubezpieczonego w szpitalu w wyniku')).forEach(r => r.remove())"
 
     def page_html(self):
         tog = "this.previousElementSibling.checked=!this.previousElementSibling.checked"
 
-        def row(label, on2, val=""):
-            cb = lambda on: f'<checkbox><input type="checkbox" {"checked" if on else ""}><label class="checkradio-label" onclick="{tog}"></label></checkbox>'  # noqa: E731
+        def row(label, on2, val="", extra=""):
+            cb = lambda on: f'<checkbox><input type="checkbox" {"checked" if on else ""}><label class="checkradio-label" onclick="{tog};{extra}"></label></checkbox>'  # noqa: E731
             return f'<tr><td>{label}</td><td>{cb(True)}</td><td>{cb(on2)}<input type="text" value="{val}"></td></tr>'
         return ("<html><body><div>Porównywarka Wariantów - Ubezpieczony 1 78,26 zł 2 148,82 zł mies</div><table>"
                 '<tr><td>Okres ubezpieczenia umowy podstawowej</td><td></td><td><select><option value="number:15">15</option>'
                 '<option value="number:20">20</option></select></td></tr>'
                 '<tr><td>Śmierć ubezpieczonego</td><td></td><td><input type="text" value="100 000"></td></tr>'
                 + row("Śmierć ubezpieczonego w wyniku wypadku", True) + row(self.PZR, False) + row(self.TU, False)
-                + row("Leczenie specjalistyczne ubezpieczonego", True, "10 000") + row("Pobyt ubezpieczonego w szpitalu", True, "100")
-                + row(self.POW, False) + "</table></body></html>")
+                + row("Leczenie specjalistyczne ubezpieczonego", True, "10 000") + row("Pobyt ubezpieczonego w szpitalu", True, "100", self.HIDE)
+                + row(self.SZP_CH, True, "50") + row(self.POW, False) + "</table></body></html>")
 
     def test_wconf_switches_off_extras_and_caps_tu(self):
         try:
