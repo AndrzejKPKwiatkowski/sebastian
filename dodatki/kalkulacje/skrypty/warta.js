@@ -14,7 +14,7 @@ window.wact = async (widget, action, data) => {
 window.wzawod = async nazwa => {
   const r = await fetch('/life/api/rest/dictionary/PROFESSION/entries?aid=' + __wcfg.aid + '&element=' + encodeURIComponent(nazwa),
     {credentials: 'include', headers: WH()});
-  return (await r.text()).slice(0, 6000);
+  return (await r.text()).slice(0, 30000);
 };
 // Osoba (data dd-mm-rrrr). Przeładowanie strony robi Sebastian.
 window.wperson = async (fn, ln, dob, prof, cls) => {
@@ -56,7 +56,13 @@ window.wconf = async c => {
   if (wcheck('Śmierć ubezpieczonego w wyniku wypadku')[1]) await wtoggle('Śmierć ubezpieczonego w wyniku wypadku', 1);
   const pow = wlabels().find(l => POW.test(l) && l !== TU);
   const keep = l => l === PZR || l === TU || /^Śmierć ubezpieczonego$/.test(l) || (c.szpital && /szpital/i.test(l)) || (pow && l === pow && c.tu > TU_MAX);
-  for (const l of wlabels()) { const k = wcheck(l); if (k[1] && !keep(l)) await wtoggle(l, 1); }
+  // Wyłączenie wiersza potrafi schować/przebudować inne (np. szpital w wyniku choroby znika razem z „pobytem w szpitalu”),
+  // więc po każdym kliknięciu czytam listę od nowa i pomijam wiersze, których już nie ma (2.45.4).
+  for (let n = 0; n < 40; n++) {
+    const l = wlabels().find(x => !keep(x) && wlabels().includes(x) && wcheck(x)[1]);
+    if (!l) break;
+    await wtoggle(l, 1);
+  }
   if (c.pz > 0) { if (!wcheck(PZR)[1]) await wtoggle(PZR, 1); await wsetR(PZR, String(c.pz)); }
   else if (wcheck(PZR)[1]) await wtoggle(PZR, 1);
   if (c.tu > 0) { if (!wcheck(TU)[1]) await wtoggle(TU, 1); await wsetR(TU, String(Math.min(c.tu, TU_MAX))); }

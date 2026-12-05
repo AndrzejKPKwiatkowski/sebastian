@@ -35,9 +35,9 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 {% for n in range(4) %}{% set o = (src.osoby or [])[n] if (src.osoby or [])|length > n else {} %}
 <tr><td>{{ n + 1 }}</td><td><input type="text" name="o{{n}}_warta_zawod" value="{{ o.warta_zawod if o and not o.warta_kod_z_klasy else '' }}" placeholder="P33" style="width:70px">
 <input type="text" name="o{{n}}_warta_klasa" value="" placeholder="1" style="width:40px"></td>
-<td><input type="text" name="o{{n}}_lh_job" value="{{ o.lh_job_zycie or '' }}" placeholder="auto z zawodu, np. PRACOWNIK_BIUROWY" style="width:250px"></td>
+<td><input type="text" name="o{{n}}_lh_job" value="{{ o.lh_job_zycie or '' }}" placeholder="auto z zawodu, np. PRACOWNIK_OBSLUGI_BIUROWEJ" style="width:250px"></td>
 <td><input type="text" name="o{{n}}_simplea_id" value="{{ o.simplea_id or '' }}" style="width:260px"></td></tr>{% endfor %}</table>
-<p class="mut">Sprawdzone kody: Warta P33 pracownik biurowy (kl. 1), P143 monter (kl. 2); Leadenhall SquareLife: kody to nazwy zawodów, np. PRACOWNIK_BIUROWY, DORADCA_ROLNICZY (Sebastian dobiera je sam z listy Leadenhalla).</p></details>
+<p class="mut">Sprawdzone kody: Warta P33 pracownik biurowy (kl. 1), P143 monter (kl. 2); Leadenhall SquareLife: kody to nazwy zawodów, np. PRACOWNIK_OBSLUGI_BIUROWEJ, DORADCA_ROLNICZY (Sebastian dobiera je sam z listy Leadenhalla).</p></details>
 <div style="margin-top:10px"><b>Stałe koszty, które zostają</b> (np. polisa domu) — „nazwa; kwota” w linii, liczą się do budżetu
 <textarea name="stale" placeholder="Warta Dom Komfort; 95">{% for x in src.stale or [] %}{{ x.nazwa }}; {{ x.kwota }}
 {% endfor %}</textarea></div>

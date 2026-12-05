@@ -24,7 +24,8 @@ Bez hasła Sebastian otworzy okno i poczeka, aż zalogujesz się sam. Sprawdzeni
 <tr><td style="width:34%">Choroby</td><td><input type="text" name="poziomy_pz" value="{{ st.poziomy_pz }}"></td></tr>
 <tr><td>Uszczerbek</td><td><input type="text" name="poziomy_tu" value="{{ st.poziomy_tu }}"></td></tr>
 <tr><td>Życie</td><td><input type="text" name="poziomy_zycie" value="{{ st.poziomy_zycie }}"></td></tr>
-<tr><td>Leadenhall — dokładka na życie</td><td><input type="text" name="poziomy_lh" value="{{ st.poziomy_lh }}"></td></tr></table>
+<tr><td>Leadenhall — dokładka na życie</td><td><input type="text" name="poziomy_lh" value="{{ st.poziomy_lh }}"></td></tr>
+<tr><td>Leadenhall — gdy suma z analizy jest poniżej minimalnej składki, podnieś ją najwyżej do (% analizy)</td><td><input type="text" name="lh_maks_proc" value="{{ st.lh_maks_proc }}"></td></tr></table>
 <p class="small mut">Poziom ponad 100 % służy wariantowi Rozszerzonemu. Każda kombinacja to osobne przeliczenie — w Warcie ok. 15 s; domyślnie 18 kombinacji na osobę (ok. 4–5 min).</p></div>
 <div class="card"><h2>Trzy warianty</h2><table>
 <tr><td style="width:34%">Rozszerzony — o ile może przekroczyć budżet klienta</td><td><input type="text" name="rozszerzony_proc" value="{{ st.rozszerzony_proc }}" style="width:60px"> %</td></tr>

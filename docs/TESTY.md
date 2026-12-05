@@ -15,6 +15,16 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.5 — Leadenhall: suma podniesiona do minimum
+
+- `test_kalkulacje.LeadenhallMinimum` — analiza 100 000 (za niska składka) → 150 000 oznaczone „ponad analizę”; przy limicie 120 % — brak opcji.
+
+## 2.45.4 — Warta: znikające wiersze; Leadenhall: zawód po odmianie
+
+- `test_kalkulacje.WartaScript` — atrapa, w której wiersz szpitala „w wyniku choroby” znika po wyłączeniu pobytu w szpitalu.
+- `test_kalkulacje.JobModel` — model wybiera kod z listy; odpowiedź spoza listy → reguły; ta sama nazwa bez pytania modelu; pamięć; lista Warty ze słownika.
+- `test_kalkulacje.LeadenhallJob` — „pracownik biurowy” → obsługa biurowa (nie biuro podróży); stary domyślny PRACOWNIK_BIUROWY też trafia.
+
 ## 2.45.3 — poważne uszczerbki: nadwyżka
 
 - `test_kalkulacje.WartaScript` — analiza 150 000: uszczerbek 100 000, poważne uszczerbki 50 000.
