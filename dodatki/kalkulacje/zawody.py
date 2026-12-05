@@ -108,8 +108,12 @@ def warta_lista(raw_list):
             for v in o:
                 walk(v)
     for raw in raw_list:
-        with contextlib.suppress(Exception):
+        try:
             walk(json.loads(raw))
+        except Exception:                          # ucięty albo nietypowy JSON — każdy płaski obiekt z kodem P… osobno (2.45.6)
+            for m in re.finditer(r"\{[^{}]*\"P\d{1,4}\"[^{}]*\}", raw or ""):
+                with contextlib.suppress(Exception):
+                    walk(json.loads(m.group(0)))
     return codes, klasy
 
 
