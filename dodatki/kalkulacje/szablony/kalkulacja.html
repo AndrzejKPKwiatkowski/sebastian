@@ -24,7 +24,12 @@
 {% for e in p.dodatki %}<tr><td>{{ e.nazwa }} <span class="small mut">({{ e.rodzaj }})</span></td><td class="r">{{ e.kwota|zl }}</td></tr>{% endfor %}</table>
 {% for c in p.pokrycie or [] %}<p class="small"><b>{{ c.kto }}</b>: {% for k, n in R.RYZYKA %}{% if c.cel[k] %}{{ n.split(' ')[0] }} {{ c.ma[k]|zl }}/{{ c.cel[k]|zl }}{{ ' · ' if not loop.last }}{% endif %}{% endfor %}
 {% if c.dodatkowe %}<br><span class="mut">dodatkowe z analizy: {% for r in c.dodatkowe %}{{ r.nazwa }}{% if r.kwota %} {{ r.kwota }}{{ r.jedn }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</p>{% endfor %}
-</div>{% endfor %}</div>{% endif %}
+</div>{% endfor %}</div>
+{% for p in props if p.najlepsza and p.rynek %}<div class="card"><h3>Co na to konkurencja — rekomendacja wobec innych towarzystw</h3>
+{% for r in p.rynek %}<p class="small"><b>{{ r.kto }}</b> — ★ {{ r.wybrane.nazwa }}: <b>{{ r.wybrane.skladka|zl }}</b>, ochrona {{ r.wybrane.procent }}% sum z analizy</p>
+<table>{% for x in r.inne %}<tr><td>{{ x.nazwa }}{% if x.ma %}<br><span class="small mut">choroby {{ x.ma.pz|zl }} · uszczerbek {{ x.ma.tu|zl }} · życie {{ x.ma.zycie|zl }} · ochrona {{ x.procent }}%</span>{% endif %}</td>
+<td class="r">{% if x.skladka is defined %}{{ x.skladka|zl }}{% endif %}</td><td class="small">{{ x.uwaga }}</td></tr>{% endfor %}</table>{% endfor %}
+<p class="small mut">Ten sam zestaw jest na slajdzie „Porównanie rynku”.</p></div>{% endfor %}{% endif %}
 
 {% if wyniki %}<div class="card"><h2>Wyniki z portali</h2>
 {% for pid, w in wyniki.items() %}<h3 style="margin:14px 0 4px">{{ R.PORTALE.get(pid, pid) }}

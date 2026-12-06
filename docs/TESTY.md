@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.10 — porównanie rynku, Simplea bez danych z szablonu
+
+- `test_kalkulacje.EndToEnd.test_rynek_konkurencja` — rekomendacja ma `rynek` z innym towarzystwem, slajd „Porównanie rynku”, nazwa Simplei z bieżącą osobą.
+- `test_kalkulacje.SimpleaScript` — `srename`: nazwa i osoba podmienione, produkt i zgody bez zmian, nazwiska z szablonu nie ma w modelu.
+
 ## 2.45.9 — zapamiętane urządzenie w panelu
 
 - `test_panel_logowanie` — „Zapamiętaj” daje trwałe ciasteczko, bez zaznaczenia — sesyjne; `panel-wyloguj-wszystkie` wylogowuje; zły klucz nie wpuszcza.

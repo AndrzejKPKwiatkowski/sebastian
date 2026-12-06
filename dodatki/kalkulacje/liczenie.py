@@ -205,6 +205,16 @@ def simplea(drv, st, people, log, only=None):
                        "info": "minimalna składka Simplei" if price > float(res.get("razem") or 0) else ""}
         log(f"simplea: {R.nazwa(p)} → {R.money(price)}")
         if only is not None:
+            cov = simplea_cover_rows(res.get("wiersze")) or {}
+            opis = " + ".join(f"{n} {int(cov[k]) // 1000}k" for k, n in (("zycie", "życie"), ("pz", "choroby"), ("tu", "uszczerbek")) if cov.get(k))
+            nazwa = f"{p.get('nazwisko') or ''} {p['imie']}".strip() + (f" - {opis}" if opis else "")
+            with contextlib.suppress(Exception):       # 2.45.10 (RODO): na PDF nazwa i dane BIEŻĄCEGO klienta, nie z szablonu
+                rn = drv.call("srename", nazwa, p["imie"], p.get("nazwisko") or "") or {}
+                if any(not re.search(r"Participants|Insured|Policyholder|PolicyHolder", x) for x in rn.get("zmienione") or []):
+                    log(f"simplea: nazwa kalkulacji na PDF → „{nazwa}” (pola: {', '.join((rn.get('zmienione') or [])[:6])})")
+                else:
+                    log("simplea: ⚠ nie znalazłem pola z nazwą kalkulacji — sprawdź nagłówek PDF. Pola tekstowe szablonu: "
+                        + "; ".join((rn.get("inne_teksty") or [])[:20]))
             out[str(i)]["pdfy"] = {"": PB.pdf_bytes(drv.call("spdf"))}
     return out
 
