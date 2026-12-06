@@ -55,9 +55,9 @@ window.wconf = async c => {
   // 2.45.6: po przeładowaniu tabela wariantów dochodzi z opóźnieniem — czekam do 30 s; gdy jej brak, pokazuję, co widać
   const OKRES = 'Okres ubezpieczenia umowy podstawowej';
   for (let n = 0; n < 60 && !rowOf(OKRES); n++) await sleep(500);
-  if (!rowOf(OKRES)) throw new Error('Warta: po 30 s nie widzę wiersza „' + OKRES + '”. Strona: ' + location.pathname +
+  if (!rowOf(OKRES)) throw new Error('Warta: po 30 s nie widzę wiersza „' + OKRES + '”. Strona: ' + location.pathname + location.hash.slice(0, 120) +
     ' — wiersze tabeli: ' + (wlabels().slice(0, 12).join(' | ') || 'brak tabeli') + ' — początek strony: ' +
-    (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 300));
+    (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 700));
   await wsetR('Okres ubezpieczenia umowy podstawowej', 'number:' + c.years); await wsetR('Śmierć ubezpieczonego', String(c.life));
   if (wcheck('Śmierć ubezpieczonego w wyniku wypadku')[1]) await wtoggle('Śmierć ubezpieczonego w wyniku wypadku', 1);
   const pow = wlabels().find(l => POW.test(l) && l !== TU);

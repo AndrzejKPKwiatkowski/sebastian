@@ -63,7 +63,7 @@ def warta_price(res):
 
 def warta_code(raw, fallback):
     """Kod zawodu i klasa ze słownika Warty (pierwsza pozycja); inaczej fallback."""
-    m = re.search(r'"(?:code|key|value|id|kod)"\s*:\s*"(P\d{1,4})"', raw or "")
+    m = re.search(r'"(?:code|key|value|id|kod)"\s*:\s*"([A-Z]{1,2}\d{1,4})"', raw or "")
     k = re.search(r'"\w*(?:[Cc]lass|[Kk]las)\w*"\s*:\s*"?(\d)', raw or "")
     if m:
         return m.group(1), (k.group(1) if k else fallback[1]), True
@@ -375,7 +375,7 @@ def grid_pass(drv, st, people, portals, log, results=None):
         try:
             results[pid] = {"status": "ok", "osoby": RUN[pid](drv, st, people, log), "komunikat": ""}
         except Exception as e:
-            msg = str(e) if isinstance(e, PB.PortalError) else f"{type(e).__name__}: {str(e)[:240]}"
+            msg = str(e) if isinstance(e, PB.PortalError) else f"{type(e).__name__}: {str(e)[:1100]}"
             results[pid] = {"status": "blad", "osoby": {}, "komunikat": msg}
             log(f"{pid}: ❌ {msg}")
             with contextlib.suppress(Exception):

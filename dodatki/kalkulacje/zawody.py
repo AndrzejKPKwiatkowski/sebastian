@@ -89,12 +89,12 @@ def dopasuj(ctx, towarzystwo, zawod, codes, rules=None, log=None):
 
 
 def warta_lista(raw_list):
-    """Odpowiedzi słownika PROFESSION Warty → {kod P…: nazwa}, {kod: klasa}."""
+    """Odpowiedzi słownika PROFESSION Warty → {kod (P33, D22…): nazwa}, {kod: klasa}."""
     codes, klasy = {}, {}
 
     def walk(o):
         if isinstance(o, dict):
-            kod = next((v for v in o.values() if isinstance(v, str) and re.fullmatch(r"P\d{1,4}", v)), None)
+            kod = next((v for v in o.values() if isinstance(v, str) and re.fullmatch(r"[A-Z]{1,2}\d{1,4}", v)), None)
             if kod:
                 nazwa = next((v for k, v in o.items() if isinstance(v, str) and v != kod and re.search(r"[a-ząćęłńóśźż]{3}", v, re.I)
                               and not re.search(r"klas|class", k, re.I)), kod)
@@ -111,7 +111,7 @@ def warta_lista(raw_list):
         try:
             walk(json.loads(raw))
         except Exception:                          # ucięty albo nietypowy JSON — każdy płaski obiekt z kodem P… osobno (2.45.6)
-            for m in re.finditer(r"\{[^{}]*\"P\d{1,4}\"[^{}]*\}", raw or ""):
+            for m in re.finditer(r"\{[^{}]*\"[A-Z]{1,2}\d{1,4}\"[^{}]*\}", raw or ""):
                 with contextlib.suppress(Exception):
                     walk(json.loads(m.group(0)))
     return codes, klasy

@@ -578,6 +578,21 @@ class JobModel(unittest.TestCase):
         self.assertEqual(Z.dopasuj(c, "Leadenhall", "kierownik budowy", self.CODES, L.lh_job), ("KIEROWNIK_BUDOWY", "lista"))
         self.assertEqual(c.prompts, [])
 
+    def test_warta_kody_nie_tylko_P(self):
+        from dodatki.kalkulacje import zawody as Z
+        raw = '[{"code":"D22","name":"doradca finansowy"},{"code":"D7","name":"doradca podatkowy"}]'   # z dziennika Andrzeja 05.12
+        self.assertEqual(Z.warta_lista(["[]", raw, "[]"])[0], {"D22": "doradca finansowy", "D7": "doradca podatkowy"})
+        c = self.ctx({"kod": "D22", "pewnosc": "srednia"})
+        self.assertEqual(Z.dopasuj(c, "Warta", "Doradca klienta", Z.warta_lista([raw])[0])[0], "D22")
+        self.assertEqual(L.warta_code(raw, ("P33", "1"))[:2], ("D22", "1"))
+
+    def test_strona_kalkulatora(self):
+        class P:
+            def __init__(s, u): s.url = u
+        u = "https://eagent.warta.pl/life/#/calculation/1/variants"
+        self.assertFalse(PB.Driver._at(P("https://eagent.warta.pl/life/"), u))                # start po logowaniu — trzeba wrócić
+        self.assertTrue(PB.Driver._at(P(u + "?x=1"), u))
+
     def test_warta_lista(self):
         from dodatki.kalkulacje import zawody as Z
         codes, kl = Z.warta_lista(['[{"code":"P33","name":"pracownik biurowy","professionRiskClass":"1"}]',
