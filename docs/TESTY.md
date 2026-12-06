@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.8 — Warta: znaczny uszczerbek
+
+- `test_kalkulacje.WartaScript` — atrapa z prawdziwymi nazwami wierszy eAgenta: „znaczny trwały uszczerbek” dostaje nadwyżkę ponad 100 000, „… dla aktywnych” wyłączony.
+
 ## 2.45.7 — Warta: kody D…, powrót na kalkulację
 
 - `test_kalkulacje.JobModel.test_warta_kody_nie_tylko_P` — odpowiedź słownika z dziennika (D22, D7), model wybiera D22.
