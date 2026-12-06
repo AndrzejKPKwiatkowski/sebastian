@@ -168,12 +168,50 @@ def build(dane, wyniki, ustawienia):
                     "brak": portale_brak, "bez_ochrony": brak, "najlepsza": False})
     best = out[1]
     best["najlepsza"] = True
+    best["rynek"] = rynek(people, wyniki, st, idx, p2[2])
     best["dlaczego"] = ("najwięcej ochrony w budżecie klienta" if best["miesci"]
                         else "nawet najtańszy układ nie mieści się w budżecie — ten jest najbliżej")
     if out[0]["suma"] <= out[1]["suma"] + 0.01:
         out[0]["sens"] = "wyższych sum nie da się dobrać w tym budżecie — ten sam układ co Dopasowany"
     elif out[0]["miesci"]:
         out[0]["sens"] = "sumy wyższe niż w analizie — nadal w budżecie"
+    return out
+
+
+def rynek(people, wyniki, st, idx, chosen_parts):
+    """2.45.10 — „co na to konkurencja”: dla rekomendacji (Dopasowany) i każdej osoby — co dałoby się zrobić w drugim towarzystwie
+    jako głównej polisie (z dokładkami Simplea/Leadenhall albo bez): najtańszy układ o tej samej ochronie, a gdy się nie da —
+    najlepsza ochrona, jaką tam osiągniemy. Dla planera i klienta: dowód, że rynek został sprawdzony."""
+    out = []
+    for i, parts in zip(idx, chosen_parts):
+        p = people[i]
+        cel = R.cele(p, st)
+        full = sum(w for k, w in WAGI.items() if cel.get(k)) or 1
+        base = next((pid for pid, _ in parts if pid in ("warta", "vienna")), "")
+        cost = round(sum(float(o["skladka"]) for _, o in parts), 2)
+        sc = score(coverage(parts, st), cel)
+        cov = coverage(parts, st)
+        row = {"osoba": i, "kto": R.nazwa(p), "cel": cel,
+               "wybrane": {"nazwa": " + ".join(KROTKO[x] for x, _ in parts), "skladka": cost, "procent": round(100 * sc / full), "ma": cov},
+               "inne": []}
+        for b in ("warta", "vienna"):
+            if b == base:
+                continue
+            if (wyniki.get(b) or {}).get("status") != "ok":
+                row["inne"].append({"portal": b, "nazwa": NAZWY[b], "uwaga": "nie policzone — portal niedostępny przy tej kalkulacji"})
+                continue
+            opts = [o for o in person_options(wyniki, i, p, st) if o[2][0][0] == b]
+            if not opts:
+                continue
+            same = [o for o in opts if o[1] >= sc - 1e-9]
+            o = min(same, key=lambda x: (x[0], -x[1])) if same else max(opts, key=lambda x: (x[1], -x[0]))
+            ma = coverage(o[2], st)
+            row["inne"].append({"portal": b, "nazwa": " + ".join(KROTKO[x] for x, _ in o[2]), "skladka": o[0],
+                                "procent": round(100 * o[1] / full), "ma": ma, "roznica": round(o[0] - cost, 2),
+                                "uwaga": ("ta sama ochrona — " + (f"drożej o {R.money(o[0] - cost)}" if o[0] > cost + 0.005
+                                          else f"taniej o {R.money(cost - o[0])}" if o[0] < cost - 0.005 else "ta sama cena"))
+                                if same else f"najwięcej, co się da: {round(100 * o[1] / full)} % sum z analizy"})
+        out.append(row)
     return out
 
 

@@ -101,6 +101,9 @@ class FakeDriver:
             return as_res(pdf(2, "Vienna"))
         if fn == "scalc":
             return {"wiek": a[2], "razem": 30.0 if a[2] < 45 else 61.5, "wiersze": [{"kod": "FAM_1ACC", "skladka": 30, "suma": 60000}]}
+        if fn == "srename":
+            self.renamed = a
+            return {"zmienione": [".Name"], "inne_teksty": []}
         if fn == "spdf":
             return as_res(pdf(1, "Simplea"))
         if fn == "lhjobs":
@@ -258,10 +261,33 @@ class Selection(unittest.TestCase):
             self.assertGreaterEqual(c["ma"]["zycie"], 200000)
 
 
+def KR(x):
+    return D.KROTKO[x]
+
+
 class EndToEnd(unittest.TestCase):
     def setUp(self):
         self.ctx = FakeCtx(tempfile.mkdtemp())
         self.kid = M.new_job(self.ctx, M.parse_form(FORM, DZIS))
+
+    def test_rynek_konkurencja(self):
+        """2.45.10 — rekomendacja wobec drugiego towarzystwa: w propozycji, na slajdzie i w panelu; Simplea z nazwą klienta."""
+        import glob
+        from pptx import Presentation
+        drv = FakeDriver()
+        props = M.run(self.ctx, self.kid, driver=lambda: drv)
+        best = props[1]
+        self.assertTrue(best["rynek"])
+        for r in best["rynek"]:
+            self.assertTrue(r["inne"])
+            base = [x for x in ("warta", "vienna") if KR(x) in r["wybrane"]["nazwa"]]
+            for x in r["inne"]:
+                self.assertTrue(x["uwaga"])
+                self.assertNotIn(x["portal"], base)
+        prs = Presentation(glob.glob(str(self.ctx.root) + "/**/Slajdy_*.pptx", recursive=True)[0])
+        text = " ".join(sh.text_frame.text for sl in prs.slides for sh in sl.shapes if sh.has_text_frame)
+        self.assertIn("PORÓWNANIE RYNKU", text)
+        self.assertIn(drv.renamed[1], drv.renamed[0])                       # Simplea: nazwa kalkulacji z imieniem bieżącej osoby
 
     def test_slides_combine_policies_on_one_slide(self):
         """2.45.6 — kilka polis jednej osoby w wariancie: wycinki na jednym slajdzie obok siebie."""
@@ -519,6 +545,17 @@ class SimpleaScript(unittest.TestCase):
             self.assertEqual(res["razem"], 53.3)
             self.assertEqual(res["wiersze"][0]["suma"], 100000)
             self.assertEqual(res["wiek"], 36)
+            page.evaluate("() => { window.__last.Name = 'Zymelka Pawel - zycie 150k'; window.__last.ProductName = 'mojaSimplea 1.0';"
+                          " window.__last.Consents = [{Name: 'Zgoda marketingowa', Description: 'opis'}];"
+                          " window.__last.Participants[0].Identification.FirstName = 'Pawel'; window.__last.Participants[0].Identification.LastName = 'Zymelka'; }")
+            rn = page.evaluate("() => window.srename('Nowak Jan - życie 100k', 'Jan', 'Nowak')")
+            last = page.evaluate("() => window.__last")
+            self.assertEqual(last["Name"], "Nowak Jan - życie 100k")                 # RODO: nazwa z szablonu podmieniona
+            self.assertEqual(last["ProductName"], "mojaSimplea 1.0")                 # produktu nie ruszamy
+            self.assertEqual(last["Consents"][0]["Name"], "Zgoda marketingowa")      # listy (zgody, ryzyka) bez zmian
+            self.assertEqual((last["Participants"][0]["Identification"]["FirstName"], last["Participants"][0]["Identification"]["LastName"]), ("Jan", "Nowak"))
+            self.assertNotIn("Zymelka", json.dumps(last))
+            self.assertTrue(rn["zmienione"])
             self.assertTrue(all(t == "T1" for name, t in seen if name in ("load", "recalculate")))
             with self.assertRaisesRegex(Exception, "nie wczytałem kalkulacji-szablonu"):
                 model.clear()

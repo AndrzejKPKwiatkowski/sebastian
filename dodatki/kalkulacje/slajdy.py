@@ -193,6 +193,37 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
             text(sl, Inches(0.25), y, Inches(9.4), Inches(0.5), "Dodatkowe ryzyka z analizy (do dopisania w kalkulacji, szpital liczony w Vie na Życie): "
                  + " · ".join(dod), 8.5, False, SZARY)
 
+    # 3b. co na to konkurencja (2.45.10): rekomendacja wobec drugiego towarzystwa — ta sama ochrona albo najwięcej, co się da
+    best = next((p for p in propozycje if p.get("najlepsza") and p.get("rynek")), None)
+    if best and any(r["inne"] for r in best["rynek"]):
+        sprawdzone = ", ".join(D.KROTKO[x] for x in ("warta", "vienna", "simplea", "leadenhall")
+                               if (wyniki.get(x) or {}).get("status") == "ok")
+        sl = slide("Porównanie rynku - dlaczego " + best["nazwa"],
+                   f"Policzyliśmy tę samą ochronę w: {sprawdzone}. Poniżej rekomendacja i najlepsze, co dało się zrobić gdzie indziej.")
+        rows = [["Osoba / towarzystwo", "Choroby", "Uszczerbek", "Życie", "Ochrona", "Składka / mies.", "Wobec rekomendacji"]]
+        marks = []
+        for r in best["rynek"]:
+            rows.append([f"{r['kto']} — z analizy", *(R.money(r["cel"][k]) if r["cel"].get(k) else "—" for k in ("pz", "tu", "zycie")),
+                         "100%", "", ""])
+            marks.append(len(rows) - 1)
+            w = r["wybrane"]
+            rows.append(["   ★ " + w["nazwa"], *(R.money(w["ma"][k]) for k in ("pz", "tu", "zycie")), f"{w['procent']}%",
+                         R.money(w["skladka"]), "rekomendacja"])
+            for x in r["inne"]:
+                if "skladka" not in x:
+                    rows.append(["   " + x["nazwa"], "", "", "", "", "", x["uwaga"]])
+                    continue
+                rows.append(["   " + x["nazwa"], *(R.money(x["ma"][k]) for k in ("pz", "tu", "zycie")), f"{x['procent']}%",
+                             R.money(x["skladka"]), x["uwaga"]])
+        t = table(sl, rows, Inches(0.25), Inches(1.05), Inches(9.4), [0.25, 0.11, 0.11, 0.11, 0.08, 0.12, 0.22],
+                  8.5 if len(rows) < 12 else 7.5)
+        for i in marks:
+            for j in range(len(rows[0])):
+                c = t.cell(i, j)
+                c.fill.fore_color.rgb = col(LIGHT)
+                c.text_frame.paragraphs[0].font.bold = True
+                c.text_frame.paragraphs[0].font.color.rgb = col(NAVY)
+
     # 4. wycinki z kalkulacji (2.45.6): jedna polisa — opis z lewej, wycinek z prawej; kilka polis w wariancie (2–4) — wszystkie
     #    wycinki danej osoby na JEDNYM slajdzie obok siebie (Leadenhall bez PDF — ramka z sumą, okresem i składką).
     from PIL import Image

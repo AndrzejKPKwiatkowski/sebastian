@@ -34,6 +34,28 @@ window.scalc = async (id, dob, age) => {
   if (!n.Participants || !n.InsuredPersons) throw new Error('Simplea: przeliczenie zwróciło coś innego niż kalkulację: ' + t.slice(0, 200));
   window.__last = n; return {wiek: n.Participants[0].Identification.CurrentAge, ...ssum(n)};
 };
+// 2.45.10 (RODO): nazwa kalkulacji i dane osoby z szablonu idą na PDF — przed wydrukiem podmieniamy je na bieżącego klienta.
+// Nazwa: pola tekstowe „…Name/Title/Description/Label” poza osobami i produktem; osoba: imię/nazwisko w Participants i InsuredPersons.
+const NAZWA_POLA = /^(name|title|nazwa)$|^(calculation|online|policy|offer|illustration|model|quote|simulation)\w*(name|title|description|label)$/i;
+const NIE_RUSZAJ = /product|tariff|agent|company|currency|status|type|code|city|street|country|bank|channel|partner|rider|protection|group/i;
+const OSOBA_IMIE = /^(firstname|givenname|name1|imie)$/i, OSOBA_NAZW = /^(lastname|surname|familyname|name2|nazwisko)$/i;
+window.srename = (name, fn, ln) => {
+  const zm = [], tekst = [];
+  const walk = (o, path, osoba) => {
+    if (!o || typeof o !== 'object') return;
+    for (const [k, v] of Object.entries(o)) {
+      const pth = path + '.' + k, os = osoba || /^(Participants|InsuredPersons|Policyholder|PolicyHolder|Insured)/.test(k);
+      if (typeof v === 'string') {
+        if (os && OSOBA_IMIE.test(k) && v) { o[k] = fn; zm.push(pth); }
+        else if (os && OSOBA_NAZW.test(k) && v) { o[k] = ln; zm.push(pth); }
+        else if (!os && NAZWA_POLA.test(k) && !NIE_RUSZAJ.test(path + k) && !/\.\d+(\.|$)/.test(pth) && pth.split('.').length <= 3 && v.length >= 2) { o[k] = name; zm.push(pth); }
+        else if (!os && /[a-ząćęłńóśźż]{3}/i.test(v) && v.length < 120 && tekst.length < 20) tekst.push(pth + '=' + v.slice(0, 40));
+      } else if (v && typeof v === 'object') walk(v, pth, os);
+    }
+  };
+  walk(window.__last, '', false);
+  return {zmienione: zm, inne_teksty: zm.some(x => !/Participants|Insured|Policyholder|PolicyHolder/.test(x)) ? [] : tekst};
+};
 window.spdf = async () => {
   const r = await fetch(API + 'documents/get-illustration-document', {method: 'POST', headers: SH(), body: JSON.stringify({jsonOnlineModel: JSON.stringify(__last)})});
   return __pdf(r);
