@@ -689,7 +689,7 @@ class WartaScript(unittest.TestCase):
 
     PZR = "Poważne zachorowanie ubezpieczonego - wariant rozszerzony - katalog A"
     TU = "Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku"
-    POW = "Poważne uszkodzenie ciała ubezpieczonego w wyniku wypadku"
+    POW = "Powstanie znacznego trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku"   # nazwa z eAgenta (06.12)
     SZP_CH = "Pobyt ubezpieczonego w szpitalu w wyniku choroby"          # 2.45.4: znika po wyłączeniu „Pobytu w szpitalu” (jak w eAgencie)
     HIDE = "[...document.querySelectorAll('tr')].filter(r => r.cells[0].innerText.startsWith('Pobyt ubezpieczonego w szpitalu w wyniku')).forEach(r => r.remove())"
 
@@ -705,7 +705,8 @@ class WartaScript(unittest.TestCase):
                 '<tr><td>Śmierć ubezpieczonego</td><td></td><td><input type="text" value="100 000"></td></tr>'
                 + row("Śmierć ubezpieczonego w wyniku wypadku", True) + row(self.PZR, False) + row(self.TU, False)
                 + row("Leczenie specjalistyczne ubezpieczonego", True, "10 000") + row("Pobyt ubezpieczonego w szpitalu", True, "100", self.HIDE)
-                + row(self.SZP_CH, True, "50") + row(self.POW, False) + "</table></body></html>")
+                + row(self.SZP_CH, True, "50") + row(self.POW, False)
+                + row("Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku dla aktywnych", True) + "</table></body></html>")
 
     def test_wconf_switches_off_extras_and_caps_tu(self):
         try:
@@ -730,7 +731,8 @@ class WartaScript(unittest.TestCase):
             self.assertNotIn("Leczenie specjalistyczne ubezpieczonego", on)
             self.assertNotIn("Pobyt ubezpieczonego w szpitalu", on)
             self.assertNotIn("Śmierć ubezpieczonego w wyniku wypadku", on)
-            self.assertEqual((on[self.PZR], on[self.TU], on[self.POW]), ("100000", "100000", "50000"))
+            self.assertNotIn("Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku dla aktywnych"[:80], on)   # dodatek wyłączony
+            self.assertEqual((on[self.PZR], on[self.TU], on[self.POW[:80]]), ("100000", "100000", "50000"))
             self.assertEqual(L.warta_price(res)[0], 148.82)
             page.set_content(self.page_html())                                       # szpital w dodatkowych ryzykach — zostaje
             page.add_script_tag(content=PB.script("warta"))

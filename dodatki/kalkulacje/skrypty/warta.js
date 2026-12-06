@@ -49,7 +49,8 @@ const TU = 'Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wy
 // c = {years, life, pz, tu, szpital}; wyłącza śmierć NW i dodatki spoza analizy (leczenie specjalistyczne, szpital…), włącza PZ
 // rozszerzony i uszczerbek. Uszczerbek w Warcie maks. 100 000 zł — wyżej: „poważne uszczerbki” na nadwyżkę ponad 100 000 zł z analizy (2.45.2).
 const TU_MAX = 100000;
-const POW = /poważn\S*\s.*(uszczerb|uszkodz)|(uszczerb|uszkodz).*poważn/i;
+// 2.45.8: w eAgencie to „Powstanie znacznego trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku” (dziennik 06.12)
+const POW = /(poważn|znaczn)\S*\s.*(uszczerb|uszkodz)|(uszczerb|uszkodz).*(poważn|znaczn)/i;
 const wlabels = () => { const t = wtable(); return t ? [...t.rows].filter(r => r.cells.length === 3).map(r => r.cells[0].innerText.split('\n')[0].trim()) : []; };
 window.wconf = async c => {
   // 2.45.6: po przeładowaniu tabela wariantów dochodzi z opóźnieniem — czekam do 30 s; gdy jej brak, pokazuję, co widać
@@ -60,7 +61,7 @@ window.wconf = async c => {
     (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 700));
   await wsetR('Okres ubezpieczenia umowy podstawowej', 'number:' + c.years); await wsetR('Śmierć ubezpieczonego', String(c.life));
   if (wcheck('Śmierć ubezpieczonego w wyniku wypadku')[1]) await wtoggle('Śmierć ubezpieczonego w wyniku wypadku', 1);
-  const pow = wlabels().find(l => POW.test(l) && l !== TU);
+  const pow = wlabels().find(l => POW.test(l) && l !== TU && !/dla aktywnych/i.test(l));
   const keep = l => l === PZR || l === TU || /^Śmierć ubezpieczonego$/.test(l) || (c.szpital && /szpital/i.test(l)) || (pow && l === pow && c.tu > TU_MAX);
   // Wyłączenie wiersza potrafi schować/przebudować inne (np. szpital w wyniku choroby znika razem z „pobytem w szpitalu”),
   // więc po każdym kliknięciu czytam listę od nowa i pomijam wiersze, których już nie ma (2.45.4).
