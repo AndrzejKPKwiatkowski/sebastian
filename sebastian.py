@@ -328,14 +328,28 @@ def panel_hosty():
     return hosty
 
 
+PANEL_ZAPAMIETAJ_DNI=180
+
+def panel_gen():
+    """2.45.9: numer „pokolenia” zaufanych urządzeń; zmiana (panel-wyloguj-wszystkie) wylogowuje wszystkie przeglądarki."""
+    p=DATA/'panel_urzadzenia.gen'
+    if not p.exists(): p.write_text(secrets.token_hex(8))
+    return p.read_text().strip()
+
+def panel_wyloguj_wszystkie():
+    (DATA/'panel_urzadzenia.gen').write_text(secrets.token_hex(8))
+    print('Wylogowano wszystkie przeglądarki z panelu. Przy następnym wejściu trzeba wkleić klucz z data/panel.token.')
+
 def make_app():
     from flask import Flask,request,session,redirect,render_template,abort
     app=Flask(__name__); app.secret_key=(DATA/'session.key').read_text()
-    app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict',MAX_CONTENT_LENGTH=6*1024*1024)
+    app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict',MAX_CONTENT_LENGTH=6*1024*1024,
+                      PERMANENT_SESSION_LIFETIME=dt.timedelta(days=PANEL_ZAPAMIETAJ_DNI))
     @app.before_request
     def protect():
         if request.host not in panel_hosty(): abort(403)
         if request.endpoint=='login': return
+        if session.get('ok') and session.get('gen')!=panel_gen(): session.clear()   # 2.45.9: „wyloguj wszystkie urządzenia”
         if not session.get('ok'): return redirect('/login')
         if request.endpoint in ('docs_upload','pamiec_wgraj','porownania_nowa','porownania_wycena','porownania_owu'): request.max_content_length=4*1024**3   # duże skany (Dokumenty), eksporty czatów (Pamięć), polisy i OWU (Porównania)
         if request.method=='POST' and not secrets.compare_digest(request.form.get('csrf',''),session.get('csrf','!')): abort(403)
@@ -348,7 +362,9 @@ def make_app():
         error=''
         if request.method=='POST':
             if secrets.compare_digest(request.form.get('token',''),(DATA/'panel.token').read_text().strip()):
-                session.clear(); session.update(ok=True,csrf=secrets.token_urlsafe(32)); return redirect('/')
+                session.clear(); session.update(ok=True,csrf=secrets.token_urlsafe(32),gen=panel_gen())
+                session.permanent=bool(request.form.get('zapamietaj'))   # 2.45.9: zaufane urządzenie — bez klucza przez 180 dni
+                return redirect('/')
             time.sleep(.4); error='Niepoprawny klucz.'
         return render_template('login.html',error=error)
     @app.route('/')
@@ -507,6 +523,7 @@ def wa_command(args):
     elif cmd=='wa-watch': W.cmd_watch(args.action,args.kod,args.godzin,args.numer)
     elif cmd=='wa-user': W.cmd_user(args.action,args.phone,args.imie,args.wolacz,args.kto,args.przeglad,args.glos,args.dostep)
     elif cmd=='wa-pomysly': W.cmd_ideas()
+    elif cmd=='panel-wyloguj-wszystkie': panel_wyloguj_wszystkie()
     elif cmd in ('dodatki','dodatek'):
         import dodatki_host as DH
         DH.bind(W)
@@ -589,6 +606,7 @@ def main():
     a=sp.add_parser('wa-voice'); a.add_argument('name',nargs='?',default=None)
     a=sp.add_parser('wa-watch'); a.add_argument('action',nargs='?',default='status',choices=['status','login','podsumowanie','ludzie','off','on','usun']); a.add_argument('--kod',action='store_true'); a.add_argument('--godzin',type=int,default=24); a.add_argument('--numer',default='')
     sp.add_parser('wa-pomysly')
+    sp.add_parser('panel-wyloguj-wszystkie',help='Wylogowuje z panelu wszystkie zapamiętane przeglądarki (np. po zgubieniu laptopa).')
     a=sp.add_parser('dodatki'); a.add_argument('akcja',nargs='?',default='lista',choices=['lista','wlacz','wylacz']); a.add_argument('id',nargs='?')
     a=sp.add_parser('dodatek'); a.add_argument('id'); a.add_argument('polecenie',nargs='?',default=''); a.add_argument('reszta',nargs=argparse.REMAINDER)
     a=sp.add_parser('wa-user'); a.add_argument('action',nargs='?',default='lista',choices=['lista','dodaj','usun']); a.add_argument('phone',nargs='?')
