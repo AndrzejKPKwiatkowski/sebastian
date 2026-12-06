@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.9 — zapamiętane urządzenie w panelu
+
+- `test_panel_logowanie` — „Zapamiętaj” daje trwałe ciasteczko, bez zaznaczenia — sesyjne; `panel-wyloguj-wszystkie` wylogowuje; zły klucz nie wpuszcza.
+
 ## 2.45.8 — Warta: znaczny uszczerbek
 
 - `test_kalkulacje.WartaScript` — atrapa z prawdziwymi nazwami wierszy eAgenta: „znaczny trwały uszczerbek” dostaje nadwyżkę ponad 100 000, „… dla aktywnych” wyłączony.
