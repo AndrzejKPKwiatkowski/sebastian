@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.7 — Warta: kody D…, powrót na kalkulację
+
+- `test_kalkulacje.JobModel.test_warta_kody_nie_tylko_P` — odpowiedź słownika z dziennika (D22, D7), model wybiera D22.
+- `test_kalkulacje.JobModel.test_strona_kalkulatora` — start /life/ ≠ adres kalkulacji z #…
+
 ## 2.45.6 — kilka polis na jednym slajdzie
 
 - `test_kalkulacje.EndToEnd.test_slides_combine_policies_on_one_slide` — wariant Rozszerzony (Vie na Życie + Simplea + Leadenhall): jeden slajd na osobę, co najmniej dwa wycinki obok siebie.

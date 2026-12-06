@@ -149,11 +149,20 @@ class Driver:
             page = self._vienna_salsa(b, page, url)
         else:
             self._login(pid, page, url)
-        if url.split("#")[0] not in page.url:
+        if not self._at(page, url, strict=(pid == "warta")):   # 2.45.6: po logowaniu Warta ląduje na /life/ (start) — adres z „#…” też się liczy
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             self._settle(page)
         self.inject(pid)
         return page
+
+    @staticmethod
+    def _at(page, url, strict=True):
+        """Czy strona jest pod adresem kalkulatora — razem z częścią po „#” (Warta to aplikacja z trasami po #)."""
+        cur, want = (page.url or "").rstrip("/"), url.rstrip("/")
+        if "#" in want:
+            return cur.split("#")[0].rstrip("/") == want.split("#")[0].rstrip("/") and cur.split("#", 1)[-1].startswith(want.split("#", 1)[1]) \
+                if "#" in cur else False
+        return want in cur if strict else want.split("?")[0] in cur
 
     def _on_salsa(self, page):
         """W Salsie = adres Salsy, bez pola hasła i bez przycisków „Zaloguj” (ekran wyboru logowania ma zwykły adres Salsy)."""
@@ -262,6 +271,11 @@ class Driver:
         page = self.pages[pid]
         page.reload(wait_until="domcontentloaded", timeout=90000)
         self._settle(page, 4000)
+        url = (self.urls or {}).get(pid)
+        if pid == "warta" and url and not self._at(page, url):   # przeładowanie wyrzuciło na start — wracam do kalkulacji
+            self.log(f"warta: po przeładowaniu strona {page.url[:80]} — wracam do kalkulacji")
+            page.goto(url, wait_until="domcontentloaded", timeout=90000)
+            self._settle(page, 4000)
         self.inject(pid)
 
     def setvar(self, name, value, pid=None):
