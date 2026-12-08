@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.13 — pojedyncze godziny w grafiku gwaranta
+
+- `test_gwaranci.Godziny24513` — wyłączona półgodzina 10:30–11:00: 10:30 i godzina od 10:00 niedostępne, 10:00 (30 min) i 11:00 dostępne.
+- `test_gwaranci.Panel.test_panel_grafik` — rozwijany dzień z półgodzinnymi przyciskami.
+
 ## 2.45.12 — grafik gwaranta i wyłączanie terminów
 
 - `test_gwaranci.Grafik24512` — grafik następnego tygodnia, wyłączenie okna i całego dnia (adepci ich nie widzą), przywrócenie.

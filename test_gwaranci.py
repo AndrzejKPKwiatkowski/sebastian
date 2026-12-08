@@ -252,6 +252,24 @@ class Grafik24512(Base):
         self.assertIn(kuba, ids(at(MON, 10)))
 
 
+class Godziny24513(Base):
+    """2.45.13 — rozwinięty dzień: gwarant wyłącza pojedyncze półgodziny."""
+
+    def test_pojedyncza_godzina(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 5)
+        at = lambda h, m=0: dt.datetime.combine(MON, dt.time(h, m), TZ)
+        ids = lambda t, mins=30: [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates("beata-klon", t, mins)]
+        okno = R.schedule(self.c, kuba, 1, NOW)["dni"][0]["okna"][0]
+        self.assertEqual([x["od"].strftime("%H:%M") for x in okno["sloty"]], ["10:00", "10:30", "11:00", "11:30"])
+        R.toggle_block(self.c, kuba, okno["sloty"][1]["od"], okno["sloty"][1]["do"], NOW)      # 10:30–11:00 nie mogę
+        self.assertNotIn(kuba, ids(at(10, 30)))
+        self.assertNotIn(kuba, ids(at(10), 60))                                  # godzina zachodzi na 10:30 — też nie
+        self.assertIn(kuba, ids(at(10)))
+        self.assertIn(kuba, ids(at(11), 60))
+        sl = R.schedule(self.c, kuba, 1, NOW)["dni"][0]["okna"][0]["sloty"]
+        self.assertEqual([(x["wlasny"], x["niedostepny"]) for x in sl], [(False, False), (True, True), (False, False), (False, False)])
+
+
 class Panel(Base):
     def setUp(self):
         super().setUp()
@@ -313,13 +331,16 @@ class Panel(Base):
         html = self.app.get("/gwarant?tydzien=1").get_data(as_text=True)
         self.assertIn("Twój grafik", html)
         self.assertIn("10:00–12:00", html)
+        self.assertIn("Rozwiń i wybierz godziny", html)
+        self.assertIn("10:30–11:00", html)                                       # półgodzinne przyciski po rozwinięciu
         m = re.search(r'name="od" value="([^"]+T10:00[^"]*)"><input type="hidden" name="do" value="([^"]+)"', html)
         self.assertTrue(m)
         tok = self.csrf("/gwarant")
         r = self.app.post("/gwarant/wylacz", data={"csrf": tok, "tydzien": "1", "od": m.group(1), "do": m.group(2)})
         self.assertIn("tydzien=1", r.headers["Location"])
         self.assertEqual(len(R.guarantor(self.c, kuba)["wylaczone"]), 1)
-        self.assertIn("niedostępny", self.app.get("/gwarant?tydzien=1").get_data(as_text=True))
+        html = self.app.get("/gwarant?tydzien=1").get_data(as_text=True)
+        self.assertIn("niedostępny", html)
 
     def test_onboarding_gwaranta(self):
         self.login("Wiktor Buk")
