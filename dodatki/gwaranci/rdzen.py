@@ -1013,11 +1013,10 @@ def book(c, settings, a, typ, start, place="online", place_text="", note="", whe
 
 # ================================================================ awaryjne umówienie (2.45.14)
 
-def emergency_candidates(c, settings, a, start, minutes, n=None):
+def emergency_candidates(c, settings, a, start, minutes, n=0):
     """Gwaranci najlepiej dopasowani wg struktury (jak przy zwykłym przydziale), choć w tym terminie formalnie nie mają czasu:
     pomijam tylko tych na urlopie, z już umówionym spotkaniem w tym czasie albo z terminem świadomie wyłączonym w grafiku."""
     ppl = people(c)
-    n = n or int(settings.get("awaryjne_ile", 3))
     end = start + dt.timedelta(minutes=minutes)
     out = []
     for p, gw in ready_guarantors(c).items():
@@ -1028,7 +1027,7 @@ def emergency_candidates(c, settings, a, start, minutes, n=None):
         n_tyg, mins = week_load(c, p, start)
         out.append({"gwarant": p, "poziom": tier(ppl, p, a), "minuty_tyg": mins})
     out.sort(key=lambda x: (x["poziom"], x["minuty_tyg"], ppl[x["gwarant"]]["imie_nazwisko"]))
-    return out[:n]
+    return out[:n] if n else out                               # n=0 — cała kolejka (do dopraszania po „Nie”)
 
 
 def emergency(c, eid):

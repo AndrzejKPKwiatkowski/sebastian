@@ -1,5 +1,5 @@
 """Gwaranci — przebieg rezerwacji: maile z zaproszeniem, decyzje gwaranta, przypomnienia, powiadomienia dla właściciela."""
-import contextlib, datetime as dt
+import contextlib, datetime as dt, re
 
 from . import rdzen as R
 
@@ -326,56 +326,86 @@ def send_account_link(ctx, c, p, mail, when=None):
         return str(e)[:300]
 
 
-# ================================================================ awaryjne umówienie (2.45.14)
+# ================================================================ awaryjne umówienie (2.45.14, kaskada 2.45.15)
+
+def _emergency_invite(ctx, c, e, a, gid, url):
+    """Jeden mail „Ktoś Cię bardzo potrzebuje” z szybkimi przyciskami Tak / Nie. Zwraca True, gdy wyszedł (albo czeka w kolejce)."""
+    import secrets
+    g = R.people(c)[gid]
+    tok = secrets.token_urlsafe(18)
+    c.execute("INSERT INTO awaryjne_linki(token,prosba,gwarant) VALUES(?,?,?)", (tok, e["id"], gid))
+    c.commit()
+    b = R.emergency_as_booking(e, gid)
+    first = g["imie_nazwisko"].split()[0]
+    why = f" Od adepta: „{e['notatka']}”." if e["notatka"] else ""
+    err = R.send_or_queue(ctx, c, g.get("email", ""), f"Pilne: {a['imie_nazwisko']} potrzebuje gwaranta — {_when(b)}",
+                          f"Hej {first}!\n\n{a['imie_nazwisko']} bardzo potrzebuje spotkania gwaranckiego, a w tym terminie nikt nie ma wolnego. "
+                          f"Wiem, że formalnie nie masz wtedy czasu — może jednak dasz radę?{why}\n\n" + R.description(ctx, c, b)
+                          + f"\n\nTAK, mogę: {url}/awaryjne/{tok}/tak\nNIE, nie dam rady: {url}/awaryjne/{tok}/nie\n",
+                          html=R.html_mail("Ktoś Cię bardzo potrzebuje",
+                                           f"Hej {first}! <b>{a['imie_nazwisko']}</b> bardzo potrzebuje spotkania gwaranckiego, a w tym terminie "
+                                           "nikt nie ma wolnego. Wiem, że formalnie nie masz wtedy czasu — <b>może jednak dasz radę?</b> "
+                                           "Odpowiedz jednym kliknięciem.",
+                                           _rows(c, b),
+                                           [("TAK — mogę", f"{url}/awaryjne/{tok}/tak"), ("NIE — nie dam rady", f"{url}/awaryjne/{tok}/nie")]
+                                           + R.calendar_buttons(ctx, c, b, url, tok),
+                                           "Spotkanie dostaje pierwsza osoba, która odpowie TAK. Adept od razu dostaje informację o Twojej odpowiedzi."),
+                          ics=R._event_ics(ctx, c, b, method="PUBLISH"), method="PUBLISH")
+    return not err or "kolejce" in err
+
+
+def _invite_next(ctx, c, e, a, url, n=1):
+    """Dopraszam kolejnych z kolejki (najlepiej dopasowani, jeszcze niepytani). Zwraca listę zaproszonych."""
+    asked = {r[0] for r in c.execute("SELECT gwarant FROM awaryjne_linki WHERE prosba=?", (e["id"],))}
+    ppl = R.people(c)
+    out = []
+    for k in R.emergency_candidates(c, ctx.settings(), e["adept"], R.parse(e["start"]), e["minuty"]):
+        if len(out) >= n:
+            break
+        if k["gwarant"] in asked or not ppl[k["gwarant"]].get("email"):
+            continue
+        if _emergency_invite(ctx, c, e, a, k["gwarant"], url):
+            out.append(ppl[k["gwarant"]]["imie_nazwisko"])
+    return out
+
 
 def emergency_request(ctx, c, a, typ, start, place="online", place_text="", note="", when=None):
-    """Adept potrzebuje terminu, którego nikt nie ma wolnego: prośba do najlepiej dopasowanych gwarantów.
-    Pierwszy, który kliknie „Mogę”, dostaje spotkanie (od razu potwierdzone). Zwraca (prośba, lista gwarantów)."""
+    """Adept potrzebuje terminu, którego nikt nie ma wolnego. System sam wybiera najlepiej dopasowanych gwarantów
+    (`awaryjne_ile`, domyślnie 5) i pisze do nich; każde „Nie” → kolejny gwarant z kolejki. Zwraca (prośba, lista gwarantów)."""
     import secrets
     when = when or R.now(ctx)
     st = ctx.settings()
     minutes = R.TYPES[typ][1]
-    cand = R.emergency_candidates(c, st, a["id"], start, minutes)
-    if not cand:
+    if not R.emergency_candidates(c, st, a["id"], start, minutes):
         raise ValueError("Nie mam w tym terminie żadnego gwaranta, do którego mógłbym napisać (urlopy albo spotkania). Wybierz inną godzinę.")
     cur = c.execute("INSERT INTO awaryjne(adept,typ,start,minuty,miejsce,miejsce_opis,notatka,uid,utworzono) VALUES(?,?,?,?,?,?,?,?,?)",
                     (a["id"], typ, R.iso(start), minutes, place, place_text.strip()[:200], note.strip()[:500],
                      f"gwaranci-{secrets.token_hex(8)}@sebastian", when.isoformat(timespec="seconds")))
     c.commit()
     e = R.emergency(c, cur.lastrowid)
-    ppl = R.people(c)
-    url = base_url(ctx, c)
-    sent = []
-    for k in cand:
-        g = ppl[k["gwarant"]]
-        tok = secrets.token_urlsafe(18)
-        c.execute("INSERT INTO awaryjne_linki(token,prosba,gwarant) VALUES(?,?,?)", (tok, e["id"], g["id"]))
+    sent = _invite_next(ctx, c, e, a, base_url(ctx, c), int(st.get("awaryjne_ile", 5)))
+    if not sent:
+        c.execute("UPDATE awaryjne SET status='bez_gwaranta' WHERE id=?", (e["id"],))
         c.commit()
-        b = R.emergency_as_booking(e, g["id"])
-        first = g["imie_nazwisko"].split()[0]
-        why = f" Od adepta: „{e['notatka']}”." if e["notatka"] else ""
-        with contextlib.suppress(Exception):
-            R.send_or_queue(ctx, c, g["email"], f"Pilne: {a['imie_nazwisko']} potrzebuje gwaranta — {_when(b)}",
-                            f"Hej {first}!\n\n{a['imie_nazwisko']} bardzo potrzebuje spotkania gwaranckiego, a w tym terminie nikt nie ma wolnego. "
-                            f"Wiem, że formalnie nie masz wtedy czasu — może jednak dasz radę?{why}\n\n" + R.description(ctx, c, b)
-                            + f"\n\nMogę: {url}/awaryjne/{tok}/tak\nNie dam rady: {url}/awaryjne/{tok}/nie\n",
-                            html=R.html_mail("Ktoś Cię bardzo potrzebuje",
-                                             f"Hej {first}! <b>{a['imie_nazwisko']}</b> bardzo potrzebuje spotkania gwaranckiego, a w tym terminie "
-                                             "nikt nie ma wolnego. Wiem, że formalnie nie masz wtedy czasu — <b>może jednak dasz radę?</b>",
-                                             _rows(c, b),
-                                             [("Mogę — biorę to spotkanie", f"{url}/awaryjne/{tok}/tak"), ("Nie dam rady", f"{url}/awaryjne/{tok}/nie")]
-                                             + R.calendar_buttons(ctx, c, b, url, tok),
-                                             f"Prośba poszła do najlepiej dopasowanych gwarantów (łącznie: {len(cand)}) — spotkanie dostaje pierwsza osoba, "
-                                             "która kliknie „Mogę”. Wpis do kalendarza: przycisk powyżej albo plik z załącznika."),
-                            ics=R._event_ics(ctx, c, b, method="PUBLISH"), method="PUBLISH")
-            sent.append(g["imie_nazwisko"])
-    notify_owner(ctx, f"🆘 Gwaranci: awaryjna prośba — {a['imie_nazwisko']} · {R.TYPES[typ][0]} · {_when(R.emergency_as_booking(e, cand[0]['gwarant']))}. "
-                 f"Napisałem do: {', '.join(sent) or '— (mail nie wyszedł)'}.", "awaryjne")
+        raise ValueError("Nie udało się wysłać prośby do żadnego gwaranta (brak maili). Zadzwoń proszę do swojego menedżera.")
+    notify_owner(ctx, f"🆘 Gwaranci: awaryjna prośba — {a['imie_nazwisko']} · {R.TYPES[typ][0]} · {_when(R.emergency_as_booking(e, ''))}. "
+                 f"Napisałem do: {', '.join(sent)}.", "awaryjne")
     return e, sent
 
 
+def _tell_adept(ctx, c, e, a, subject, intro, buttons=(), outro=""):
+    if not a.get("email"):
+        return
+    b = R.emergency_as_booking(e, "")
+    rows = [("Spotkanie", f"{R.TYPES[b['typ']][0]} · {R.dur(b['minuty'])}"), ("Kiedy", _when(b)), ("Gdzie", R.place_label(b))]
+    with contextlib.suppress(Exception):
+        R.send_mail(ctx, c, a["email"], subject, re.sub(r"<[^>]+>", "", intro) + "\n\n" + "\n".join(f"{k}: {v}" for k, v in rows),
+                    html=R.html_mail(subject, intro, rows, buttons, outro))
+
+
 def emergency_answer(ctx, c, tok, yes, when=None):
-    """Odpowiedź gwaranta na prośbę awaryjną. Zwraca (tytuł, tekst) do pokazania."""
+    """Odpowiedź gwaranta na prośbę awaryjną. Adept po każdej odpowiedzi dostaje maila: kto może / kto nie.
+    „Nie” → prośba idzie do kolejnego gwaranta. Gdy nikt nie może — adept: pilnie zadzwoń do menedżera. Zwraca (tytuł, tekst)."""
     when = when or R.now(ctx)
     ln = R.emergency_link(c, tok)
     e = R.emergency(c, ln["prosba"]) if ln else None
@@ -383,6 +413,7 @@ def emergency_answer(ctx, c, tok, yes, when=None):
         return "Ten link nie działa", "Nie znalazłem tej prośby."
     ppl = R.people(c)
     a, g = ppl.get(e["adept"], {}), ppl.get(ln["gwarant"], {})
+    url = base_url(ctx, c)
     if e["status"] == "przyjeta":
         b = R.booking(c, e["rezerwacja"]) or {}
         kto = ppl.get(b.get("gwarant", ""), {}).get("imie_nazwisko", "inny gwarant")
@@ -390,27 +421,34 @@ def emergency_answer(ctx, c, tok, yes, when=None):
                                                 "To spotkanie jest już Twoje i potwierdzone. ") + "Dzięki, że chciałeś/chciałaś pomóc!"
     if e["status"] != "otwarta" or R.parse(e["start"]) <= when:
         return "Prośba nieaktualna", "Ten termin już minął albo prośba została zamknięta."
+    if ln["odpowiedz"]:
+        return "Już zapisane", "Twoja odpowiedź jest już zapisana — dziękujemy!"
     c.execute("UPDATE awaryjne_linki SET odpowiedz=? WHERE token=?", ("tak" if yes else "nie", tok))
     c.commit()
     if not yes:
+        nxt = _invite_next(ctx, c, e, a, url, 1)
         left = c.execute("SELECT COUNT(*) FROM awaryjne_linki WHERE prosba=? AND odpowiedz=''", (e["id"],)).fetchone()[0]
-        if not left:
-            c.execute("UPDATE awaryjne SET status='bez_gwaranta' WHERE id=?", (e["id"],))
-            c.commit()
-            if a.get("email"):
-                with contextlib.suppress(Exception):
-                    R.send_mail(ctx, c, a["email"], "Awaryjne spotkanie — niestety nikt nie da rady",
-                                f"Gwaranci, do których napisałem, nie mogą w tym terminie ({_when(R.emergency_as_booking(e, ln['gwarant']))}). "
-                                f"Spróbuj proszę innej godziny: {base_url(ctx, c)}/rezerwuj/awaryjne",
-                                html=R.html_mail("Niestety nikt nie da rady", "Gwaranci, do których napisałem, nie mogą w tym terminie. "
-                                                 "Spróbuj proszę innej godziny — albo wybierz wolny termin z kalendarza.",
-                                                 _rows(c, R.emergency_as_booking(e, ln["gwarant"]))[:3],
-                                                 [("Inny termin awaryjnie", f"{base_url(ctx, c)}/rezerwuj/awaryjne"),
-                                                  ("Wolne terminy", f"{base_url(ctx, c)}/rezerwuj")]))
-            notify_owner(ctx, f"🆘❌ Gwaranci: nikt nie może na awaryjną prośbę {a.get('imie_nazwisko', '?')} "
-                         f"({_when(R.emergency_as_booking(e, ln['gwarant']))}).", "awaryjne")
-        return "Zapisane", "Dzięki za odpowiedź — zapytałem też innych gwarantów."
-    # „Mogę”: spotkanie dla tego gwaranta, od razu potwierdzone (zaproszenia i wpisy do kalendarzy jak przy akceptacji)
+        if left:
+            _tell_adept(ctx, c, e, a, f"Awaryjne spotkanie: {g.get('imie_nazwisko', 'gwarant')} nie może",
+                        f"<b>{g.get('imie_nazwisko', 'Gwarant')}</b> odpowiedział(a), że <b>nie może</b> w tym terminie. "
+                        + (f"Pytam kolejną osobę: <b>{nxt[0]}</b>. " if nxt else "")
+                        + f"Czekam jeszcze na odpowiedź {left} {'gwaranta' if left == 1 else 'gwarantów'} — dam znać od razu.")
+            return "Zapisane", "Dzięki za odpowiedź — pytam kolejnego gwaranta."
+        # wszyscy się wypowiedzieli i nikt nie może
+        c.execute("UPDATE awaryjne SET status='bez_gwaranta' WHERE id=?", (e["id"],))
+        c.commit()
+        boss = ppl.get(R.nearest_manager(ppl, e["adept"]), {})
+        kogo = boss.get("imie_nazwisko", "swojego menedżera")
+        tel = f" (tel. {boss['telefon']})" if boss.get("telefon") else ""
+        asked = c.execute("SELECT COUNT(*) FROM awaryjne_linki WHERE prosba=?", (e["id"],)).fetchone()[0]
+        _tell_adept(ctx, c, e, a, "PILNE: nikt z gwarantów nie może — zadzwoń do menedżera",
+                    f"Zapytałem wszystkich dopasowanych gwarantów ({asked}) i <b>nikt nie może</b> w tym terminie. "
+                    f"<b>Pilnie zadzwoń do {kogo}{tel}</b> i powiedz, że nikt z gwarantów nie może — razem znajdziecie rozwiązanie.",
+                    [("Wolne terminy", f"{url}/rezerwuj")])
+        notify_owner(ctx, f"🆘❌ Gwaranci: nikt nie może na awaryjną prośbę {a.get('imie_nazwisko', '?')} "
+                     f"({_when(R.emergency_as_booking(e, ln['gwarant']))}) — zapytałem {asked} os. Adept ma zadzwonić do: {kogo}.", "awaryjne")
+        return "Zapisane", "Dzięki za odpowiedź."
+    # „TAK”: spotkanie dla tego gwaranta, od razu potwierdzone (zaproszenia i wpisy do kalendarzy jak przy akceptacji)
     import secrets
     cur = c.execute("INSERT INTO rezerwacje(adept,gwarant,typ,start,minuty,miejsce,miejsce_opis,notatka,status,poziom,kategoria,token,uid,"
                     "utworzono) VALUES(?,?,?,?,?,?,?,?,'czeka',?,?,?,?,?)",
@@ -419,8 +457,8 @@ def emergency_answer(ctx, c, tok, yes, when=None):
                      secrets.token_urlsafe(18), e["uid"], when.isoformat(timespec="seconds")))
     c.execute("UPDATE awaryjne SET status='przyjeta', rezerwacja=? WHERE id=?", (cur.lastrowid, e["id"]))
     c.commit()
-    decide(ctx, c, R.booking(c, cur.lastrowid), True)
-    for r in c.execute("SELECT * FROM awaryjne_linki WHERE prosba=? AND gwarant!=?", (e["id"], g["id"])).fetchall():
+    decide(ctx, c, R.booking(c, cur.lastrowid), True)          # adept: „Potwierdzone: … z <gwarant>” + wpis do kalendarza
+    for r in c.execute("SELECT * FROM awaryjne_linki WHERE prosba=? AND gwarant!=? AND odpowiedz=''", (e["id"], g["id"])).fetchall():
         other = ppl.get(r["gwarant"], {})
         if other.get("email"):                                 # pozostałym: już załatwione, wpis z kalendarza może zniknąć
             with contextlib.suppress(Exception):

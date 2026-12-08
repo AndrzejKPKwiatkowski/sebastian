@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}
 <div class="narrow">
 <h1>Awaryjne umówienie 🆘</h1>
-<p class="sub">Nie ma wolnego gwaranta w terminie, którego bardzo potrzebujesz? Wybierz dowolny dzień i godzinę — Sebastian napisze do najlepiej dopasowanych gwarantów (wg struktury) z prośbą, czy mimo wszystko znajdą czas. Spotkanie dostaje pierwsza osoba, która odpowie „Mogę”.</p>
+<p class="sub">Nie ma wolnego gwaranta w terminie, którego bardzo potrzebujesz? Wybierz dowolny dzień i godzinę — Sebastian sam wybierze 5 najlepiej dopasowanych gwarantów (wg struktury) i zapyta, czy mimo wszystko znajdą czas. Po każdej odpowiedzi dostaniesz maila, kto może, a kto nie. Każde „Nie” — Sebastian pyta kolejnego gwaranta. Spotkanie dostaje pierwsza osoba, która odpowie „Tak”.</p>
 {% if locked %}<div class="err">Rezerwacja czeka na Twojego menedżera ({{ boss.imie_nazwisko }}). Najpierw poproś go o udostępnienie spotkań gwaranckich — <a href="/rezerwuj">wróć do rezerwacji</a>.</div>{% endif %}
 {% if err %}<div class="err">{{ err }}</div>{% endif %}
 {% for e in otwarte %}{% set s = parse(e.start) %}<div class="ok">Czeka na odpowiedź gwarantów: {{ TYPES[e.typ][0] }} · {{ fdate(s) }}, {{ s.strftime('%H:%M') }}. Dostaniesz maila, gdy ktoś przyjmie.</div>{% endfor %}

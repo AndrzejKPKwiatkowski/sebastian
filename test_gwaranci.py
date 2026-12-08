@@ -313,7 +313,31 @@ class Awaryjne24514(Base):
         tok = self.c.execute("SELECT token FROM awaryjne_linki").fetchone()[0]
         PB.emergency_answer(self.ctx, self.c, tok, False, NOW)
         self.assertEqual(R.emergency(self.c, e["id"])["status"], "bez_gwaranta")
-        self.assertTrue(any("nikt nie da rady" in m["subject"] for m in self.mails))
+        last = [m for m in self.mails if m["to"] == "beata-klon@example.com"][-1]
+        self.assertIn("zadzwoń do menedżera", last["subject"])
+        self.assertIn("Pilnie zadzwoń do", last["text"])
+
+    def test_kaskada_po_nie(self):
+        """2.45.15 — każde „Nie”: mail do adepta (kto nie może) i prośba do kolejnego gwaranta z kolejki."""
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        wiktor = self.ready("Wiktor Buk", [[0, 600, 720]], 2)
+        cis = self.ready("Łukasz Cis", [[0, 600, 720]], 2)
+        late = dt.datetime.combine(MON, dt.time(20), TZ)
+        with patch.object(self.ctx, "settings", return_value=dict(self.st, awaryjne_ile=2)):
+            e, sent = PB.emergency_request(self.ctx, self.c, R.person(self.c, "beata-klon"), "usluga", late, when=NOW)
+            self.assertEqual(sent, ["Kuba Dąb", "Wiktor Buk"])
+            tok = lambda gid: self.c.execute("SELECT token FROM awaryjne_linki WHERE gwarant=?", (gid,)).fetchone()[0]
+            PB.emergency_answer(self.ctx, self.c, tok(kuba), False, NOW)
+            info = [m for m in self.mails if m["to"] == "beata-klon@example.com"][-1]
+            self.assertIn("Kuba Dąb nie może", info["subject"])
+            self.assertIn("Pytam kolejną osobę: Łukasz Cis", info["text"])
+            self.assertTrue(any(m["to"] == "lukasz-cis@example.com" and m["subject"].startswith("Pilne:") for m in self.mails))
+            self.assertEqual(PB.emergency_answer(self.ctx, self.c, tok(kuba), True, NOW)[0], "Już zapisane")   # druga odpowiedź się nie liczy
+            PB.emergency_answer(self.ctx, self.c, tok(wiktor), False, NOW)
+            self.assertEqual(R.emergency(self.c, e["id"])["status"], "otwarta")    # Łukasz jeszcze nie odpowiedział
+            PB.emergency_answer(self.ctx, self.c, tok(cis), True, NOW)
+        b = R.booking(self.c, R.emergency(self.c, e["id"])["rezerwacja"])
+        self.assertEqual((b["gwarant"], b["status"]), (cis, "potwierdzone"))
 
     def test_przycisk_kalendarza_w_prosbie(self):
         self.ready("Kuba Dąb", [[0, 600, 720]], 2)
