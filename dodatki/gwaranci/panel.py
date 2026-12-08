@@ -293,8 +293,26 @@ def make_app(ctx):
         ppl = R.people(g.db)
         zespol = R.downline(ppl, g.me["id"])
         inni = sorted((p for p in ppl.values() if p["id"] != g.me["id"]), key=lambda p: p["imie_nazwisko"])
+        try:
+            tydzien = max(0, min(5, int(request.args.get("tydzien", 1))))
+        except ValueError:
+            tydzien = 1
+        grafik = R.schedule(g.db, g.me["id"], tydzien, t, ppl)
         return page("gwarant.html", gw=gw, tab=tab, pending=pending, upcoming=upcoming, past=past, n=n, mins=mins, mx=R.max_limit(g.me),
-                    zespol=zespol, inni=inni, extra_max=R.EXTRA_MAX, err=request.args.get("blad", ""))
+                    zespol=zespol, inni=inni, extra_max=R.EXTRA_MAX, err=request.args.get("blad", ""), grafik=grafik, tydzien=tydzien,
+                    iso=R.iso)
+
+    @app.route("/gwarant/wylacz", methods=["POST"])
+    def wylacz():
+        """2.45.12: gwarant wyłącza (albo przywraca) okno albo cały dzień w swoim grafiku na kolejne tygodnie."""
+        tydzien = request.form.get("tydzien", "1")
+        try:
+            od, do = R.parse(request.form["od"]), R.parse(request.form["do"])
+        except (KeyError, ValueError):
+            return redirect(url_for("gwarant", tydzien=tydzien, blad="Nie rozpoznałem terminu."))
+        if R.guarantor(g.db, g.me["id"]) and od < do and do > now() and (do - od) <= dt.timedelta(days=1):
+            R.toggle_block(g.db, g.me["id"], od, do, now())
+        return redirect(url_for("gwarant", tydzien=tydzien) + "#grafik")
 
     @app.route("/gwarant/dodatkowa", methods=["POST"])
     def dodatkowa():

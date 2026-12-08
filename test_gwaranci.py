@@ -227,6 +227,31 @@ class Dodatkowa24511(Base):
         self.assertEqual(R.downline(R.people(self.c), "kuba-dab").count("beata-klon"), 1)
 
 
+class Grafik24512(Base):
+    """2.45.12 — gwarant widzi grafik na kolejne tygodnie i wyłącza w nim okna albo całe dni."""
+
+    def test_wylaczenie_okna_i_dnia(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720], [0, 900, 1020], [1, 600, 720]], 5)
+        at = lambda d, h: dt.datetime.combine(d, dt.time(h), TZ)
+        ids = lambda t: [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates("beata-klon", t, 30)]
+        tue = MON + dt.timedelta(days=1)
+        self.assertIn(kuba, ids(at(MON, 10)))
+        g = R.schedule(self.c, kuba, 1, NOW)                                       # NOW = sobota, następny tydzień = MON
+        self.assertEqual(g["od"], MON)
+        pon = g["dni"][0]
+        self.assertEqual([(o["od"].hour, o["do"].hour) for o in pon["okna"]], [(10, 12), (15, 17)])
+        self.assertTrue(R.toggle_block(self.c, kuba, pon["okna"][0]["od"], pon["okna"][0]["do"], NOW))
+        self.assertNotIn(kuba, ids(at(MON, 10)))                                   # wyłączone okno — adepci go nie widzą
+        self.assertIn(kuba, ids(at(MON, 15)))                                      # drugie okno tego dnia zostaje
+        self.assertTrue(R.schedule(self.c, kuba, 1, NOW)["dni"][0]["okna"][0]["wylaczone"])
+        wt = R.schedule(self.c, kuba, 1, NOW)["dni"][1]
+        R.toggle_block(self.c, kuba, wt["dzien_od"], wt["dzien_do"], NOW)          # cały wtorek
+        self.assertNotIn(kuba, ids(at(tue, 10)))
+        self.assertTrue(R.schedule(self.c, kuba, 1, NOW)["dni"][1]["caly_wylaczony"])
+        self.assertFalse(R.toggle_block(self.c, kuba, pon["okna"][0]["od"], pon["okna"][0]["do"], NOW))   # przywrócenie
+        self.assertIn(kuba, ids(at(MON, 10)))
+
+
 class Panel(Base):
     def setUp(self):
         super().setUp()
@@ -281,6 +306,20 @@ class Panel(Base):
         self.assertIn("Łukasz Cis", html)
         self.app.post("/gwarant/dodatkowa/usun", data={"csrf": tok, "id": dod[0]["id"]})
         self.assertEqual([e["dla"] for e in R.guarantor(self.c, kuba)["dodatkowa"]], ["lukasz-cis"])
+
+    def test_panel_grafik(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        self.login("Kuba Dąb")
+        html = self.app.get("/gwarant?tydzien=1").get_data(as_text=True)
+        self.assertIn("Twój grafik", html)
+        self.assertIn("10:00–12:00", html)
+        m = re.search(r'name="od" value="([^"]+T10:00[^"]*)"><input type="hidden" name="do" value="([^"]+)"', html)
+        self.assertTrue(m)
+        tok = self.csrf("/gwarant")
+        r = self.app.post("/gwarant/wylacz", data={"csrf": tok, "tydzien": "1", "od": m.group(1), "do": m.group(2)})
+        self.assertIn("tydzien=1", r.headers["Location"])
+        self.assertEqual(len(R.guarantor(self.c, kuba)["wylaczone"]), 1)
+        self.assertIn("niedostępny", self.app.get("/gwarant?tydzien=1").get_data(as_text=True))
 
     def test_onboarding_gwaranta(self):
         self.login("Wiktor Buk")

@@ -148,6 +148,7 @@ def db(ctx):
     _add_column(con, "rezerwacje", "calcom_uid", "TEXT NOT NULL DEFAULT ''")
     _add_column(con, "osoby", "haslo", "TEXT NOT NULL DEFAULT ''")           # 2.28: konto z hasłem (wspólny link /witaj)
     _add_column(con, "gwaranci", "dodatkowa", "TEXT NOT NULL DEFAULT '[]'")  # 2.45.11: dodatkowa dostępność dla struktury / osoby
+    _add_column(con, "gwaranci", "wylaczone", "TEXT NOT NULL DEFAULT '[]'")  # 2.45.12: terminy wyłączone przez gwaranta
     if not con.execute("SELECT 1 FROM osoby LIMIT 1").fetchone():
         seed(con, ctx.folder() / STRUCTURE_FILE)
     calcom_defaults(con, ctx.folder() / STRUCTURE_FILE)
@@ -475,7 +476,69 @@ def guarantor(c, pid):
     g["kalendarze"] = json.loads(g["kalendarze"] or "[]")
     g["dostepnosc"] = json.loads(g["dostepnosc"] or "[]")
     g["dodatkowa"] = json.loads(g.get("dodatkowa") or "[]")
+    g["wylaczone"] = json.loads(g.get("wylaczone") or "[]")
     return g
+
+
+def blocked(gw, start, end):
+    """2.45.12: czy [start, end) nachodzi na termin, który gwarant wyłączył w swoim grafiku."""
+    return any(start < parse(b["do"]) and end > parse(b["od"]) for b in (gw or {}).get("wylaczone") or [])
+
+
+def toggle_block(c, pid, od, do, when=None):
+    """Wyłącza termin [od, do) albo — gdy dokładnie taki już jest wyłączony — przywraca go. Minione wpisy sprzątam."""
+    gw = guarantor(c, pid) or {}
+    t = when or dt.datetime.now(TZ)
+    cur = [b for b in gw.get("wylaczone") or [] if parse(b["do"]) > t]
+    key = (iso(od), iso(do))
+    if any((b["od"], b["do"]) == key for b in cur):
+        cur = [b for b in cur if (b["od"], b["do"]) != key]
+        on = False
+    else:
+        cur.append({"od": key[0], "do": key[1]})
+        on = True
+    save_guarantor(c, pid, wylaczone=sorted(cur, key=lambda b: b["od"]))
+    return on
+
+
+def schedule(c, pid, week=0, when=None, ppl=None):
+    """2.45.12: grafik gwaranta na tydzień (0 = bieżący, 1 = następny…): dni z oknami dostępności —
+    zwykłymi, dodatkowymi (dla struktury/osoby) albo z cal.com — oraz co z nich wyłączył, co ma w kalendarzu i jakie spotkania."""
+    t = when or dt.datetime.now(TZ)
+    gw = guarantor(c, pid) or {}
+    ppl = ppl or people(c)
+    monday = week_start(t) + dt.timedelta(weeks=week)
+    busy = busy_of(c, pid)
+    books = bookings_of(c, pid)
+    free_cal = calcom_free(c, pid) if gw.get("calcom") else {}
+    days = []
+    for i in range(7):
+        d = monday + dt.timedelta(days=i)
+        at = lambda m: dt.datetime.combine(d, dt.time(0), TZ) + dt.timedelta(minutes=m)
+        okna = []
+        if gw.get("calcom"):
+            starts = sorted({dt.datetime.fromtimestamp(ts, TZ) for mins, v in free_cal.items() for ts in v
+                             if dt.datetime.fromtimestamp(ts, TZ).date() == d})
+            if starts:
+                okna.append({"od": starts[0], "do": starts[-1] + dt.timedelta(minutes=min(free_cal)), "opis": "wg cal.com"})
+        else:
+            for wd, a, b in gw.get("dostepnosc") or []:
+                if int(wd) == d.weekday():
+                    okna.append({"od": at(int(a)), "do": at(int(b)), "opis": ""})
+            for e in gw.get("dodatkowa") or []:
+                if int(e.get("dzien", -1)) == d.weekday():
+                    kto = "Twoja struktura" if e["dla"] == "struktura" else ppl.get(e["dla"], {}).get("imie_nazwisko", "osoba")
+                    okna.append({"od": at(int(e["od"])), "do": at(int(e["do"])), "opis": f"tylko: {kto}"})
+        for o in okna:
+            o["wylaczone"] = any(b["od"] == iso(o["od"]) and b["do"] == iso(o["do"]) for b in gw.get("wylaczone") or [])
+            o["minione"] = o["do"] <= t
+            o["zajete"] = [(a, b) for a, b in busy if a < o["do"] and b > o["od"]]
+        okna.sort(key=lambda o: o["od"])
+        dzien = (at(0), at(24 * 60))
+        days.append({"data": d, "okna": okna, "dzien_od": dzien[0], "dzien_do": dzien[1],
+                     "caly_wylaczony": any(b["od"] == iso(dzien[0]) and b["do"] == iso(dzien[1]) for b in gw.get("wylaczone") or []),
+                     "spotkania": [b for b in books if parse(b["start"]).date() == d], "miniony": d < t.date()})
+    return {"od": monday, "do": monday + dt.timedelta(days=6), "dni": days}
 
 
 EXTRA_MAX = 10
@@ -496,7 +559,7 @@ def save_guarantor(c, pid, **fields):
     if not c.execute("SELECT 1 FROM gwaranci WHERE osoba=?", (pid,)).fetchone():
         c.execute("INSERT INTO gwaranci(osoba) VALUES(?)", (pid,))
     for k, v in fields.items():
-        if k in ("kalendarze", "dostepnosc", "dodatkowa"):
+        if k in ("kalendarze", "dostepnosc", "dodatkowa", "wylaczone"):
             v = json.dumps(v, ensure_ascii=False)
         c.execute(f"UPDATE gwaranci SET {k}=? WHERE osoba=?", (v, pid))
     c.execute("UPDATE gwaranci SET zmieniono=? WHERE osoba=?", (dt.datetime.now(TZ).isoformat(timespec="seconds"), pid))
@@ -796,6 +859,8 @@ class Snapshot:
         end = start + dt.timedelta(minutes=minutes)
         pad = dt.timedelta(minutes=self.buffer)
         extra = extra_for(self.ppl, p, g, a)                   # 2.45.11: dodatkowe godziny/limit dla struktury albo osoby
+        if blocked(g, start, end):                             # 2.45.12: gwarant wyłączył ten termin w swoim grafiku
+            return False
         if g.get("calcom"):                                    # dostępność, kalendarze i bufory liczy cal.com gwaranta
             if int(start.timestamp()) not in self.cal.get(p, {}).get(minutes, set()):
                 return False
