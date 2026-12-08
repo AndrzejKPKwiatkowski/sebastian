@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.12 — grafik gwaranta i wyłączanie terminów
+
+- `test_gwaranci.Grafik24512` — grafik następnego tygodnia, wyłączenie okna i całego dnia (adepci ich nie widzą), przywrócenie.
+- `test_gwaranci.Panel.test_panel_grafik` — karta „Twój grafik” i przycisk „Niedostępny”.
+
 ## 2.45.11 — gwaranci: dostępność dla struktury albo osoby
 
 - `test_gwaranci.Dodatkowa24511` — godziny tylko dla zespołu w dół i dla jednej osoby; dodatkowy limit tylko dla wskazanej osoby.

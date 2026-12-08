@@ -19,6 +19,28 @@
     {% if b.status=='czeka' and b.calcom_uid %}<div><a class="btn sm" href="https://app.cal.com/bookings/unconfirmed" target="_blank" rel="noopener">Zaakceptuj w cal.com</a></div>{% elif b.status=='czeka' %}<div><a class="btn sm" href="/decyzja/{{ b.token }}/tak">{{ 'Akceptuję, mogę być na miejscu' if b.miejsce=='miejsce' else 'Akceptuj' }}</a> <a class="btn sec sm" href="/decyzja/{{ b.token }}/nie">Nie mogę</a></div>{% endif %}
   </div>{% else %}<p class="muted">{{ 'Brak próśb — nic nie trzeba robić.' if tab=='czeka' else 'Brak.' }}</p>{% endfor %}
 </div>
+<div class="card" id="grafik">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+    <h3 style="margin:0">Twój grafik — kiedy adepci mogą Cię rezerwować</h3>
+    <div class="tabs" style="margin:0">{% for w, nazwa in [(0, 'Ten tydzień'), (1, 'Następny'), (2, 'Za 2 tyg.'), (3, 'Za 3 tyg.'), (4, 'Za 4 tyg.')] %}<a href="?tydzien={{ w }}#grafik" class="{{ 'on' if tydzien == w }}">{{ nazwa }}</a>{% endfor %}</div>
+  </div>
+  <p class="small muted">{{ grafik.od.day }}.{{ '%02d' % grafik.od.month }} – {{ grafik.do.day }}.{{ '%02d' % grafik.do.month }}. Kliknij <b>Niedostępny</b> przy oknie albo dniu, w którym jednak nie chcesz spotkań — adepci przestaną go widzieć. <b>Przywróć</b> cofa zmianę.</p>
+  {% for d in grafik.dni %}{% if d.okna or d.spotkania %}
+  <div class="item" style="align-items:flex-start;{{ 'opacity:.5' if d.miniony }}">
+    <div style="min-width:150px"><b>{{ fdate(d.data) }}</b>
+      {% if not d.miniony %}<form method="post" action="/gwarant/wylacz" style="margin-top:4px"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tydzien" value="{{ tydzien }}"><input type="hidden" name="od" value="{{ iso(d.dzien_od) }}"><input type="hidden" name="do" value="{{ iso(d.dzien_do) }}"><button class="btn sec sm">{{ 'Przywróć cały dzień' if d.caly_wylaczony else 'Cały dzień niedostępny' }}</button></form>{% endif %}</div>
+    <div style="flex:1">
+      {% for o in d.okna %}<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0">
+        <div>{% if o.wylaczone or d.caly_wylaczony %}<s class="muted">{{ o.od.strftime('%H:%M') }}–{{ o.do.strftime('%H:%M') }}</s> <span class="small" style="color:#fca5a5">niedostępny</span>{% else %}<b>{{ o.od.strftime('%H:%M') }}–{{ o.do.strftime('%H:%M') }}</b> <span class="small" style="color:#86efac">dostępny</span>{% endif %}
+          {% if o.opis %}<span class="small muted">· {{ o.opis }}</span>{% endif %}
+          {% if o.zajete %}<div class="small muted">w kalendarzu masz: {% for a, b in o.zajete %}{{ a.strftime('%H:%M') }}–{{ b.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %} (wtedy i tak Cię nie widać)</div>{% endif %}</div>
+        {% if not o.minione and not d.caly_wylaczony %}<form method="post" action="/gwarant/wylacz"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tydzien" value="{{ tydzien }}"><input type="hidden" name="od" value="{{ iso(o.od) }}"><input type="hidden" name="do" value="{{ iso(o.do) }}"><button class="btn sec sm">{{ 'Przywróć' if o.wylaczone else 'Niedostępny' }}</button></form>{% endif %}
+      </div>{% endfor %}
+      {% for b in d.spotkania %}{% set s = parse(b.start) %}<div class="small">📅 {{ s.strftime('%H:%M') }} · {{ TYPES[b.typ][0] }} · {{ ppl.get(b.adept, {}).imie_nazwisko }} <span class="muted">({{ STATUS.get(b.status, b.status) }})</span></div>{% endfor %}
+    </div>
+  </div>{% endif %}{% else %}{% endfor %}
+  {% if not grafik.dni|selectattr('okna')|list %}<p class="muted">W tym tygodniu nie masz ustawionej dostępności.</p>{% endif %}
+</div>
 <div class="card">
   <h3 style="margin-top:0">Więcej dostępności dla wybranych</h3>
   <p class="small muted">Dodatkowe godziny i/lub spotkania w tygodniu, które widzi <b>tylko Twoja struktura</b> albo <b>jedna konkretna osoba</b>. Pozostali widzą Twoją zwykłą dostępność{% if gw.calcom %} (godziny ustawiasz w cal.com — tu dokładasz spotkania w tygodniu){% endif %}.</p>
