@@ -67,6 +67,8 @@
     {% if sel %}<div style="font-weight:600;margin-bottom:12px">{{ fdate(sel) }}</div>
       {% for start, cand in day_slots %}{% if locked %}<span class="time off" title="Odblokuje się, gdy Twój menedżer udostępni swoje spotkania"><i></i>{{ start.strftime('%H:%M') }}</span>{% else %}<a class="time" href="/rezerwuj/potwierdz?typ={{ typ }}&start={{ start.isoformat()|urlencode }}{{ q }}"><i class="{{ 'm' if cand[0].poziom==0 }}"></i>{{ start.strftime('%H:%M') }}</a>{% endif %}{% endfor %}
     {% else %}<p class="muted">Brak wolnych terminów w oknie 5 tygodni.</p>{% endif %}
+    <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"><div class="small muted">Nie ma pasującego terminu, a bardzo potrzebujesz?</div>
+      <a class="btn sec sm" style="margin-top:6px" href="/rezerwuj/awaryjne?typ={{ typ }}">🆘 Awaryjne umówienie</a></div>
   </div>
 </div>
 {% if mine %}<div class="card" style="margin-top:16px"><h3>Twoje nadchodzące spotkania</h3>

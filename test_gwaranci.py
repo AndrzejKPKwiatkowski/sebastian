@@ -270,6 +270,65 @@ class Godziny24513(Base):
         self.assertEqual([(x["wlasny"], x["niedostepny"]) for x in sl], [(False, False), (True, True), (False, False), (False, False)])
 
 
+class Awaryjne24514(Base):
+    """2.45.14 — awaryjne umówienie poza dostępnością i przyciski „Dodaj do kalendarza” w mailach do gwaranta."""
+
+    def setUp(self):
+        super().setUp()
+        for pid in ("beata-klon", "kuba-dab", "wiktor-buk", "lukasz-cis"):
+            self.c.execute("UPDATE osoby SET email=? WHERE id=?", (pid + "@example.com", pid))
+        self.c.commit()
+
+    def test_prosba_i_pierwszy_wygrywa(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        wiktor = self.ready("Wiktor Buk", [[0, 600, 720]], 2)
+        cis = self.ready("Łukasz Cis", [[0, 600, 720]], 2)
+        late = dt.datetime.combine(MON, dt.time(20), TZ)                            # 20:00 — nikt nie ma dostępności
+        self.assertEqual(R.Snapshot(self.c, self.st).candidates("beata-klon", late, 75), [])
+        a = R.person(self.c, "beata-klon")
+        st = dict(self.st, awaryjne_ile=2)
+        with patch.object(self.ctx, "settings", return_value=st):
+            e, sent = PB.emergency_request(self.ctx, self.c, a, "analiza", late, note="klient wyjeżdża", when=NOW)
+        self.assertEqual(sent, ["Kuba Dąb", "Wiktor Buk"])                         # najlepiej dopasowani wg struktury, bez Łukasza
+        asks = [m for m in self.mails if m["subject"].startswith("Pilne:")]
+        self.assertEqual(sorted(m["to"] for m in asks), ["kuba-dab@example.com", "wiktor-buk@example.com"])
+        self.assertIn("DTSTART", asks[0]["ics"])
+        toks = {r["gwarant"]: r["token"] for r in self.c.execute("SELECT * FROM awaryjne_linki")}
+        t, _ = PB.emergency_answer(self.ctx, self.c, toks[wiktor], True, NOW)
+        self.assertIn("Dziękujemy", t)
+        b = R.booking(self.c, R.emergency(self.c, e["id"])["rezerwacja"])
+        self.assertEqual((b["gwarant"], b["status"], b["start"][11:16]), (wiktor, "potwierdzone", "20:00"))
+        self.assertTrue(any(m["to"] == "beata-klon@example.com" and "Potwierdzone" in m["subject"] for m in self.mails))
+        self.assertTrue(any(m["to"] == "kuba-dab@example.com" and m["method"] == "CANCEL" for m in self.mails))   # reszta: już załatwione
+        t, txt = PB.emergency_answer(self.ctx, self.c, toks[kuba], True, NOW)
+        self.assertIn("Wiktor Buk", txt)                                            # spóźniony — nie dubluje spotkania
+        self.assertEqual(self.c.execute("SELECT COUNT(*) FROM rezerwacje").fetchone()[0], 1)
+        self.assertNotIn(cis, toks)
+
+    def test_wszyscy_odmawiaja(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        late = dt.datetime.combine(MON, dt.time(20), TZ)
+        with patch.object(self.ctx, "settings", return_value=dict(self.st, awaryjne_ile=1)):
+            e, _ = PB.emergency_request(self.ctx, self.c, R.person(self.c, "beata-klon"), "usluga", late, when=NOW)
+        tok = self.c.execute("SELECT token FROM awaryjne_linki").fetchone()[0]
+        PB.emergency_answer(self.ctx, self.c, tok, False, NOW)
+        self.assertEqual(R.emergency(self.c, e["id"])["status"], "bez_gwaranta")
+        self.assertTrue(any("nikt nie da rady" in m["subject"] for m in self.mails))
+
+    def test_przycisk_kalendarza_w_prosbie(self):
+        self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        b = R.book(self.c, self.st, "beata-klon", "usluga", dt.datetime.combine(MON, dt.time(10), TZ), when=NOW)
+        with patch.object(R, "html_mail", wraps=R.html_mail) as hm:
+            PB.after_booking(self.ctx, self.c, b)
+        buttons = [x for call in hm.call_args_list for x in (call.args[3] if len(call.args) > 3 else call.kwargs.get("buttons", ()))]
+        labels = [x[0] for x in buttons]
+        self.assertIn("Dodaj do Kalendarza Google", labels)
+        gurl = dict(buttons)["Dodaj do Kalendarza Google"]
+        self.assertIn("calendar.google.com/calendar/render?action=TEMPLATE", gurl)
+        self.assertIn(f"/ics/{b['token']}.ics", dict(buttons)["Plik do kalendarza (Apple / Outlook)"])
+        self.assertTrue(self.mails[0]["ics"])                                       # i plik .ics w załączniku
+
+
 class Panel(Base):
     def setUp(self):
         super().setUp()
@@ -341,6 +400,26 @@ class Panel(Base):
         self.assertEqual(len(R.guarantor(self.c, kuba)["wylaczone"]), 1)
         html = self.app.get("/gwarant?tydzien=1").get_data(as_text=True)
         self.assertIn("niedostępny", html)
+
+    def test_panel_awaryjne_i_ics(self):
+        self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        self.c.execute("UPDATE osoby SET email='beata@example.com' WHERE id='beata-klon'")
+        self.c.commit()
+        self.login("Beata Klon")
+        self.assertIn("Awaryjne umówienie", self.app.get("/rezerwuj").get_data(as_text=True))
+        tok = self.csrf("/rezerwuj/awaryjne")
+        day = (R.now(self.ctx) + dt.timedelta(days=3)).date().isoformat()
+        r = self.app.post("/rezerwuj/awaryjne", data={"csrf": tok, "typ": "usluga", "data": day, "godz": "21:00", "loc": "online", "notatka": ""})
+        self.assertIn("dlaczego to pilne", r.get_data(as_text=True))
+        r = self.app.post("/rezerwuj/awaryjne", data={"csrf": tok, "typ": "usluga", "data": day, "godz": "21:00", "loc": "online", "notatka": "pilne"})
+        self.assertIn("Prośba awaryjna wysłana", r.get_data(as_text=True))
+        link = self.c.execute("SELECT token FROM awaryjne_linki").fetchone()[0]
+        self.app.get("/wyloguj")
+        other = self.app.application.test_client()
+        self.assertIn("Bierzesz to spotkanie?", other.get(f"/awaryjne/{link}/tak").get_data(as_text=True))
+        r = other.get(f"/ics/{link}.ics")
+        self.assertEqual((r.status_code, r.mimetype), (200, "text/calendar"))
+        self.assertIn("METHOD:PUBLISH", r.get_data(as_text=True))
 
     def test_onboarding_gwaranta(self):
         self.login("Wiktor Buk")

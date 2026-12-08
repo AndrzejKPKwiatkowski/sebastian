@@ -11,7 +11,7 @@ from pathlib import Path
 from . import przebieg as PB, rdzen as R
 
 HERE = Path(__file__).resolve().parent
-OPEN = {"wejscie", "wejscie_mail", "zaloguj", "konto", "link", "dostep", "decyzja", "healthz", "static_css"}
+OPEN = {"wejscie", "wejscie_mail", "zaloguj", "konto", "link", "dostep", "decyzja", "healthz", "static_css", "awaryjne_odp", "ics_plik"}
 
 
 def _tailscale(*args):
@@ -444,6 +444,76 @@ def make_app(ctx):
                    + ("z potwierdzeniem z cal.com." if b.get("calcom_uid") else "z zaproszeniem do kalendarza.") + (" (Mail do gwaranta wyjdzie za kilka minut — Gmail chwilowo nie odpowiadał.)" if errors and all("kolejce" in e for e in errors)
                       else " (Uwaga: mail nie wyszedł — Sebastian dał znać Andrzejowi.)" if errors else ""),
                    ("Moje spotkania", url_for("moje")))
+
+    # ------------------------------------------------------------ awaryjne umówienie (2.45.14)
+    @app.route("/rezerwuj/awaryjne", methods=["GET", "POST"])
+    def awaryjne():
+        st, t = ctx.settings(), now()
+        unlocked, boss = R.pool_status(g.db, st, g.me["id"])
+        lead = int(st.get("awaryjne_wyprzedzenie_h", 2))
+        last = t.date() + dt.timedelta(days=int(st.get("okno_dni", 35)))
+        otwarte = [dict(r) for r in g.db.execute("SELECT * FROM awaryjne WHERE adept=? AND status='otwarta' AND start>? ORDER BY start",
+                                                 (g.me["id"], R.iso(t)))]
+        f = request.form
+        form = {"typ": f.get("typ", request.args.get("typ", "analiza")), "data": f.get("data", ""), "godz": f.get("godz", ""),
+                "loc": f.get("loc", "online"), "gdzie": f.get("gdzie", ""), "notatka": f.get("notatka", "")}
+        err = ""
+        if request.method == "POST":
+            if not unlocked:
+                err = f"Rezerwacja czeka na Twojego menedżera ({boss['imie_nazwisko']}) — najpierw poproś go o udostępnienie spotkań."
+            elif otwarte:
+                err = "Masz już otwartą prośbę awaryjną — poczekaj na odpowiedź gwarantów."
+            elif form["typ"] not in R.TYPES:
+                err = "Wybierz typ spotkania."
+            elif form["loc"] == "miejsce" and not form["gdzie"].strip():
+                err = "Wpisz, gdzie na miejscu proponujesz spotkanie."
+            elif not form["notatka"].strip():
+                err = "Napisz krótko, dlaczego to pilne — gwarant łatwiej znajdzie czas."
+            else:
+                try:
+                    start = dt.datetime.combine(dt.date.fromisoformat(form["data"]), dt.time.fromisoformat(form["godz"]), R.TZ)
+                except ValueError:
+                    start = None
+                if not start:
+                    err = "Wybierz dzień i godzinę."
+                elif start < t + dt.timedelta(hours=lead) or start.date() > last:
+                    err = f"Wybierz termin najwcześniej za {lead} h i najpóźniej {last.day}.{last.month:02d}."
+                else:
+                    try:
+                        e, sent = PB.emergency_request(ctx, g.db, g.me, form["typ"], start, form["loc"], form["gdzie"], form["notatka"], t)
+                    except ValueError as ex:
+                        err = str(ex)
+                    else:
+                        return msg("Prośba awaryjna wysłana 🆘",
+                                   f"Napisałem do {len(sent)} najlepiej dopasowanych gwarantów: {', '.join(sent)}. Spotkanie dostaje pierwsza osoba, "
+                                   "która odpowie „Mogę” — wtedy od razu dostaniesz maila z potwierdzeniem i wpisem do kalendarza.",
+                                   ("Moje spotkania", url_for("moje")))
+        return page("awaryjne.html", form=form, err=err, otwarte=otwarte, locked=not unlocked, boss=boss, lead=lead, last=last, today=t.date())
+
+    @app.route("/awaryjne/<tok>/<odp>", methods=["GET", "POST"])
+    def awaryjne_odp(tok, odp):
+        ln = R.emergency_link(g.db, tok)
+        e = R.emergency(g.db, ln["prosba"]) if ln else None
+        if not e or odp not in ("tak", "nie"):
+            return msg("Ten link nie działa", "Nie znalazłem tej prośby.", code=404)
+        if request.method == "GET":                            # skanery poczty klikają w linki — odpowiedź dopiero po przycisku
+            return page("awaryjne_odp.html", e=e, b=R.emergency_as_booking(e, ln["gwarant"]), odp=odp, tok=tok)
+        title, text = PB.emergency_answer(ctx, g.db, tok, odp == "tak", now())
+        return msg(title, text)
+
+    @app.route("/ics/<tok>.ics")
+    def ics_plik(tok):
+        """Plik do kalendarza (Apple, Outlook, telefon) — z linku w mailu gwaranta."""
+        b = R.booking_by_token(g.db, tok)
+        if not b:
+            ln = R.emergency_link(g.db, tok)
+            e = R.emergency(g.db, ln["prosba"]) if ln else None
+            b = R.emergency_as_booking(e, ln["gwarant"]) if e else None
+        if not b:
+            abort(404)
+        body = R._event_ics(ctx, g.db, b, method="PUBLISH")
+        return app.response_class(body, mimetype="text/calendar",
+                                  headers={"Content-Disposition": 'attachment; filename="spotkanie-gwaranckie.ics"'})
 
     @app.route("/moje")
     def moje():
