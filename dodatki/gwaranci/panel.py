@@ -485,8 +485,9 @@ def make_app(ctx):
                         err = str(ex)
                     else:
                         return msg("Prośba awaryjna wysłana 🆘",
-                                   f"Napisałem do {len(sent)} najlepiej dopasowanych gwarantów: {', '.join(sent)}. Spotkanie dostaje pierwsza osoba, "
-                                   "która odpowie „Mogę” — wtedy od razu dostaniesz maila z potwierdzeniem i wpisem do kalendarza.",
+                                   f"Napisałem do najlepiej dopasowanych gwarantów: {', '.join(sent)}. Po każdej odpowiedzi dostaniesz maila — "
+                                   "kto może, a kto nie (za każde „Nie” pytam kolejną osobę). Pierwsze „Tak” = spotkanie potwierdzone "
+                                   "i wpis do Twojego kalendarza.",
                                    ("Moje spotkania", url_for("moje")))
         return page("awaryjne.html", form=form, err=err, otwarte=otwarte, locked=not unlocked, boss=boss, lead=lead, last=last, today=t.date())
 

@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.15 — awaryjne: kaskada TAK/NIE
+
+- `test_gwaranci.Awaryjne24514.test_kaskada_po_nie` — „Nie” → mail do adepta i prośba do kolejnego; podwójna odpowiedź ignorowana; „Tak” od dopytanego → potwierdzone.
+- `test_gwaranci.Awaryjne24514.test_wszyscy_odmawiaja` — wszyscy „Nie” → „PILNE: zadzwoń do menedżera”.
+
 ## 2.45.14 — awaryjne umówienie, „Dodaj do kalendarza”
 
 - `test_gwaranci.Awaryjne24514` — prośba poza dostępnością do najlepiej dopasowanych, pierwszy „Mogę” wygrywa (potwierdzone, reszta CANCEL, spóźniony nie dubluje), wszyscy odmawiają → mail do adepta, przyciski kalendarza w prośbie.

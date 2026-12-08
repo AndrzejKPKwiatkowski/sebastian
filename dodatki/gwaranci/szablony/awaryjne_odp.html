@@ -8,7 +8,7 @@
   {% if e.status != 'otwarta' %}<div class="ok">Ta prośba jest już zamknięta — dziękujemy!</div>
   {% else %}
   <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
-    {% if odp=='tak' %}<button class="btn">Mogę — biorę to spotkanie</button> <a class="btn sec" href="/awaryjne/{{ tok }}/nie">Jednak nie dam rady</a>
-    {% else %}<button class="btn red">Nie dam rady</button> <a class="btn sec" href="/awaryjne/{{ tok }}/tak">Jednak mogę</a>{% endif %}
+    {% if odp=='tak' %}<button class="btn">TAK — mogę</button> <a class="btn sec" href="/awaryjne/{{ tok }}/nie">Jednak nie dam rady</a>
+    {% else %}<button class="btn red">NIE — nie dam rady</button> <a class="btn sec" href="/awaryjne/{{ tok }}/tak">Jednak mogę</a>{% endif %}
   </form>{% endif %}
 </div>{% endblock %}
