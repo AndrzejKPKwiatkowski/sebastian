@@ -36,6 +36,16 @@
           {% if o.zajete %}<div class="small muted">w kalendarzu masz: {% for a, b in o.zajete %}{{ a.strftime('%H:%M') }}–{{ b.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %} (wtedy i tak Cię nie widać)</div>{% endif %}</div>
         {% if not o.minione and not d.caly_wylaczony %}<form method="post" action="/gwarant/wylacz"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tydzien" value="{{ tydzien }}"><input type="hidden" name="od" value="{{ iso(o.od) }}"><input type="hidden" name="do" value="{{ iso(o.do) }}"><button class="btn sec sm">{{ 'Przywróć' if o.wylaczone else 'Niedostępny' }}</button></form>{% endif %}
       </div>{% endfor %}
+      {% if not d.miniony and not d.caly_wylaczony and d.okna|rejectattr('wylaczone')|list %}<details style="margin-top:6px"><summary class="small" style="cursor:pointer">Rozwiń i wybierz godziny, w których nie możesz</summary>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+        {% for o in d.okna if not o.wylaczone %}{% for x in o.sloty %}
+          <form method="post" action="/gwarant/wylacz" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tydzien" value="{{ tydzien }}"><input type="hidden" name="od" value="{{ iso(x.od) }}"><input type="hidden" name="do" value="{{ iso(x.do) }}">
+          <button class="btn sm {{ '' if x.wlasny else 'sec' }}" {{ 'disabled' if x.minione or (x.niedostepny and not x.wlasny) }} title="{{ 'Kliknij, żeby przywrócić' if x.wlasny else ('masz wtedy coś w kalendarzu' if x.zajety else ('jest już spotkanie' if x.spotkanie else 'Kliknij, jeśli wtedy nie możesz')) }}"
+            style="min-width:92px;{{ 'text-decoration:line-through;' if x.niedostepny }}{{ 'opacity:.55;' if x.zajety or x.spotkanie or x.minione }}">{{ x.od.strftime('%H:%M') }}–{{ x.do.strftime('%H:%M') }}{% if x.wlasny %} ✕{% elif x.spotkanie %} 📅{% endif %}</button></form>
+        {% endfor %}{% endfor %}
+        </div>
+        <div class="small muted" style="margin-top:6px">Kliknij godzinę, w której nie możesz — zostanie skreślona (✕) i adepci jej nie zobaczą. Kliknij jeszcze raz, żeby przywrócić. Przygaszone: masz wtedy coś w kalendarzu albo jest już spotkanie.</div>
+      </details>{% endif %}
       {% for b in d.spotkania %}{% set s = parse(b.start) %}<div class="small">📅 {{ s.strftime('%H:%M') }} · {{ TYPES[b.typ][0] }} · {{ ppl.get(b.adept, {}).imie_nazwisko }} <span class="muted">({{ STATUS.get(b.status, b.status) }})</span></div>{% endfor %}
     </div>
   </div>{% endif %}{% else %}{% endfor %}

@@ -501,6 +501,9 @@ def toggle_block(c, pid, od, do, when=None):
     return on
 
 
+SLOT_MIN = 30
+
+
 def schedule(c, pid, week=0, when=None, ppl=None):
     """2.45.12: grafik gwaranta na tydzień (0 = bieżący, 1 = następny…): dni z oknami dostępności —
     zwykłymi, dodatkowymi (dla struktury/osoby) albo z cal.com — oraz co z nich wyłączył, co ma w kalendarzu i jakie spotkania."""
@@ -533,6 +536,16 @@ def schedule(c, pid, week=0, when=None, ppl=None):
             o["wylaczone"] = any(b["od"] == iso(o["od"]) and b["do"] == iso(o["do"]) for b in gw.get("wylaczone") or [])
             o["minione"] = o["do"] <= t
             o["zajete"] = [(a, b) for a, b in busy if a < o["do"] and b > o["od"]]
+            o["sloty"] = []                                    # 2.45.13: pół godziny po pół godzinie — do wyłączania pojedynczych godzin
+            x = o["od"]
+            while x < o["do"]:
+                y = min(x + dt.timedelta(minutes=SLOT_MIN), o["do"])
+                o["sloty"].append({"od": x, "do": y, "minione": y <= t,
+                                   "wlasny": any(b["od"] == iso(x) and b["do"] == iso(y) for b in gw.get("wylaczone") or []),
+                                   "niedostepny": blocked(gw, x, y),
+                                   "zajety": any(a < y and b > x for a, b in busy),
+                                   "spotkanie": any(parse(b["start"]) < y and parse(b["start"]) + dt.timedelta(minutes=b["minuty"]) > x for b in books)})
+                x = y
         okna.sort(key=lambda o: o["od"])
         dzien = (at(0), at(24 * 60))
         days.append({"data": d, "okna": okna, "dzien_od": dzien[0], "dzien_do": dzien[1],
