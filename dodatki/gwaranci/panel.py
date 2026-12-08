@@ -48,7 +48,7 @@ def make_app(ctx):
     app.secret_key = key.read_text(encoding="utf-8").strip()
     app.config.update(SESSION_COOKIE_NAME="gwaranci", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                       PERMANENT_SESSION_LIFETIME=dt.timedelta(days=120))
-    app.jinja_env.globals.update(TYPES=R.TYPES, STATUS=R.STATUS, DAYS_SHORT=R.DAYS_SHORT, hm=R.hm, dur=R.dur, fdate=R.fdate,
+    app.jinja_env.globals.update(TYPES=R.TYPES, STATUS=R.STATUS, DAYS_SHORT=R.DAYS_SHORT, DAYS=R.DAYS, hm=R.hm, dur=R.dur, fdate=R.fdate,
                                  parse=R.parse, place_label=R.place_label)
 
     def csrf():
@@ -290,7 +290,49 @@ def make_app(ctx):
         upcoming = [b for b in rows if b["status"] == "potwierdzone" and R.parse(b["start"]) >= t]
         past = [b for b in rows if b["status"] == "potwierdzone" and R.parse(b["start"]) < t][::-1]
         n, mins = R.week_load(g.db, g.me["id"], t)
-        return page("gwarant.html", gw=gw, tab=tab, pending=pending, upcoming=upcoming, past=past, n=n, mins=mins, mx=R.max_limit(g.me))
+        ppl = R.people(g.db)
+        zespol = R.downline(ppl, g.me["id"])
+        inni = sorted((p for p in ppl.values() if p["id"] != g.me["id"]), key=lambda p: p["imie_nazwisko"])
+        return page("gwarant.html", gw=gw, tab=tab, pending=pending, upcoming=upcoming, past=past, n=n, mins=mins, mx=R.max_limit(g.me),
+                    zespol=zespol, inni=inni, extra_max=R.EXTRA_MAX, err=request.args.get("blad", ""))
+
+    @app.route("/gwarant/dodatkowa", methods=["POST"])
+    def dodatkowa():
+        """2.45.11: gwarant dokłada godziny i/lub spotkania w tygodniu tylko dla swojej struktury albo jednej osoby."""
+        gw = R.guarantor(g.db, g.me["id"])
+        if not gw or not R.can_guarantee(g.me):
+            return redirect(url_for("rezerwuj"))
+        ppl = R.people(g.db)
+        f = request.form
+        dla = f.get("dla", "")
+        if dla == "struktura":
+            if not R.downline(ppl, g.me["id"]):
+                return redirect(url_for("gwarant", blad="W strukturze nie masz jeszcze nikogo — wybierz konkretną osobę."))
+        elif dla not in ppl or dla == g.me["id"]:
+            return redirect(url_for("gwarant", blad="Wybierz, dla kogo jest ta dostępność."))
+        try:
+            limit = max(0, min(R.EXTRA_MAX, int(f.get("limit", 0) or 0)))
+            dzien = int(f.get("dzien", -1))
+            od = dzien >= 0 and f.get("od") and sum(int(x) * m for x, m in zip(f["od"].split(":"), (60, 1)))
+            do = dzien >= 0 and f.get("do") and sum(int(x) * m for x, m in zip(f["do"].split(":"), (60, 1)))
+        except ValueError:
+            return redirect(url_for("gwarant", blad="Sprawdź dzień i godziny."))
+        if gw.get("calcom"):
+            dzien, od, do = -1, 0, 0                          # godziny gwaranta z cal.com ustawia cal.com — tu tylko limit
+        if dzien >= 0 and not (0 <= dzien <= 6 and od is not False and do and 0 <= od < do <= 24 * 60):
+            return redirect(url_for("gwarant", blad="Podaj godziny „od” i „do” (np. 18:00–20:00)."))
+        if dzien < 0 and not limit:
+            return redirect(url_for("gwarant", blad="Dodaj godziny albo dodatkowe spotkania w tygodniu (albo jedno i drugie)."))
+        wpis = {"id": secrets.token_hex(4), "dla": dla, "dzien": dzien, "od": int(od or 0), "do": int(do or 0), "limit": limit}
+        R.save_guarantor(g.db, g.me["id"], dodatkowa=(gw.get("dodatkowa") or []) + [wpis])
+        return redirect(url_for("gwarant"))
+
+    @app.route("/gwarant/dodatkowa/usun", methods=["POST"])
+    def dodatkowa_usun():
+        gw = R.guarantor(g.db, g.me["id"])
+        if gw:
+            R.save_guarantor(g.db, g.me["id"], dodatkowa=[e for e in gw.get("dodatkowa") or [] if e.get("id") != request.form.get("id")])
+        return redirect(url_for("gwarant"))
 
     @app.route("/gwarant/wstrzymaj", methods=["POST"])
     def wstrzymaj():

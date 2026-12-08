@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.11 — gwaranci: dostępność dla struktury albo osoby
+
+- `test_gwaranci.Dodatkowa24511` — godziny tylko dla zespołu w dół i dla jednej osoby; dodatkowy limit tylko dla wskazanej osoby.
+- `test_gwaranci.Panel.test_panel_dodatkowa_dostepnosc` — dodawanie, walidacja i usuwanie w Panelu gwaranta.
+
 ## 2.45.10 — porównanie rynku, Simplea bez danych z szablonu
 
 - `test_kalkulacje.EndToEnd.test_rynek_konkurencja` — rekomendacja ma `rynek` z innym towarzystwem, slajd „Porównanie rynku”, nazwa Simplei z bieżącą osobą.

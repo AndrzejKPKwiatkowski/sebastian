@@ -198,6 +198,35 @@ class Kalendarz(Base):
         self.assertIn("Małgorzata Żółć", str(next(iter(cal.walk("VEVENT")))["SUMMARY"]))
 
 
+class Dodatkowa24511(Base):
+    """2.45.11 — gwarant dokłada godziny/spotkania tylko dla swojej struktury albo jednej osoby."""
+
+    def test_godziny_dla_struktury_i_osoby(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 2)                          # zwykle: pon 10–12, 2 spotkania
+        at = lambda h, m=0: dt.datetime.combine(MON, dt.time(h, m), TZ)
+        ids = lambda a, t: [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates(a, t, 60)]
+        self.assertNotIn(kuba, ids("beata-klon", at(18)))                         # 18:00 — nikt
+        R.save_guarantor(self.c, kuba, dodatkowa=[{"id": "a", "dla": "struktura", "dzien": 0, "od": 1080, "do": 1200, "limit": 0},
+                                                  {"id": "b", "dla": "lukasz-cis", "dzien": 0, "od": 1260, "do": 1320, "limit": 0}])
+        self.assertIn(kuba, ids("beata-klon", at(18)))                            # Beata (Maciej → Kuba) jest w strukturze Kuby
+        self.assertIn(kuba, ids("mateusz-zar", at(18)))                           # głębiej w dół też
+        self.assertNotIn(kuba, ids("lukasz-cis", at(18)))                         # inna struktura — nie widzi 18:00
+        self.assertIn(kuba, ids("lukasz-cis", at(21)))                            # …ale ma swoje 21:00
+        self.assertNotIn(kuba, ids("beata-klon", at(21)))
+        self.assertIn(kuba, ids("lukasz-cis", at(10)))                            # zwykła dostępność dla wszystkich bez zmian
+
+    def test_dodatkowy_limit(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 1080]], 1)
+        at = lambda h, m=0: dt.datetime.combine(MON, dt.time(h, m), TZ)
+        R.book(self.c, self.st, "lukasz-cis", "usluga", at(10), when=NOW)          # zwykły limit (1) wyczerpany
+        ids = lambda a, t: [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates(a, t, 30)]
+        self.assertNotIn(kuba, ids("beata-klon", at(14)))
+        R.save_guarantor(self.c, kuba, dodatkowa=[{"id": "a", "dla": "beata-klon", "dzien": -1, "od": 0, "do": 0, "limit": 1}])
+        self.assertIn(kuba, ids("beata-klon", at(14)))                            # Beata ma +1 w tygodniu
+        self.assertNotIn(kuba, ids("tomasz-dekiel", at(14)))                      # inni — nadal limit
+        self.assertEqual(R.downline(R.people(self.c), "kuba-dab").count("beata-klon"), 1)
+
+
 class Panel(Base):
     def setUp(self):
         super().setUp()
@@ -232,6 +261,26 @@ class Panel(Base):
         self.assertEqual(R.guarantor(self.c, "wiktor-buk")["kalendarze"],
                          ["https://calendar.google.com/x/basic.ics", "https://p42-caldav.icloud.com/published/2/MTIzNDU2Nzg5"])
         self.assertIn("https://p42-caldav.icloud.com/published/2/MTIzNDU2Nzg5", [c.args[0] for c in f.call_args_list])
+
+    def test_panel_dodatkowa_dostepnosc(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 2)
+        self.login("Kuba Dąb")
+        html = self.app.get("/gwarant").get_data(as_text=True)
+        self.assertIn("Więcej dostępności dla wybranych", html)
+        self.assertIn("Moja struktura (", html)
+        tok = self.csrf("/gwarant")
+        self.app.post("/gwarant/dodatkowa", data={"csrf": tok, "dla": "struktura", "dzien": "0", "od": "18:00", "do": "20:00", "limit": "1"})
+        self.app.post("/gwarant/dodatkowa", data={"csrf": tok, "dla": "lukasz-cis", "dzien": "-1", "limit": "2"})
+        r = self.app.post("/gwarant/dodatkowa", data={"csrf": tok, "dla": "lukasz-cis", "dzien": "-1", "limit": "0"})
+        self.assertIn("blad=", r.headers["Location"])                               # nic do dodania — komunikat
+        dod = R.guarantor(self.c, kuba)["dodatkowa"]
+        self.assertEqual([(e["dla"], e["dzien"], e["od"], e["do"], e["limit"]) for e in dod],
+                         [("struktura", 0, 1080, 1200, 1), ("lukasz-cis", -1, 0, 0, 2)])
+        html = self.app.get("/gwarant").get_data(as_text=True)
+        self.assertIn("poniedziałek 18:00–20:00", html)
+        self.assertIn("Łukasz Cis", html)
+        self.app.post("/gwarant/dodatkowa/usun", data={"csrf": tok, "id": dod[0]["id"]})
+        self.assertEqual([e["dla"] for e in R.guarantor(self.c, kuba)["dodatkowa"]], ["lukasz-cis"])
 
     def test_onboarding_gwaranta(self):
         self.login("Wiktor Buk")

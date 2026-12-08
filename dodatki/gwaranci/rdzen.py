@@ -147,6 +147,7 @@ def db(ctx):
     _add_column(con, "gwaranci", "calcom", "TEXT NOT NULL DEFAULT ''")      # 2.14.1: gwarant z cal.com zamiast linku iCal
     _add_column(con, "rezerwacje", "calcom_uid", "TEXT NOT NULL DEFAULT ''")
     _add_column(con, "osoby", "haslo", "TEXT NOT NULL DEFAULT ''")           # 2.28: konto z hasłem (wspólny link /witaj)
+    _add_column(con, "gwaranci", "dodatkowa", "TEXT NOT NULL DEFAULT '[]'")  # 2.45.11: dodatkowa dostępność dla struktury / osoby
     if not con.execute("SELECT 1 FROM osoby LIMIT 1").fetchone():
         seed(con, ctx.folder() / STRUCTURE_FILE)
     calcom_defaults(con, ctx.folder() / STRUCTURE_FILE)
@@ -431,6 +432,11 @@ def uplines(ppl, pid):
     return out
 
 
+def downline(ppl, pid):
+    """2.45.11: „moja struktura” gwaranta — wszyscy, dla których jest w linii przełożonych (cały zespół w dół)."""
+    return [p for p in ppl if p != pid and pid in uplines(ppl, p)]
+
+
 def nearest_manager(ppl, pid):
     return next((u for u in uplines(ppl, pid) if is_manager(ppl[u]["stanowisko"])), "")
 
@@ -468,14 +474,29 @@ def guarantor(c, pid):
     g = dict(r)
     g["kalendarze"] = json.loads(g["kalendarze"] or "[]")
     g["dostepnosc"] = json.loads(g["dostepnosc"] or "[]")
+    g["dodatkowa"] = json.loads(g.get("dodatkowa") or "[]")
     return g
+
+
+EXTRA_MAX = 10
+
+
+def extra_for(ppl, gid, gw, a):
+    """2.45.11: wpisy dodatkowej dostępności gwaranta, które dotyczą adepta `a`:
+    {"dla": "struktura"} — każdy z zespołu gwaranta w dół; {"dla": "<id osoby>"} — ta jedna osoba."""
+    out = []
+    for e in (gw or {}).get("dodatkowa") or []:
+        who = e.get("dla")
+        if (who == "struktura" and gid in uplines(ppl, a)) or (who and who == a):
+            out.append(e)
+    return out
 
 
 def save_guarantor(c, pid, **fields):
     if not c.execute("SELECT 1 FROM gwaranci WHERE osoba=?", (pid,)).fetchone():
         c.execute("INSERT INTO gwaranci(osoba) VALUES(?)", (pid,))
     for k, v in fields.items():
-        if k in ("kalendarze", "dostepnosc"):
+        if k in ("kalendarze", "dostepnosc", "dodatkowa"):
             v = json.dumps(v, ensure_ascii=False)
         c.execute(f"UPDATE gwaranci SET {k}=? WHERE osoba=?", (v, pid))
     c.execute("UPDATE gwaranci SET zmieniono=? WHERE osoba=?", (dt.datetime.now(TZ).isoformat(timespec="seconds"), pid))
@@ -774,12 +795,14 @@ class Snapshot:
         g = self.g[p]
         end = start + dt.timedelta(minutes=minutes)
         pad = dt.timedelta(minutes=self.buffer)
+        extra = extra_for(self.ppl, p, g, a)                   # 2.45.11: dodatkowe godziny/limit dla struktury albo osoby
         if g.get("calcom"):                                    # dostępność, kalendarze i bufory liczy cal.com gwaranta
             if int(start.timestamp()) not in self.cal.get(p, {}).get(minutes, set()):
                 return False
         else:
             wd, m0 = start.weekday(), start.hour * 60 + start.minute
-            if not any(int(d) == wd and int(x) <= m0 and m0 + minutes <= int(y) for d, x, y in g["dostepnosc"]):
+            windows = list(g["dostepnosc"]) + [[e["dzien"], e["od"], e["do"]] for e in extra if e.get("dzien", -1) >= 0]
+            if not any(int(d) == wd and int(x) <= m0 and m0 + minutes <= int(y) for d, x, y in windows):
                 return False
             if any(start < b + pad and end + pad > a_ for a_, b in self.busy[p]):
                 return False
@@ -788,7 +811,7 @@ class Snapshot:
             if start < bs + dt.timedelta(minutes=b["minuty"]) + pad and end + pad > bs:
                 return False
         n, _ = self.load(p, start)
-        return n < int(g["limit_tyg"] or 0)
+        return n < int(g["limit_tyg"] or 0) + sum(int(e.get("limit") or 0) for e in extra)
 
     def candidates(self, a, start, minutes):
         out = []

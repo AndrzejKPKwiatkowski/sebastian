@@ -9,6 +9,7 @@
     <form method="post" action="/gwarant/wstrzymaj" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="btn sec sm">{{ 'Wznów przyjmowanie' if gw.wstrzymany else 'Wstrzymaj (urlop)' }}</button></form></div>
 </div>
 {% if gw.wstrzymany %}<div class="err">Przyjmowanie spotkań jest wstrzymane — adepci Cię nie widzą.</div>{% endif %}
+{% if err %}<div class="err">{{ err }}</div>{% endif %}
 <div class="card">
   <div class="tabs"><a href="?tab=czeka" class="{{ 'on' if tab=='czeka' }}">Do akceptacji {% if pending %}({{ pending|length }}){% endif %}</a><a href="?tab=nadchodzace" class="{{ 'on' if tab=='nadchodzace' }}">Nadchodzące</a><a href="?tab=minione" class="{{ 'on' if tab=='minione' }}">Minione</a></div>
   {% set list = pending if tab=='czeka' else (upcoming if tab=='nadchodzace' else past) %}
@@ -17,5 +18,26 @@
     <div class="small muted">{{ fdate(s) }}, {{ s.strftime('%H:%M') }} · {{ place_label(b) }}</div>{% if b.notatka %}<div class="small">„{{ b.notatka }}”</div>{% endif %}</div>
     {% if b.status=='czeka' and b.calcom_uid %}<div><a class="btn sm" href="https://app.cal.com/bookings/unconfirmed" target="_blank" rel="noopener">Zaakceptuj w cal.com</a></div>{% elif b.status=='czeka' %}<div><a class="btn sm" href="/decyzja/{{ b.token }}/tak">{{ 'Akceptuję, mogę być na miejscu' if b.miejsce=='miejsce' else 'Akceptuj' }}</a> <a class="btn sec sm" href="/decyzja/{{ b.token }}/nie">Nie mogę</a></div>{% endif %}
   </div>{% else %}<p class="muted">{{ 'Brak próśb — nic nie trzeba robić.' if tab=='czeka' else 'Brak.' }}</p>{% endfor %}
+</div>
+<div class="card">
+  <h3 style="margin-top:0">Więcej dostępności dla wybranych</h3>
+  <p class="small muted">Dodatkowe godziny i/lub spotkania w tygodniu, które widzi <b>tylko Twoja struktura</b> albo <b>jedna konkretna osoba</b>. Pozostali widzą Twoją zwykłą dostępność{% if gw.calcom %} (godziny ustawiasz w cal.com — tu dokładasz spotkania w tygodniu){% endif %}.</p>
+  {% for e in gw.dodatkowa %}
+  <div class="item"><div><b>{{ ('Moja struktura (' ~ zespol|length ~ ' os.)') if e.dla=='struktura' else ppl.get(e.dla, {}).get('imie_nazwisko', 'osoba spoza systemu') }}</b>
+    <div class="small muted">{% if e.dzien >= 0 %}{{ DAYS[e.dzien] }} {{ '%02d:%02d' % (e.od // 60, e.od % 60) }}–{{ '%02d:%02d' % (e.do // 60, e.do % 60) }}{% endif %}{% if e.dzien >= 0 and e.limit %} · {% endif %}{% if e.limit %}+{{ e.limit }} spotk. w tygodniu{% endif %}</div></div>
+    <form method="post" action="/gwarant/dodatkowa/usun"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="id" value="{{ e.id }}"><button class="btn sec sm">Usuń</button></form></div>
+  {% else %}<p class="small muted">Na razie brak — wszyscy widzą tę samą dostępność.</p>{% endfor %}
+  <form method="post" action="/gwarant/dodatkowa" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label class="small">Dla kogo<br><select name="dla" required>
+      {% if zespol %}<option value="struktura">Moja struktura ({{ zespol|length }} os.)</option>{% endif %}
+      <optgroup label="Konkretna osoba">{% for p in inni %}<option value="{{ p.id }}">{{ p.imie_nazwisko }} · {{ p.stanowisko }}</option>{% endfor %}</optgroup>
+    </select></label>
+    {% if not gw.calcom %}<label class="small">Dzień<br><select name="dzien"><option value="-1">— bez nowych godzin —</option>{% for d in DAYS %}<option value="{{ loop.index0 }}">{{ d }}</option>{% endfor %}</select></label>
+    <label class="small">od<br><input type="time" name="od" step="1800"></label><label class="small">do<br><input type="time" name="do" step="1800"></label>{% endif %}
+    <label class="small">+ spotkań w tygodniu<br><input type="number" name="limit" min="0" max="{{ extra_max }}" value="{{ 0 if not gw.calcom else 1 }}" style="width:80px"></label>
+    <button class="btn sm">Dodaj</button>
+  </form>
+  <p class="small muted" style="margin-bottom:0">Spotkania z tej puli liczą się do Twojego tygodnia; „+ spotkań” pozwala przyjąć wybranym osobom więcej, nawet gdy zwykły limit się skończy.</p>
 </div>
 {% endblock %}
