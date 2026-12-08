@@ -133,6 +133,12 @@ CREATE TABLE IF NOT EXISTS poczta_kolejka (
     utworzono TEXT NOT NULL, nastepna TEXT NOT NULL DEFAULT '', wyslano TEXT NOT NULL DEFAULT '', rezerwacja INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS konto_linki (
     token TEXT PRIMARY KEY, osoba TEXT NOT NULL, utworzono TEXT NOT NULL, wazny_do TEXT NOT NULL, uzyty TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS awaryjne (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, adept TEXT NOT NULL, typ TEXT NOT NULL, start TEXT NOT NULL, minuty INTEGER NOT NULL,
+    miejsce TEXT NOT NULL DEFAULT 'online', miejsce_opis TEXT NOT NULL DEFAULT '', notatka TEXT NOT NULL DEFAULT '',
+    uid TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'otwarta', rezerwacja INTEGER NOT NULL DEFAULT 0, utworzono TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS awaryjne_linki (
+    token TEXT PRIMARY KEY, prosba INTEGER NOT NULL, gwarant TEXT NOT NULL, odpowiedz TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS prosby (
     id INTEGER PRIMARY KEY AUTOINCREMENT, imie_nazwisko TEXT NOT NULL, email TEXT NOT NULL, telefon TEXT NOT NULL DEFAULT '',
     przelozony TEXT NOT NULL DEFAULT '', utworzono TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'nowa');
@@ -1003,6 +1009,63 @@ def book(c, settings, a, typ, start, place="online", place_text="", note="", whe
             out["calcom_blad"] = fallback
         return out
     raise ValueError("Ten termin właśnie przestał być wolny. Wybierz proszę inny.")
+
+
+# ================================================================ awaryjne umówienie (2.45.14)
+
+def emergency_candidates(c, settings, a, start, minutes, n=None):
+    """Gwaranci najlepiej dopasowani wg struktury (jak przy zwykłym przydziale), choć w tym terminie formalnie nie mają czasu:
+    pomijam tylko tych na urlopie, z już umówionym spotkaniem w tym czasie albo z terminem świadomie wyłączonym w grafiku."""
+    ppl = people(c)
+    n = n or int(settings.get("awaryjne_ile", 3))
+    end = start + dt.timedelta(minutes=minutes)
+    out = []
+    for p, gw in ready_guarantors(c).items():
+        if p == a or blocked(gw, start, end):
+            continue
+        if any(parse(b["start"]) < end and parse(b["start"]) + dt.timedelta(minutes=b["minuty"]) > start for b in bookings_of(c, p)):
+            continue
+        n_tyg, mins = week_load(c, p, start)
+        out.append({"gwarant": p, "poziom": tier(ppl, p, a), "minuty_tyg": mins})
+    out.sort(key=lambda x: (x["poziom"], x["minuty_tyg"], ppl[x["gwarant"]]["imie_nazwisko"]))
+    return out[:n]
+
+
+def emergency(c, eid):
+    r = c.execute("SELECT * FROM awaryjne WHERE id=?", (eid,)).fetchone()
+    return dict(r) if r else None
+
+
+def emergency_link(c, tok):
+    r = c.execute("SELECT * FROM awaryjne_linki WHERE token=?", (tok,)).fetchone()
+    return dict(r) if r else None
+
+
+def emergency_as_booking(e, gid):
+    """Prośba awaryjna w kształcie rezerwacji — do opisu, wierszy maila i pliku .ics dla danego gwaranta."""
+    return {"id": 0, "adept": e["adept"], "gwarant": gid, "typ": e["typ"], "start": e["start"], "minuty": e["minuty"],
+            "miejsce": e["miejsce"], "miejsce_opis": e["miejsce_opis"], "notatka": e["notatka"], "uid": e["uid"], "sekwencja": 0,
+            "token": "", "status": "czeka", "calcom_uid": ""}
+
+
+# ================================================================ „Dodaj do kalendarza” (2.45.14)
+
+def gcal_url(ctx, c, b):
+    """Link „Dodaj do Kalendarza Google” — jedno kliknięcie, wpis z opisem i miejscem."""
+    from urllib.parse import urlencode
+    ppl = people(c)
+    start = parse(b["start"])
+    end = start + dt.timedelta(minutes=b["minuty"])
+    z = lambda t: t.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    title = f"Spotkanie gwaranckie · {TYPES[b['typ']][0]} · {ppl[b['adept']]['imie_nazwisko']}"
+    return "https://calendar.google.com/calendar/render?" + urlencode(
+        {"action": "TEMPLATE", "text": title, "dates": f"{z(start)}/{z(end)}", "details": description(ctx, c, b)[:1500],
+         "location": place_label(b)})
+
+
+def calendar_buttons(ctx, c, b, url, tok):
+    """Przyciski do maila gwaranta: Kalendarz Google + plik .ics (Apple, Outlook, telefon)."""
+    return [("Dodaj do Kalendarza Google", gcal_url(ctx, c, b)), ("Plik do kalendarza (Apple / Outlook)", f"{url}/ics/{tok}.ics")]
 
 
 def booking(c, bid):

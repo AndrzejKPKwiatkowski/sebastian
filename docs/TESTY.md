@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.14 — awaryjne umówienie, „Dodaj do kalendarza”
+
+- `test_gwaranci.Awaryjne24514` — prośba poza dostępnością do najlepiej dopasowanych, pierwszy „Mogę” wygrywa (potwierdzone, reszta CANCEL, spóźniony nie dubluje), wszyscy odmawiają → mail do adepta, przyciski kalendarza w prośbie.
+- `test_gwaranci.Panel.test_panel_awaryjne_i_ics` — formularz awaryjny (walidacja, wysyłka), strona odpowiedzi gwaranta, plik `/ics/<token>.ics`.
+
 ## 2.45.13 — pojedyncze godziny w grafiku gwaranta
 
 - `test_gwaranci.Godziny24513` — wyłączona półgodzina 10:30–11:00: 10:30 i godzina od 10:00 niedostępne, 10:00 (30 min) i 11:00 dostępne.

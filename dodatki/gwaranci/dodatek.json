@@ -1,7 +1,7 @@
 {
   "id": "gwaranci",
   "nazwa": "Gwaranci — spotkania gwaranckie Feniksów",
-  "wersja": "1.7.0",
+  "wersja": "1.8.0",
   "rdzen": "2.14",
   "opis": "Panel dla zespołu (przez Tailscale Funnel): jeden wspólny link (mail służbowy → konto z hasłem) i osobiste linki, onboarding gwaranta (cal.com albo kalendarz Google → dostępność → limit), rezerwacja z automatycznym przydziałem gwaranta bez kolizji z jego kalendarzem, zaproszenia z Gmaila Sebastiana, przypomnienia, powiadomienia dla Ciebie na WhatsAppie.",
   "domyslnie_wlaczony": true,
@@ -95,6 +95,8 @@
     "przypomnienie_h": 20,
     "whatsapp": true,
     "pula_menedzera": true,
-    "domena_firmowa": "inpartners.pl"
+    "domena_firmowa": "inpartners.pl",
+    "awaryjne_ile": 3,
+    "awaryjne_wyprzedzenie_h": 2
   }
 }
