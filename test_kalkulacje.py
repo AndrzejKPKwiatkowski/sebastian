@@ -112,6 +112,8 @@ class FakeDriver:
         if fn == "lhlife":                                                        # jak w nagraniu Andrzeja (SquareLife)
             assert a[0]["dob"][4] == "-", "SquareLife: data rrrr-mm-dd"
             sums = [50000, 100000, 150000, 200000, 250000, 300000, 400000, 500000]
+            if a[0]["sum"] < 50000:                                               # jak na żywo (09.12): poniżej minimum — pusta lista
+                raise RuntimeError("Error: Leadenhall (życie): pusta odpowiedź (init 200, status 200) — odpowiedź: []")
             mies = round(a[0]["sum"] / 1000 * 0.1078, 2)
             err = ["MINIMUM_PREMIUM_REQUIREMENT"] if mies < 15 else []
             return {"mies": 0 if err else mies, "skladka": 0 if err else round(mies / 1.1, 2), "limit": a[0]["sum"], "okres": a[0]["years"],
@@ -656,6 +658,20 @@ class LeadenhallMinimum(unittest.TestCase):
     def test_limit_procent(self):
         st = dict(MANIFEST["ustawienia"], lh_maks_proc=120)                      # 120 % z 100 000 — 150 000 już za dużo
         self.assertEqual(L.leadenhall(FakeDriver(), st, self.people(100000), lambda m: None)["0"]["opcje"], [])
+
+
+class LeadenhallPonizejMinimum(unittest.TestCase):
+    """2.45.16 — suma z analizy poniżej najniższej sumy Leadenhalla (20 000 < 50 000): zamiast błędu — najniższa dozwolona, oznaczona."""
+
+    def test_mala_suma(self):
+        f = dict(FORM, o0_cel_zycie="20000", o0_zawod="pracownik biurowy", o0_dob="2004-05-01")
+        people = [R.osoba({k[3:]: v for k, v in f.items() if k.startswith("o0_")}, dt.date(2026, 12, 9))]
+        st = dict(MANIFEST["ustawienia"], lh_maks_proc=1000)
+        logs = []
+        out = L.leadenhall(FakeDriver(), st, people, logs.append)["0"]
+        self.assertTrue(any("poza zakresem Leadenhalla" in x for x in logs))
+        self.assertTrue(out["opcje"])
+        self.assertTrue(all(o["zycie"] >= 50000 and o.get("ponad_analize") for o in out["opcje"]))
 
 
 class LeadenhallScript(unittest.TestCase):
