@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.16 — Leadenhall: suma poniżej minimum
+
+- `test_kalkulacje.LeadenhallPonizejMinimum` — analiza 20 000 zł: atrapa zwraca pustą listę jak portal, Sebastian poznaje sumy i liczy od 50 000 zł z oznaczeniem „ponad analizę”.
+
 ## 2.45.15 — awaryjne: kaskada TAK/NIE
 
 - `test_gwaranci.Awaryjne24514.test_kaskada_po_nie` — „Nie” → mail do adepta i prośba do kolejnego; podwójna odpowiedź ignorowana; „Tak” od dopytanego → potwierdzone.

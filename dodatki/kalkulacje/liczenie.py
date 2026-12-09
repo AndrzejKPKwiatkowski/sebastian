@@ -287,6 +287,9 @@ def lh_suggest(zawod, codes, n=4):
     return [f"{by[h]} ({codes[by[h]]})" for h in difflib.get_close_matches(norm(zawod), list(by), n, 0.5)]
 
 
+LH_PROBE, LH_PROBE_LATA = 100000, 20                    # suma i okres, które Leadenhall zawsze przyjmuje (nagranie: 500 000 / 20 lat)
+
+
 def lh_snap(value, allowed, up=True):
     """Najbliższa dozwolona wartość z listy Leadenhalla (sumy: w górę, okres: w dół); bez listy — bez zmian."""
     allowed = sorted({int(float(x)) for x in allowed or [] if str(x).replace(".", "").isdigit()})
@@ -328,8 +331,20 @@ def leadenhall(drv, st, people, log, only=None):
         dob = R.data_ur(p["dob"]).isoformat()            # SquareLife: rrrr-mm-dd (nagranie 04.12)
         levels = R.poziomy(R.cele(p, st)["zycie"], st.get("poziomy_lh", "100,50"))
         years = int(p["lata_ochrony"])
-        first = drv.call("lhlife", {"dob": dob, "job": job, "sum": levels[0], "years": years})
-        sums, durs = (first or {}).get("sumy") or [], (first or {}).get("okresy") or []
+        try:
+            first = drv.call("lhlife", {"dob": dob, "job": job, "sum": levels[0], "years": years})
+        except Exception as e:
+            if "pusta odpowied" not in str(e):
+                raise
+            # 2.45.16 (Piotr K., 09.12): suma poniżej minimum Leadenhalla (np. 20 000 < 50 000) albo okres spoza listy — portal
+            # zwraca wtedy pustą listę. Pytam o bezpieczną sumę, żeby poznać dozwolone sumy i okresy, i dopasowuję w górę.
+            probe = drv.call("lhlife", {"dob": dob, "job": job, "sum": max(LH_PROBE, levels[0]), "years": min(years, LH_PROBE_LATA)})
+            log(f"leadenhall: {R.nazwa(p)} — suma {levels[0]} / {years} lat poza zakresem Leadenhalla; dozwolone sumy od "
+                f"{min((probe or {}).get('sumy') or [0])}, okresy do {max((probe or {}).get('okresy') or [0])} lat — dopasowuję")
+            first = None
+            sums, durs = (probe or {}).get("sumy") or [], (probe or {}).get("okresy") or []
+        else:
+            sums, durs = (first or {}).get("sumy") or [], (first or {}).get("okresy") or []
         years_ok = lh_snap(years, durs, up=False)
         opts, done, skipped = [], set(), []
         for lvl in levels:
@@ -337,17 +352,18 @@ def leadenhall(drv, st, people, log, only=None):
             if suma in done:
                 continue
             done.add(suma)
-            res = first if (suma == levels[0] and years_ok == years) else drv.call("lhlife", {"dob": dob, "job": job, "sum": suma, "years": years_ok})
+            res = first if (first and suma == levels[0] and years_ok == years) else drv.call("lhlife", {"dob": dob, "job": job, "sum": suma, "years": years_ok})
             res = res or {}
             if res.get("bledy") or not res.get("mies"):
                 why = ", ".join(res.get("bledy") or ["brak składki"])
                 skipped.append(f"{suma} ({'za niska składka — minimum Leadenhall' if 'MINIMUM_PREMIUM' in why else why})")
                 log(f"leadenhall: {R.nazwa(p)} życie {suma} — pomijam: {why}")
                 continue
+            ponad = suma > R.cele(p, st)["zycie"] > 0                 # najniższa suma Leadenhalla wyższa niż w analizie
             opts.append({"zycie": int(res.get("limit") or suma), "lata": int(res.get("okres") or years_ok), "skladka": round(float(res["mies"]), 2),
-                         "bez_oplaty": res.get("skladka"), "oplata": res.get("oplata"), "zawod": job})
+                         "bez_oplaty": res.get("skladka"), "oplata": res.get("oplata"), "zawod": job, **({"ponad_analize": True} if ponad else {})})
             log(f"leadenhall: {R.nazwa(p)} życie {suma} na {res.get('okres') or years_ok} lat → {R.money(res['mies'])}/mies. "
-                f"(z opłatą; zawód {job}{'' if matched else ' — domyślny, sprawdź'})")
+                f"(z opłatą; zawód {job}{'' if matched else ' — domyślny, sprawdź'})" + (" — PONAD ANALIZĘ (minimum Leadenhalla)" if ponad else ""))
         cel = R.cele(p, st)["zycie"]
         if not opts and any("minimum Leadenhall" in x for x in skipped) and cel:
             # 2.45.5 (Andrzej, 05.12): za niska składka — podnoszę sumę do najniższej, którą Leadenhall przyjmie, maks. lh_maks_proc % analizy
