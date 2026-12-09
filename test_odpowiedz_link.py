@@ -176,6 +176,68 @@ class T(unittest.TestCase):
         self.assertIn("Odpowiedzi na maila", OL.on_message(ctx, {"text": "odpowiedzi conseq"}))
         self.assertIsNone(OL.on_message(ctx, {"text": "cześć"}))
 
+    def test_planners_mail_then_bulk_after_reply(self):
+        folder = Path(self.tmp.name)
+        (folder / "planerzy.json").write_text(json.dumps([{"do": "wiktor.krol@inpartners.pl", "imie": "Wiktor",
+            "temat": "Conseq — przekaż proszę info swoim klientom", "tresc": "Hej Wiktor, …",
+            "zbiorczy": {"temat": "Incydent", "tresc": "Szanowni Państwo, …", "udw": ["a@x.pl", "b@y.pl"]}}]), encoding="utf-8")
+        (folder / "stopka.htm").write_text('<table><tr><td><img src="data:image/png;base64,iVBORw0KGgo="> Andrzej</td></tr></table>',
+                                          encoding="utf-8")
+        ctx = Ctx(folder)
+        out = []
+        with contextlib.closing(OL.db(ctx)) as c:
+            done = OL.send_planners(ctx, c, sender=lambda m: out.append(m) or {})
+            OL.report_planners(ctx, c, done)
+            self.assertEqual(len(out), 1)
+            first = out[0]
+            self.assertEqual(first["To"], "wiktor.krol@inpartners.pl")
+            html = first.get_body(("html",)).get_content()
+            self.assertIn("cid:stopka1", html)
+            self.assertNotIn("data:image", html)
+            self.assertTrue(any("Wysłałem planerom" in t for t in ctx.sent))
+            self.assertEqual(OL.send_planners(ctx, c, sender=lambda m: out.append(m) or {}), [])   # drugi raz nic
+            reply = raw("Wiktor Król <wiktor.krol@inpartners.pl>", ME, "Re: Conseq — przekaż proszę info swoim klientom", "<w1@ex>",
+                        body="Tak, poproszę", In_Reply_To=first["Message-ID"])
+            OL.scan(ctx, c, connect=lambda a: FakeIMAP(self.sent, [reply]))
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM odpowiedzi").fetchone()[0], 0, "planer nie trafia do odpowiedzi klientów")
+            done = OL.send_planners(ctx, c, sender=lambda m: out.append(m) or {})
+            OL.report_planners(ctx, c, done)
+            self.assertEqual(len(out), 2)
+            bulk = out[1].get_body(("plain",)).get_content()
+            self.assertIn("a@x.pl; b@y.pl", bulk)
+            self.assertIn("UDW", bulk)
+            self.assertNotIn("youtu", bulk)
+            self.assertEqual(out[1]["In-Reply-To"], "<w1@ex>")
+            self.assertTrue(any("odpisał(a) — wysłałem gotowego maila zbiorczego" in t for t in ctx.sent))
+            OL.scan(ctx, c, connect=lambda a: FakeIMAP(self.sent, [reply]))
+            self.assertEqual(OL.send_planners(ctx, c, sender=lambda m: out.append(m) or {}), [])
+
+    def test_clients_need_test_and_approval_then_replies_get_link(self):
+        folder = Path(self.tmp.name)
+        K = [{"email": "ola@x.pl", "forma": "Pani", "temat": "Incydent bezpieczeństwa w Conseq – Pani środki są bezpieczne", "tresc": "Szanowna Pani, …"},
+             {"email": "jan@y.pl", "forma": "Pana", "temat": "Incydent bezpieczeństwa w Conseq – Pana środki są bezpieczne", "tresc": "Szanowny Panie, …"}]
+        (folder / "klienci.json").write_text(json.dumps(K), encoding="utf-8")
+        ctx = Ctx(folder)
+        out = []
+        snd = lambda m: out.append(m) or {}
+        with contextlib.closing(OL.db(ctx)) as c:
+            self.assertEqual(OL.send_clients(ctx, c, sender=snd, pause=0), (0, 0), "bez zatwierdzenia nic nie wychodzi")
+            picks, me = OL.send_test(ctx, c, sender=snd)
+            self.assertEqual([m["To"] for m in out], [ME, ME])
+            self.assertTrue(all(m["Subject"].startswith("[TEST] ") for m in out))
+            self.assertIn("ustawienia", "ustawienia")
+            self.assertIn("zatwierdz", OL.on_message(ctx, {"text": "wysyłaj conseq"}).lower())
+            ok, bad = OL.send_clients(ctx, c, sender=snd, pause=0)
+            self.assertEqual((ok, bad), (2, 0))
+            self.assertEqual(sorted(m["To"] for m in out[2:]), ["jan@y.pl", "ola@x.pl"])
+            self.assertEqual(OL.send_clients(ctx, c, sender=snd, pause=0), (0, 0), "drugi raz nic")
+            jan_id = next(m["Message-ID"] for m in out[2:] if m["To"] == "jan@y.pl")
+            reply = raw("jan@y.pl", ME, "Re: Incydent bezpieczeństwa w Conseq – Pana środki są bezpieczne", "<j1@ex>", In_Reply_To=jan_id)
+            OL.scan(ctx, c, connect=lambda a: FakeIMAP([], [reply]))
+            OL.send_pending(ctx, c, sender=snd)
+            self.assertEqual(out[-1]["To"], "jan@y.pl")
+            self.assertIn("youtu.be", out[-1].get_body(("plain",)).get_content())
+
     def test_manifest_valid(self):
         import dodatki_host as DH
         m = json.loads((FOLDER / "dodatek.json").read_text(encoding="utf-8"))

@@ -2,8 +2,8 @@
   "id": "odpowiedz_z_linkiem",
   "nazwa": "Odpowiedź z linkiem",
   "wersja": "1.0.0",
-  "rdzen": "2.45.17",
-  "opis": "Pilnuje odpowiedzi na wybrany mail wysłany ze skrzynki inPartners (np. „Incydent bezpieczeństwa w Conseq”). Gdy adresat odpisze, Sebastian od razu odsyła mu ustaloną treść z linkiem (np. do nagrania na YouTube) — najwyżej raz na osobę, tylko osobom, które dostały oryginalny mail, nigdy na adresy z domen z ustawienia pomin_domeny (np. współpracownicy z inPartners) — i daje Ci znać na WhatsAppie, co napisał. Bez linku nic nie wysyła, tylko czeka i przypomina.",
+  "rdzen": "2.45.18",
+  "opis": "Pilnuje odpowiedzi na wybrany mail wysłany ze skrzynki inPartners (np. „Incydent bezpieczeństwa w Conseq”). Gdy adresat odpisze, Sebastian od razu odsyła mu ustaloną treść z linkiem (np. do nagrania na YouTube) — najwyżej raz na osobę, tylko osobom, które dostały oryginalny mail, nigdy na adresy z domen z ustawienia pomin_domeny (np. współpracownicy z inPartners) — i daje Ci znać na WhatsAppie, co napisał. Bez linku nic nie wysyła, tylko czeka i przypomina. Dodatkowo (plik planerzy.json w danych dodatku): jednorazowy mail do planerów ze struktury z listą ich klientów, a gdy planer odpisze — od razu gotowy mail zbiorczy dla jego klientów. Maile idą z Twoją stopką (stopka.htm).",
   "domyslnie_wlaczony": true,
   "tik_co_sekund": 60,
   "uprawnienia": [
@@ -12,9 +12,14 @@
   ],
   "pomoc": [
     "*link conseq https://youtu.be/…* — ustawiam link, który wysyłam osobom odpowiadającym na maila o Conseq",
-    "*odpowiedzi conseq* — kto odpisał i komu wysłałem link"
+    "*odpowiedzi conseq* — kto odpisał i komu wysłałem link",
+    "*wysyłaj conseq* — zatwierdzam wysyłkę maila do klientów (po teście)"
   ],
   "polecenia": [
+    {
+      "nazwa": "wyslij-klienci",
+      "opis": "Mail o Conseq do klientów (klienci.json): najpierw TEST na Twój adres, potem po wpisaniu TAK wysyłka do wszystkich. --test wysyła test ponownie."
+    },
     {
       "nazwa": "status",
       "opis": "Ustawienia, ostatnie sprawdzenie skrzynki i lista odpowiedzi (kto, kiedy, czy wysłano link)."
@@ -49,6 +54,10 @@
     "nadawca_nazwa": "Andrzej Kwiatkowski",
     "kopia_w_wyslanych": true,
     "tresc": "Dzień dobry,\n\ndziękuję za odpowiedź. Zgodnie z zapowiedzią przesyłam link do krótkiego nagrania, w którym wyjaśniam, co wydarzyło się w Conseq i co warto zrobić:\n\n{link}\n\nZ góry przepraszam za jakość nagrania — nagrywałem je w drodze, bo zależało mi, żeby jak najszybciej przekazać Państwu tę informację.\n\nLink prowadzi wyłącznie do filmu na YouTube — nie trzeba się nigdzie logować ani podawać żadnych danych.\n\nGdyby pojawiły się pytania, jestem do dyspozycji — wystarczy odpowiedzieć na tę wiadomość albo zadzwonić.\n\nZ poważaniem\nAndrzej Kwiatkowski",
-    "pomin_domeny": "inpartners.pl"
+    "pomin_domeny": "inpartners.pl",
+    "stopka": true,
+    "planerzy_wysylka": true,
+    "odstep_sekund": 2,
+    "pomin_adresy": ""
   }
 }
