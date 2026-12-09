@@ -15,7 +15,7 @@ from pathlib import Path
 
 W = None                      # moduł whatsapp (związany przez bind)
 log = logging.getLogger("sebastian.dodatki")
-HOST_VERSION = "2.45.16"
+HOST_VERSION = "2.45.17"
 PERMISSIONS = {
     "whatsapp.wysylanie": "wysyła Ci wiadomości i głosówki na WhatsAppie",
     "whatsapp.obserwacja": "czyta (tylko odczyt) Twoje rozmowy z obserwowanego WhatsAppa",
@@ -26,6 +26,7 @@ PERMISSIONS = {
     "telefon": "dzwoni na Twój telefon przez usługę zewnętrzną (Twilio) — tylko gdy ją skonfigurujesz",
     "pamiec.odczyt": "czyta, co Sebastian wie o Tobie i innych użytkownikach (dodatek Pamięć)",
     "whatsapp.uzytkownicy": "pisze na WhatsAppie także do innych osób z Twojej listy (rodzina, asystent)",
+    "poczta.wysylanie": "wysyła maile z Twojej skrzynki — tylko te, które sam ustawisz w dodatku (np. odpowiedź z linkiem)",
 }
 _LOADED = {}
 _STATE = {}                   # id → {"errors": n, "paused_until": ts, "last_tick": ts}
