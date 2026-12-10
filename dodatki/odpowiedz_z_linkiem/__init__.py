@@ -13,7 +13,7 @@ Zasady bezpieczeństwa:
   • Bez linku nic nie wychodzi: odpowiedzi czekają, a Sebastian raz dziennie przypomina, żeby ustawić link.
   • Wiersz jest „zajmowany” przed wysyłką; błąd w trakcie wysyłki = stan „niepewne”, bez ponawiania (żeby nie wysłać dwa razy).
 """
-import base64, contextlib, datetime as dt, email, json, email.policy, email.utils, imaplib, re, smtplib, sqlite3, ssl, threading, time, unicodedata
+import base64, contextlib, os, datetime as dt, email, json, email.policy, email.utils, imaplib, re, smtplib, sqlite3, ssl, threading, time, unicodedata
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 
@@ -718,7 +718,12 @@ def _loop(ctx):
         work(ctx)
 
 
+START_WORKER = os.environ.get("SEBASTIAN_TESTY") != "1"   # 2.45.19: w testach bez pracy w tle (nie czyta prawdziwej skrzynki)
+
+
 def tick(ctx):
+    if not START_WORKER:
+        return
     st = ctx.settings()
     if not active_now(st):
         return

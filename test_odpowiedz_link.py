@@ -238,6 +238,14 @@ class T(unittest.TestCase):
             self.assertEqual(out[-1]["To"], "jan@y.pl")
             self.assertIn("youtu.be", out[-1].get_body(("plain",)).get_content())
 
+    def test_tick_w_testach_nic_nie_robi(self):
+        """2.45.19 — na Macu testy innych dodatków odpalały tik tego dodatku: czytał prawdziwą skrzynkę i pisał na WhatsApp."""
+        class Boom:
+            def settings(self):
+                raise AssertionError("tik nie powinien niczego czytać w testach")
+        self.assertFalse(OL.START_WORKER)
+        self.assertIsNone(OL.tick(Boom()))
+
     def test_manifest_valid(self):
         import dodatki_host as DH
         m = json.loads((FOLDER / "dodatek.json").read_text(encoding="utf-8"))

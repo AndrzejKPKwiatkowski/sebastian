@@ -674,6 +674,25 @@ class LeadenhallPonizejMinimum(unittest.TestCase):
         self.assertTrue(all(o["zycie"] >= 50000 and o.get("ponad_analize") for o in out["opcje"]))
 
 
+class Sprzatanie24517(unittest.TestCase):
+    """2.45.17 — kalkulacje asystentów usuwane po 90 dniach (z plikami); kalkulacje Andrzeja zostają."""
+
+    def test_cleanup(self):
+        ctx = FakeCtx(tempfile.mkdtemp())
+        old = M.new_job(ctx, {"klient": "Stary", "osoby": []}, "szymon", "Szymon Gawlas")
+        new = M.new_job(ctx, {"klient": "Nowy", "osoby": []}, "szymon", "Szymon Gawlas")
+        mine = M.new_job(ctx, {"klient": "Andrzeja", "osoby": []})
+        f = M.folder(ctx, old, "Stary")
+        (f / "x.pdf").write_text("x")
+        with contextlib.closing(M.con(ctx)) as c:
+            c.execute("UPDATE kalkulacje SET utworzono='2026-01-01 10:00' WHERE id IN (?,?)", (old, mine))
+            c.commit()
+        self.assertEqual(M.cleanup(ctx, 90), 1)
+        with contextlib.closing(M.con(ctx)) as c:
+            self.assertEqual(sorted(r[0] for r in c.execute("SELECT id FROM kalkulacje")), sorted([new, mine]))
+        self.assertFalse(f.exists())
+
+
 class LeadenhallScript(unittest.TestCase):
     """2.45: skrypt SquareLife w prawdziwej przeglądarce — atrapa jak w nagraniu Andrzeja (init, format pól, minimalna składka)."""
 

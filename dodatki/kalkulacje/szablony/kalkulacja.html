@@ -1,5 +1,6 @@
 {% set tab = 'lista' %}{% include "_gora.html" %}
 <h1>{{ row.klient }} <span class="small mut">kalkulacja nr {{ row.id }}</span></h1>
+{% if row.status == 'czeka' and przed %}<p class="info">W kolejce — przed Tobą {{ przed }} {{ 'kalkulacja' if przed == 1 else 'kalkulacje' }}. Portale liczą po kolei; strona odświeża się sama.</p>{% endif %}
 <p><span class="tag {{ 'ok' if row.status in ('gotowa','czesciowo') else ('bad' if row.status == 'blad' else '') }}">{{ STATUS.get(row.status, row.status) }}</span>
 <span class="small mut">{{ row.zmieniono }} · {% for o in dane.osoby %}{{ R.nazwa(o) }} ({{ o.wiek }} l.){{ ', ' if not loop.last }}{% endfor %}</span></p>
 {% if row.blad %}<p class="err">{{ row.blad }}</p>{% endif %}

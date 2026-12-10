@@ -5,7 +5,7 @@ w strukturze → link „Ustaw konto” na ten mail → hasło. Potem logowanie 
 mail → link do kalendarza (tylko zajętość) → kiedy może i ile spotkań w tygodniu. Adept wybiera typ i godzinę, a gwaranta
 dobiera system. Panel wystawiam do internetu przez Tailscale Funnel (polecenie: dodatek gwaranci internet wlacz).
 """
-import contextlib, datetime as dt, hmac, json, os, secrets, subprocess, threading, time
+import contextlib, datetime as dt, hmac, importlib, json, os, secrets, subprocess, threading, time
 from pathlib import Path
 
 from . import przebieg as PB, rdzen as R
@@ -36,7 +36,24 @@ def tailscale_name():
     return ""
 
 
-def make_app(ctx):
+_KALK = {}
+
+
+def kalkulator():
+    """(moduł, ctx) dodatku Kalkulacje — do Kalkulatora ubezpieczeń dla asystentów (2.45.17). None, gdy go nie ma."""
+    if "x" not in _KALK:
+        _KALK["x"] = None
+        if os.environ.get("SEBASTIAN_TESTY") == "1":           # testy podają atrapę (make_app(ctx, kalk=…))
+            return None
+        with contextlib.suppress(Exception):
+            import dodatki_host as DH
+            info = DH.discover().get("kalkulacje")
+            if info:
+                _KALK["x"] = DH.load(info)
+    return _KALK["x"]
+
+
+def make_app(ctx, kalk=None):
     from flask import Flask, abort, g, redirect, render_template, request, session, url_for
 
     app = Flask(__name__, template_folder=str(HERE / "szablony"), static_folder=None)
@@ -72,6 +89,8 @@ def make_app(ctx):
             return
         if not g.me:
             return redirect(url_for("wejscie"))
+        if (request.endpoint or "").startswith("kalkulacje_") and not R.can_calc(g.me):
+            abort(403)
         if not g.me.get("email") and request.endpoint not in ("dane", "wyloguj"):
             return redirect(url_for("dane"))
 
@@ -91,7 +110,7 @@ def make_app(ctx):
         ppl = R.people(g.db)
         me = g.me
         is_g = bool(me and R.can_guarantee(me))
-        return render_template(tpl, me=me, is_g=is_g, is_admin=bool(me and me.get("admin")), ppl=ppl,
+        return render_template(tpl, me=me, is_g=is_g, is_admin=bool(me and me.get("admin")), ppl=ppl, is_calc=bool(me and R.can_calc(me) and k),
                                struct=lambda pid: R.structure_of(ppl, pid), **kw)
 
     def msg(title, text, button=None, code=200):
@@ -101,9 +120,17 @@ def make_app(ctx):
     def healthz():
         return "ok"
 
+    k = kalk or kalkulator()
+    if k:                                                      # 2.45.17: Kalkulator ubezpieczeń dla asystentów (tylko ich kalkulacje)
+        importlib.import_module(k[0].__name__ + ".web").register(
+            app, k[1], prefix="/kalkulator", back=("/", "← Centrum"), admin=False,
+            owner=lambda: (g.me["id"], g.me["imie_nazwisko"]))
+
     @app.route("/")
     def home():
         gw = R.guarantor(g.db, g.me["id"])
+        if k and R.can_calc(g.me):                             # asystent: centrum z dwoma panelami
+            return page("centrum.html", onboarding=R.can_guarantee(g.me) and not (gw and gw["gotowe"]))
         if R.can_guarantee(g.me) and not (gw and gw["gotowe"]):
             return redirect(url_for("onboarding"))
         return redirect(url_for("rezerwuj"))
@@ -560,6 +587,11 @@ def make_app(ctx):
                     g.db.commit()
                     err = PB.send_account_link(ctx, g.db, R.person(g.db, p["id"]), R.norm_mail(a["email"]), now())
                     note = f"Przypisano: {a['email']} → {p['imie_nazwisko']}. " + (f"Mail nie wyszedł: {err}" if err else "Link „Ustaw konto” wysłany.")
+                elif act == "kalkulator":                           # 2.45.17: dostęp asystenta do Kalkulatora ubezpieczeń
+                    on = request.form.get("wl") == "1"
+                    R.set_permission(g.db, request.form["osoba"], "kalkulator", on)
+                    p = R.person(g.db, request.form["osoba"])
+                    note = f"{p['imie_nazwisko']}: Kalkulator ubezpieczeń {'włączony' if on else 'wyłączony'}."
                 elif act == "prosba_ok":
                     g.db.execute("UPDATE prosby SET status='zalatwiona' WHERE id=?", (request.form["id"],))
                     g.db.commit()
@@ -589,7 +621,7 @@ def worker(ctx, stop):
     while not stop.is_set():
         try:
             with contextlib.closing(R.db(ctx)) as c:
-                PB.periodic(ctx, c)
+                PB.periodic(ctx, c, kalk=kalkulator())
         except Exception as e:
             ctx.log.warning(f"Gwaranci (praca w tle): {type(e).__name__}: {e}")
         stop.wait(60)

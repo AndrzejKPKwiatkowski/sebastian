@@ -3,7 +3,7 @@
 <p class="mut">Wpisz osoby i sumy z analizy — Sebastian policzy je w Warcie, Vie na Życie, Simplei i Leadenhallu (dokładka na życie), dla każdej osoby sam wybierze
 układ, który wychodzi lepiej, i ułoży 3 warianty: <b>Rozszerzony</b> (nieco ponad budżet), <b>Dopasowany ★</b> i <b>Budżetowy</b>.
 Do tego PDF-y, wycinki i slajdy w stylu „Audyt Ubezpieczeń”. Tylko liczy — żadnych wniosków.</p>
-{% if missing %}<p class="err">Zanim policzysz pierwszy raz, uzupełnij w <a href="{{ prefix }}/ustawienia">Ustawieniach portali</a>: {{ missing|join(', ') }}.
+{% if missing and admin %}<p class="err">Zanim policzysz pierwszy raz, uzupełnij w <a href="{{ prefix }}/ustawienia">Ustawieniach portali</a>: {{ missing|join(', ') }}.
 Bez tego te portale zostaną pominięte.</p>{% endif %}
 
 <div class="card hl"><h2>Nowa kalkulacja</h2>
@@ -47,7 +47,7 @@ Bez tego te portale zostaną pominięte.</p>{% endif %}
 
 <div class="card"><h2>Ostatnie kalkulacje</h2>
 {% if not rows %}<p class="mut">Jeszcze żadnej.</p>{% endif %}
-<table>{% for r in rows %}<tr><td><a href="{{ prefix }}/{{ r.id }}">{{ r.klient }}</a> <span class="small mut">nr {{ r.id }}</span></td>
+<table>{% for r in rows %}<tr><td><a href="{{ prefix }}/{{ r.id }}">{{ r.klient }}</a> <span class="small mut">nr {{ r.id }}{% if admin and r.wlasciciel_nazwa %} · zlecił(a): {{ r.wlasciciel_nazwa }}{% endif %}</span></td>
 <td><span class="tag {{ 'ok' if r.status in ('gotowa','czesciowo') else ('bad' if r.status == 'blad' else '') }}">{{ STATUS.get(r.status, r.status) }}</span></td>
 <td>{% if r.best %}<span class="star">★</span> {{ r.best.wariant or r.best.kod }} · {{ r.best.suma|zl }}{% endif %}</td>
 <td class="small mut">{{ r.zmieniono }}</td><td class="small"><a href="{{ prefix }}?z={{ r.id }}">użyj jako wzoru</a></td></tr>{% endfor %}</table></div>

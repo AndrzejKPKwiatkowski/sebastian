@@ -31,5 +31,5 @@ nav.k a.on{background:var(--acc);color:#fff}.badge{background:var(--bad);color:#
 </style></head><body><div class="in">
 <a href="{{ back[0] }}" class="small">{{ back[1] }}</a>
 <nav class="k"><a href="{{ prefix }}" class="{{ 'on' if tab == 'lista' }}">Nowa kalkulacja i lista</a>
-<a href="{{ prefix }}/ustawienia" class="{{ 'on' if tab == 'ust' }}">Ustawienia portali</a></nav>
+{% if admin %}<a href="{{ prefix }}/ustawienia" class="{{ 'on' if tab == 'ust' }}">Ustawienia portali</a>{% endif %}</nav>
 {% if info %}<p class="info">{{ info }}</p>{% endif %}

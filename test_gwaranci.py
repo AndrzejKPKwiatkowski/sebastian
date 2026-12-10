@@ -1,5 +1,5 @@
 """Testy 2.14–2.16.1: dodatek Gwaranci (także gwaranci z cal.com). Bez sieci, bez Gmaila, bez WhatsAppa — wszystko udawane."""
-import datetime as dt, json, os, re, tempfile, unittest
+import contextlib, datetime as dt, json, os, re, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -870,3 +870,61 @@ class Konto228(Panel):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Kalkulator24517(Panel):
+    """2.45.17 — Kalkulator ubezpieczeń dla asystenta (Szymon) w panelu Gwarantów: tylko swoje kalkulacje, bez ustawień portali."""
+
+    def setUp(self):
+        super().setUp()
+        import importlib, sys as _s
+        _s.path.insert(0, str(ROOT))
+        import test_kalkulacje as TK
+        self.TK = TK
+        self.kmod = importlib.import_module("dodatki.kalkulacje")
+        self.kctx = TK.FakeCtx(tempfile.mkdtemp())
+        self.app = PN.make_app(self.ctx, kalk=(self.kmod, self.kctx)).test_client()
+        for pid in ("beata-klon", "lukasz-cis"):
+            self.c.execute("UPDATE osoby SET email=? WHERE id=?", (pid + "@example.com", pid))
+        self.c.commit()
+        R.set_permission(self.c, "beata-klon", "kalkulator", True)
+
+    def test_asystent_tylko_swoje(self):
+        self.login("Beata Klon")
+        self.assertIn("Kalkulator ubezpieczeń", self.app.get("/").get_data(as_text=True))      # centrum z dwoma panelami
+        html = self.app.get("/kalkulator").get_data(as_text=True)
+        self.assertIn("Nowa kalkulacja", html)
+        self.assertNotIn("Ustawienia portali", html)
+        self.assertEqual(self.app.get("/kalkulator/ustawienia").status_code, 404)
+        tok = self.csrf("/kalkulator")
+        r = self.app.post("/kalkulator/nowa", data=dict(self.TK.FORM, csrf=tok))
+        kid = int(r.headers["Location"].split("/kalkulator/")[1].split("?")[0])
+        with contextlib.closing(self.kmod.con(self.kctx)) as kc:
+            row = kc.execute("SELECT * FROM kalkulacje WHERE id=?", (kid,)).fetchone()
+            self.assertEqual((row["wlasciciel"], row["wlasciciel_nazwa"]), ("beata-klon", "Beata Klon"))
+            other = self.kmod.new_job(self.kctx, {"klient": "Andrzeja", "osoby": []})            # kalkulacja Andrzeja z jego panelu
+        self.assertEqual(self.app.get(f"/kalkulator/{kid}").status_code, 200)
+        self.assertEqual(self.app.get(f"/kalkulator/{other}").status_code, 404)                 # cudzej nie widzi
+        self.assertNotIn("Andrzeja", self.app.get("/kalkulator").get_data(as_text=True))
+
+    def test_bez_uprawnienia(self):
+        self.login("Łukasz Cis")
+        self.assertEqual(self.app.get("/kalkulator").status_code, 403)
+        self.assertNotIn("Kalkulator", self.app.get("/rezerwuj").get_data(as_text=True).split("<main")[0])
+
+    def test_mail_po_kalkulacji_i_dostep_w_adminie(self):
+        kid = self.kmod.new_job(self.kctx, {"klient": "Kowalski", "osoby": []}, "beata-klon", "Beata Klon")
+        with contextlib.closing(self.kmod.con(self.kctx)) as kc:
+            self.kmod._save(kc, kid, status="gotowa", propozycje=[{"najlepsza": True, "wariant": "Dopasowany", "nazwa": "Vie na Życie", "suma": 111.16}])
+        self.assertEqual(PB.calc_notify(self.ctx, self.c, (self.kmod, self.kctx)), 1)
+        m = self.mails[-1]
+        self.assertEqual((m["to"], m["subject"]), ("beata-klon@example.com", "Kalkulacja gotowa: Kowalski"))
+        self.assertIn(f"/kalkulator/{kid}", m["text"])
+        self.assertEqual(PB.calc_notify(self.ctx, self.c, (self.kmod, self.kctx)), 0)            # tylko raz
+        self.c.execute("UPDATE osoby SET admin=1 WHERE id='wiktor-buk'")
+        self.c.execute("UPDATE osoby SET email='wiktor@example.com' WHERE id='wiktor-buk'")
+        self.c.commit()
+        self.login("Wiktor Buk")
+        tok = self.csrf("/admin")
+        self.app.post("/admin", data={"csrf": tok, "akcja": "kalkulator", "osoba": "lukasz-cis", "wl": "1"})
+        self.assertTrue(R.can_calc(R.person(self.c, "lukasz-cis")))

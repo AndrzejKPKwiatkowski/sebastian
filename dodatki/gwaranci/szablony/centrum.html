@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<h1>Cześć {{ me.imie_nazwisko.split()[0] }}! 👋</h1>
+<p class="sub">Twoje centrum — wybierz, z czym dziś pracujesz.</p>
+{% if onboarding %}<div class="ok">Jako gwarant dokończ jeszcze krótki start (kalendarz i dostępność): <a href="/gwarant/start">przejdź do onboardingu ›</a></div>{% endif %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px">
+  <a class="card" href="/rezerwuj" style="text-decoration:none;color:inherit;display:block">
+    <div style="font-size:30px">🤝</div><h2 style="margin:8px 0 4px">Gwaranci</h2>
+    <p class="muted" style="margin:0">Rezerwacja spotkań gwaranckich, Twoje spotkania{% if is_g %} i panel gwaranta{% endif %}.</p></a>
+  <a class="card" href="/kalkulator" style="text-decoration:none;color:inherit;display:block">
+    <div style="font-size:30px">🧮</div><h2 style="margin:8px 0 4px">Kalkulator ubezpieczeń</h2>
+    <p class="muted" style="margin:0">Sumy z analizy klienta → Sebastian liczy w Warcie, Vienna, Simplea i Leadenhallu, układa 3 warianty i robi slajdy.</p></a>
+</div>
+<p class="small muted" style="margin-top:14px">W Kalkulatorze widzisz tylko swoje kalkulacje. Gdy kalkulacja będzie gotowa, dostaniesz maila. Kalkulacje usuwamy automatycznie po 90 dniach.</p>
+{% endblock %}

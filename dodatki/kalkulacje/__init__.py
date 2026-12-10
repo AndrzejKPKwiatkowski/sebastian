@@ -70,10 +70,11 @@ def parse_form(form, dzis=None):
             "budzet": R.kwota(form.get("budzet")), "stale": R.pozycje(form.get("stale")), "osoby": people, "portale": portals}
 
 
-def new_job(ctx, dane):
+def new_job(ctx, dane, owner="", owner_name=""):
+    """owner — id osoby z panelu Gwarantów (asystent, np. Szymon); '' = Andrzej w swoim panelu."""
     with contextlib.closing(con(ctx)) as c:
-        kid = c.execute("INSERT INTO kalkulacje(klient,dane,status,utworzono,zmieniono) VALUES(?,?,?,?,?)",
-                        (dane["klient"], json.dumps(dane, ensure_ascii=False), "czeka", R.stamp(), R.stamp())).lastrowid
+        kid = c.execute("INSERT INTO kalkulacje(klient,dane,status,utworzono,zmieniono,wlasciciel,wlasciciel_nazwa) VALUES(?,?,?,?,?,?,?)",
+                        (dane["klient"], json.dumps(dane, ensure_ascii=False), "czeka", R.stamp(), R.stamp(), owner, owner_name)).lastrowid
         c.commit()
     return kid
 
@@ -158,7 +159,9 @@ def run(ctx, kid, driver=None, log_print=False):
                   blad=("Nie policzyłem: " + ", ".join(R.PORTALE[p] for p in bad)) if bad else "")
             best = next((p for p in props if p["najlepsza"]), None)
             if best:
-                msg = (f"🧮 Kalkulacje — {dane['klient']}: rekomenduję wariant {best['wariant']} ({best['nazwa']}) za {R.money(best['suma'])}/mies."
+                kto = row["wlasciciel_nazwa"] if "wlasciciel_nazwa" in row.keys() else ""
+                msg = (f"🧮 Kalkulacje — {dane['klient']}{f' (zlecił(a): {kto})' if kto else ''}: rekomenduję wariant {best['wariant']} "
+                       f"({best['nazwa']}) za {R.money(best['suma'])}/mies."
                        + (f" Nie policzyłem: {', '.join(bad)}." if bad else "") + " Slajdy: panel → Kalkulacje.")
                 with contextlib.suppress(Exception):
                     if not log_print:
@@ -184,6 +187,22 @@ def recompute(ctx, kid):
         return props
 
 
+def cleanup(ctx, days=90):
+    """2.45.17: kalkulacje asystentów (z panelu Gwarantów) usuwam po `days` dniach — razem z PDF-ami i slajdami (RODO).
+    Kalkulacje Andrzeja z jego panelu zostają."""
+    limit = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() - days * 86400))
+    gone = 0
+    with contextlib.closing(con(ctx)) as c:
+        for r in c.execute("SELECT id, klient FROM kalkulacje WHERE COALESCE(wlasciciel,'')!='' AND utworzono < ? AND status!='liczy'",
+                           (limit,)).fetchall():
+            with contextlib.suppress(Exception):
+                shutil.rmtree(folder(ctx, r["id"], r["klient"]), ignore_errors=True)
+            c.execute("DELETE FROM kalkulacje WHERE id=?", (r["id"],))
+            gone += 1
+        c.commit()
+    return gone
+
+
 def _loop(ctx):
     while True:
         with contextlib.closing(con(ctx)) as c:
@@ -197,6 +216,10 @@ def _loop(ctx):
 def tick(ctx):
     if not START_WORKER:
         return
+    if time.time() - _W.get("sprzatanie", 0) > 3600:
+        _W["sprzatanie"] = time.time()
+        with contextlib.suppress(Exception):
+            cleanup(ctx, int(settings(ctx).get("asystenci_dni", 90)))
     t = _W["thread"]
     if t and t.is_alive():
         return
