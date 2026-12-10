@@ -15,6 +15,12 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.19 — Kalkulator dla asystentów
+
+- `test_odpowiedz_link.test_tick_w_testach_nic_nie_robi` — tik dodatku Conseq w testach niczego nie czyta.
+- `test_gwaranci.Kalkulator24517` — centrum, tylko swoje kalkulacje (cudza 404), brak Ustawień portali, 403 bez uprawnienia, mail po gotowej kalkulacji (raz), włączanie dostępu w Administratorze.
+- `test_kalkulacje.Sprzatanie24517` — kalkulacje asystentów starsze niż 90 dni usunięte z plikami, Andrzeja zostają.
+
 ## 2.45.16 — Leadenhall: suma poniżej minimum
 
 - `test_kalkulacje.LeadenhallPonizejMinimum` — analiza 20 000 zł: atrapa zwraca pustą listę jak portal, Sebastian poznaje sumy i liczy od 50 000 zł z oznaczeniem „ponad analizę”.

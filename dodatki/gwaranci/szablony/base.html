@@ -53,6 +53,7 @@ ol.howto{padding-left:20px;margin:8px 0}ol.howto li{margin:6px 0}
     <a href="/rezerwuj" class="{{ 'on' if request.endpoint in ('rezerwuj','potwierdz') }}">Rezerwuj</a>
     <a href="/moje" class="{{ 'on' if request.endpoint=='moje' }}">Moje spotkania</a>
     {% if is_g %}<a href="/gwarant" class="{{ 'on' if request.endpoint in ('gwarant','onboarding') }}">Panel gwaranta</a>{% endif %}
+    {% if is_calc %}<a href="/kalkulator" class="{{ 'on' if (request.endpoint or '').startswith('kalkulacje_') }}">Kalkulator</a>{% endif %}
     {% if is_admin %}<a href="/admin" class="{{ 'on' if request.endpoint=='admin' }}">Administrator</a>{% endif %}
   </nav>
   <div class="who">{{ me.imie_nazwisko }} · <a href="/wyloguj" class="muted">wyloguj</a></div>

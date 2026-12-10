@@ -52,6 +52,7 @@
     "budzetowy_proc": 70,
     "poziomy_lh": "100,50",
     "lh_maks_proc": 200,
-    "lh_zawod_zycie": "PRACOWNIK_OBSLUGI_BIUROWEJ"
+    "lh_zawod_zycie": "PRACOWNIK_OBSLUGI_BIUROWEJ",
+    "asystenci_dni": 90
   }
 }

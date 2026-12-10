@@ -1,5 +1,5 @@
 """Gwaranci — przebieg rezerwacji: maile z zaproszeniem, decyzje gwaranta, przypomnienia, powiadomienia dla właściciela."""
-import contextlib, datetime as dt, re
+import contextlib, datetime as dt, json, re
 
 from . import rdzen as R
 
@@ -242,9 +242,43 @@ def notify_unlocked(ctx, c):
                                              [("Wybierz termin", f"{url}/l/{a['token']}")]))
 
 
-def periodic(ctx, c, when=None, refresh=True, mail=True):
+def calc_notify(ctx, c, kalk):
+    """2.45.17: gotowe kalkulacje asystentów (Kalkulator w panelu Gwarantów) — mail do osoby, która zleciła."""
+    if not kalk:
+        return 0
+    kmod, kctx = kalk
+    sent = 0
+    url = base_url(ctx, c)
+    with contextlib.closing(kmod.con(kctx)) as kc:
+        rows = kc.execute("SELECT id, klient, status, blad, propozycje, wlasciciel FROM kalkulacje WHERE COALESCE(wlasciciel,'')!='' "
+                          "AND powiadomiono=0 AND status IN ('gotowa','czesciowo','blad')").fetchall()
+        for r in rows:
+            p = R.person(c, r["wlasciciel"])
+            if p and p.get("email"):
+                best = next((x for x in json.loads(r["propozycje"] or "[]") if isinstance(x, dict) and x.get("najlepsza")), None)
+                ok = r["status"] != "blad"
+                rows_ = [("Klient", r["klient"])] + ([("Rekomendacja", f"{best['wariant']} · {best['nazwa']} · {best['suma']:.2f} zł/mies.".replace(".", ","))]
+                                                    if best else []) + ([("Uwaga", r["blad"])] if r["blad"] else [])
+                with contextlib.suppress(Exception):
+                    R.send_or_queue(ctx, c, p["email"], f"Kalkulacja {'gotowa' if ok else 'nie wyszła'}: {r['klient']}",
+                                    f"Cześć {p['imie_nazwisko'].split()[0]}!\n\nKalkulacja „{r['klient']}” jest "
+                                    + ("gotowa — slajdy i PDF-y czekają w Kalkulatorze" if ok else "niepoliczona") + f": {url}/kalkulator/{r['id']}\n",
+                                    html=R.html_mail("Kalkulacja gotowa 🧮" if ok else "Kalkulacja nie wyszła",
+                                                     f"Cześć {p['imie_nazwisko'].split()[0]}! " + ("Sebastian policzył kalkulację — warianty, "
+                                                     "porównanie rynku, slajdy i PDF-y czekają w Kalkulatorze." if ok else
+                                                     "Sebastian nie dał rady policzyć tej kalkulacji. Szczegóły i „Policz ponownie” — w Kalkulatorze."),
+                                                     rows_, [("Otwórz kalkulację", f"{url}/kalkulator/{r['id']}")]))
+                    sent += 1
+            kc.execute("UPDATE kalkulacje SET powiadomiono=1 WHERE id=?", (r["id"],))
+        kc.commit()
+    return sent
+
+
+def periodic(ctx, c, when=None, refresh=True, mail=True, kalk=None):
     """Praca w tle: świeża zajętość gwarantów, odpowiedzi Tak/Nie z Gmaila, przypomnienia, wygasanie."""
     when = when or R.now(ctx)
+    with contextlib.suppress(Exception):
+        calc_notify(ctx, c, kalk)
     with contextlib.suppress(Exception):
         notify_unlocked(ctx, c)
     st = ctx.settings()

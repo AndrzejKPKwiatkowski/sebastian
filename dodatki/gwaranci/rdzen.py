@@ -69,6 +69,21 @@ def can_guarantee(person):
     return max_limit(person) > 0
 
 
+def can_calc(person):
+    """2.45.17: dostęp do Kalkulatora ubezpieczeń (asystent) — nadaje Andrzej w panelu Administratora."""
+    return "kalkulator" in (person or {}).get("uprawnienia", "").split(",")
+
+
+def set_permission(c, pid, name, on):
+    p = person(c, pid)
+    if not p:
+        raise ValueError("Nie znalazłem tej osoby.")
+    cur = {x for x in (p.get("uprawnienia") or "").split(",") if x}
+    cur = (cur | {name}) if on else (cur - {name})
+    c.execute("UPDATE osoby SET uprawnienia=? WHERE id=?", (",".join(sorted(cur)), pid))
+    c.commit()
+
+
 def hm(m):
     return f"{m // 60}:{m % 60:02d}"
 
@@ -154,7 +169,8 @@ def db(ctx):
     _add_column(con, "rezerwacje", "calcom_uid", "TEXT NOT NULL DEFAULT ''")
     _add_column(con, "osoby", "haslo", "TEXT NOT NULL DEFAULT ''")           # 2.28: konto z hasłem (wspólny link /witaj)
     _add_column(con, "gwaranci", "dodatkowa", "TEXT NOT NULL DEFAULT '[]'")  # 2.45.11: dodatkowa dostępność dla struktury / osoby
-    _add_column(con, "gwaranci", "wylaczone", "TEXT NOT NULL DEFAULT '[]'")  # 2.45.12: terminy wyłączone przez gwaranta
+    _add_column(con, "gwaranci", "wylaczone", "TEXT NOT NULL DEFAULT '[]'")
+    _add_column(con, "osoby", "uprawnienia", "TEXT NOT NULL DEFAULT ''")    # 2.45.17: np. „kalkulator” (asystent)  # 2.45.12: terminy wyłączone przez gwaranta
     if not con.execute("SELECT 1 FROM osoby LIMIT 1").fetchone():
         seed(con, ctx.folder() / STRUCTURE_FILE)
     calcom_defaults(con, ctx.folder() / STRUCTURE_FILE)

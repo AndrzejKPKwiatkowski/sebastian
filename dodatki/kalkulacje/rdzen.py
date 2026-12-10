@@ -24,6 +24,11 @@ def db(path):
     c = sqlite3.connect(str(path), timeout=30)
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
+    have = {r[1] for r in c.execute("PRAGMA table_info(kalkulacje)")}
+    for col, decl in (("wlasciciel", "TEXT DEFAULT ''"), ("wlasciciel_nazwa", "TEXT DEFAULT ''"), ("powiadomiono", "INTEGER DEFAULT 0")):
+        if col not in have:                                   # 2.45.17: kalkulacje asystentów z panelu Gwarantów
+            c.execute(f"ALTER TABLE kalkulacje ADD COLUMN {col} {decl}")
+    c.commit()
     return c
 
 

@@ -17,8 +17,11 @@ POLA = ["doradca", "okno_przegladarki", "warta_url", "warta_api", "vienna_url", 
         "simplea_tu", "vienna_szpital", "lh_zawod_zycie", "rozszerzony_proc", "budzetowy_proc"]
 
 
-def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana")):
+def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"), owner=None, admin=True):
+    """owner — funkcja zwracająca (id, imię i nazwisko) zalogowanego asystenta (panel Gwarantów, 2.45.17): widzi i liczy tylko swoje
+    kalkulacje, bez ustawień portali. Bez owner (panel Andrzeja) — wszystko, z dopiskiem, kto zlecił."""
     M = importlib.import_module(__name__.rsplit(".", 1)[0])
+    who = (lambda: owner()[0]) if owner else (lambda: None)
 
     def csrf():
         if "csrf" not in session:
@@ -26,7 +29,7 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
         return session["csrf"]
 
     def page(name, **kw):
-        return _ENV.get_template(name).render(prefix=prefix, back=back, csrf=csrf(), R=R, D=D, STATUS=STATUS,
+        return _ENV.get_template(name).render(prefix=prefix, back=back, csrf=csrf(), R=R, D=D, STATUS=STATUS, admin=admin,
                                               info=request.args.get("info", ""), **kw)
 
     def go(path="", info=""):
@@ -34,7 +37,7 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
 
     def load(c, kid):
         row = c.execute("SELECT * FROM kalkulacje WHERE id=?", (kid,)).fetchone()
-        if not row:
+        if not row or (owner and (row["wlasciciel"] or "") != who()):    # asystent widzi tylko swoje
             abort(404)
         return dict(row)
 
@@ -42,7 +45,12 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
     def index():
         src = {}
         with contextlib.closing(M.con(ctx)) as c:
-            rows = [dict(r) for r in c.execute("SELECT id, klient, status, zmieniono, blad, propozycje FROM kalkulacje ORDER BY id DESC LIMIT 60")]
+            if owner:
+                rows = [dict(r) for r in c.execute("SELECT id, klient, status, zmieniono, blad, propozycje, wlasciciel_nazwa FROM kalkulacje "
+                                                   "WHERE wlasciciel=? ORDER BY id DESC LIMIT 60", (who(),))]
+            else:
+                rows = [dict(r) for r in c.execute("SELECT id, klient, status, zmieniono, blad, propozycje, wlasciciel_nazwa FROM kalkulacje "
+                                                   "ORDER BY id DESC LIMIT 60")]
             if request.args.get("z"):
                 with contextlib.suppress(Exception):
                     src = R.jload(load(c, int(request.args["z"]))["dane"], {})
@@ -59,7 +67,7 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
             dane = M.parse_form(request.form)
         except ValueError as e:
             return go("", str(e))
-        kid = M.new_job(ctx, dane)
+        kid = M.new_job(ctx, dane, *(owner() if owner else ("", "")))
         return go(f"/{kid}", "Liczę — Sebastian otwiera portale po kolei. Strona odświeża się sama.")
 
     @app.route(prefix + "/<int:kid>", endpoint="kalkulacje_kalkulacja")
@@ -71,7 +79,9 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
         pdfs = sorted(Path(p).name for per in (files.get("pdfy") or {}).values() if isinstance(per, dict)
                       for f in per.values() if isinstance(f, dict) for p in f.values())
         crops = [Path(p).name for p in files.get("wycinki", [])]
-        return page("kalkulacja.html", row=row, dane=dane, wyniki=wyniki, props=props, files=files, pdfs=pdfs, crops=crops,
+        with contextlib.closing(M.con(ctx)) as c:
+            przed = c.execute("SELECT COUNT(*) FROM kalkulacje WHERE status IN ('czeka','liczy') AND id<?", (kid,)).fetchone()[0]
+        return page("kalkulacja.html", przed=przed, row=row, dane=dane, wyniki=wyniki, props=props, files=files, pdfs=pdfs, crops=crops,
                     busy=row["status"] in ("czeka", "liczy"))
 
     @app.route(prefix + "/<int:kid>/budzet", methods=["POST"], endpoint="kalkulacje_budzet")
@@ -110,6 +120,9 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"))
             abort(404)
         inline = path.suffix.lower() in (".png", ".pdf")
         return send_file(path, as_attachment=not inline, download_name=path.name, max_age=0)
+
+    if not admin:                                             # asystent nie zmienia ustawień portali
+        return
 
     @app.route(prefix + "/ustawienia", methods=["GET", "POST"], endpoint="kalkulacje_ustawienia")
     def setup():

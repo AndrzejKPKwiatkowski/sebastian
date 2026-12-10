@@ -15,12 +15,13 @@
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="akcja" value="prosba_ok"><input type="hidden" name="id" value="{{ a.id }}"><button class="btn sec sm">Załatwione</button></form></div>{% endfor %}</div>{% endif %}
 <div class="card"><h2>Ludzie i osobiste linki</h2>
 <p class="small muted">Link wysyłasz każdemu raz (np. na WhatsAppie). Gwarant po wejściu przechodzi onboarding, adept od razu rezerwuje.</p>
-<div style="overflow:auto"><table><tr><th>Osoba</th><th>Stanowisko</th><th>Struktura</th><th>Gwarant</th><th>Link</th></tr>
+<div style="overflow:auto"><table><tr><th>Osoba</th><th>Stanowisko</th><th>Struktura</th><th>Gwarant</th><th>Kalkulator</th><th>Link</th></tr>
 {% for p in order %}{% set gw = gws.get(p.id) %}<tr>
 <td><b>{{ p.imie_nazwisko }}</b><div class="small muted">{{ p.email or 'brak maila' }}</div></td>
 <td><form method="post" style="display:flex;gap:4px"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="akcja" value="stanowisko"><input type="hidden" name="osoba" value="{{ p.id }}"><input name="stanowisko" value="{{ p.stanowisko }}" style="width:170px;padding:6px 8px"><button class="btn sec sm">✓</button></form></td>
 <td class="small">{{ ppl[struct(p.id)].imie_nazwisko if struct(p.id) else '—' }}</td>
 <td class="small">{% if gw and gw.gotowe %}✓ {{ load[p.id][0] }}/{{ gw.limit_tyg }} w tyg.{% if gw.wstrzymany %} · wstrzymany{% endif %}{% if gw.blad %} · <span style="color:#fca5a5">⚠ kalendarz</span>{% endif %}{% elif gw %}onboarding…{% else %}—{% endif %}</td>
+<td><form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="akcja" value="kalkulator"><input type="hidden" name="osoba" value="{{ p.id }}"><input type="hidden" name="wl" value="{{ '0' if 'kalkulator' in (p.uprawnienia or '') else '1' }}"><button class="btn {{ '' if 'kalkulator' in (p.uprawnienia or '') else 'sec' }} sm" title="Dostęp do Kalkulatora ubezpieczeń (asystent)">{{ '✓ ma dostęp' if 'kalkulator' in (p.uprawnienia or '') else 'Daj dostęp' }}</button></form></td>
 <td><input readonly value="{{ base }}/l/{{ p.token }}" onclick="this.select()" style="width:230px;padding:6px 8px;font-size:12px"></td></tr>{% endfor %}
 </table></div></div>
 <div class="card"><h2>Rezerwacje</h2>
