@@ -135,15 +135,17 @@ footer.foot i{width:8px;height:8px;border-radius:50%;background:var(--gold);disp
 <body class="t-{{ theme|default('bordo') }}">
 {% block nav %}
 <nav class="top"><div class="in">
-  <a href="{{ url_for('centrum') }}" class="logo" title="Centrum dowodzenia"><i>S</i>Sebastian <small>· Centrum</small></a>
+  {% if klient %}<a href="{{ url_for('home') }}" class="logo"><i>S</i>Sebastian <small>· szukanie pracy</small></a>
+  {% else %}<a href="{{ url_for('centrum') }}" class="logo" title="Centrum dowodzenia"><i>S</i>Sebastian <small>· Centrum</small></a>{% endif %}
   <a href="{{ url_for('home') }}" class="{{ 'on' if tab=='dzis' }}">Dziś</a>
   <a href="{{ url_for('todo') }}" class="{{ 'on' if tab=='todo' }}">Do zrobienia{% if n and n.do_zrobienia %}<span class="badge">{{ n.do_zrobienia }}</span>{% endif %}</a>
   <a href="{{ url_for('starred') }}" class="{{ 'on' if tab=='wazne' }}">★ Ważne{% if n and n.gwiazdki %}<span class="badge">{{ n.gwiazdki }}</span>{% endif %}</a>
   <a href="{{ url_for('replies') }}" class="{{ 'on' if tab=='odp' }}">Odpowiedzi{% if n and n.odpowiedzi %}<span class="badge">{{ n.odpowiedzi }}</span>{% endif %}</a>
   <a href="{{ url_for('all_apps') }}" class="{{ 'on' if tab=='all' }}">Aplikacje</a>
-  <a href="{{ url_for('talk') }}" class="{{ 'on' if tab=='rozmowa' }}">Rozmowa</a>
-  <a href="/pamiec">🐑 Uczy się o Tobie</a>
+  {% if not klient %}<a href="{{ url_for('talk') }}" class="{{ 'on' if tab=='rozmowa' }}">Rozmowa</a>
+  <a href="/pamiec">🐑 Uczy się o Tobie</a>{% endif %}
   <a href="{{ url_for('settings') }}" class="{{ 'on' if tab=='ust' }}">Ustawienia</a>
+  {% if klient %}<a href="{{ url_for('found_job') }}" style="color:var(--gold)">🎉 Mam pracę!</a>{% endif %}
   <span class="sp"></span>
   <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="btn plain small">Wyloguj</button></form>
 </div></nav>
@@ -154,7 +156,7 @@ footer.foot i{width:8px;height:8px;border-radius:50%;background:var(--gold);disp
   {% block content %}{% endblock %}
 </div>
 {% endblock %}
-{% block foot %}<footer class="foot"><i></i> Sebastian · asystent rekrutacji · działa na Twoim Macu, decyzja zawsze należy do Ciebie</footer>{% endblock %}
+{% block foot %}<footer class="foot"><i></i> Sebastian · asystent rekrutacji · {{ 'asystent Andrzeja Kwiatkowskiego' if klient else 'działa na Twoim Macu' }}, decyzja zawsze należy do Ciebie</footer>{% endblock %}
 <script>document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;const t=document.getElementById(b.dataset.copy);navigator.clipboard.writeText(t.innerText||t.value).then(()=>{const o=b.textContent;b.textContent='Skopiowane';setTimeout(()=>b.textContent=o,1200)})});</script>
 </body>
 </html>

@@ -210,7 +210,7 @@ Zwróć JSON {{"odpowiedz": "...", "brakuje": ["pytania do kandydatki, bez któr
     if not isinstance(out, dict) or len(str(out.get("odpowiedz", "")).split()) < 8:
         base = {"zaproszenie": "dziękuję za zaproszenie. Chętnie wezmę udział w rozmowie.",
                 "oferta": "dziękuję za propozycję. Bardzo się cieszę i chętnie porozmawiam o szczegółach.",
-                "zadanie": "dziękuję za przesłanie zadania. Potwierdzam, że je otrzymałam.",
+                "zadanie": f"dziękuję za przesłanie zadania. Potwierdzam, że je {R.word(f, 'otrzymałam', 'otrzymałem')}.",
                 "pytanie": "dziękuję za wiadomość."}.get(info["rodzaj"], "dziękuję za wiadomość.")
         return f"Dzień dobry,\n\n{base}\n\n{D.signature(f)}", (info.get("pytania") or []) if info["rodzaj"] == "pytanie" else []
     missing = [str(x).strip()[:300] for x in (out.get("brakuje") or []) if str(x).strip()][:5]
@@ -219,15 +219,15 @@ Zwróć JSON {{"odpowiedz": "...", "brakuje": ["pytania do kandydatki, bez któr
 
 def thanks_text(f, app):
     role = f" na stanowisko {app['stanowisko']}" if app.get("stanowisko") else ""
-    return (f"Dzień dobry,\n\ndziękuję za informację i za poświęcony czas. Szkoda, że tym razem się nie udało, ale cieszę się, że mogłam "
-            f"wziąć udział w rekrutacji{role}. Jeśli w przyszłości pojawi się rola, w której mogłabym się przydać, chętnie się zgłoszę."
+    return (f"Dzień dobry,\n\ndziękuję za informację i za poświęcony czas. Szkoda, że tym razem się nie udało, ale cieszę się, że {R.word(f, 'mogłam', 'mogłem')} "
+            f"wziąć udział w rekrutacji{role}. Jeśli w przyszłości pojawi się rola, w której {R.word(f, 'mogłabym', 'mógłbym')} się przydać, chętnie się zgłoszę."
             f"\n\nŻyczę dobrego dnia.\n\n{D.signature(f)}")
 
 
 def reminder_text(f, app):
     role = f"na stanowisko {app['stanowisko']}" if app.get("stanowisko") else "z pytaniem o możliwość współpracy"
-    return (f"Dzień dobry,\n\nkilka dni temu przesłałam swoją aplikację {role}. Chciałabym uprzejmie zapytać, czy jest ona jeszcze "
-            f"rozpatrywana. Nadal jestem zainteresowana i chętnie odpowiem na dodatkowe pytania.\n\n{D.signature(f)}")
+    return (f"Dzień dobry,\n\nkilka dni temu {R.word(f, 'przesłałam', 'przesłałem')} swoją aplikację {role}. {R.word(f, 'Chciałabym', 'Chciałbym')} uprzejmie zapytać, czy jest ona jeszcze "
+            f"rozpatrywana. Nadal jestem {R.word(f, 'zainteresowana', 'zainteresowany')} i chętnie odpowiem na dodatkowe pytania.\n\n{D.signature(f)}")
 
 
 def re_subject(subject):

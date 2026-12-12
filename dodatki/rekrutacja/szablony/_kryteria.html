@@ -1,4 +1,8 @@
-<h3>Szukam pracy przy…</h3>
+{% if klient %}<h3>Jakich stanowisk szukasz?</h3>
+<input type="text" name="frazy" value="{{ (f.kryteria.szukam or [])|join(', ') }}" placeholder="np. specjalista ds. logistyki, planista, koordynator dostaw" required>
+<p class="small soft">Oddziel przecinkami. Tymi słowami będę szukał ofert w portalach — im konkretniej, tym trafniej.</p>
+<h3 style="margin-top:24px">Pasuje mi też praca przy… <span class="small soft">(opcjonalnie)</span></h3>
+{% else %}<h3>Szukam pracy przy…</h3>{% endif %}
 {% for x in WANT %}<label class="check"><input type="checkbox" name="c{{ loop.index0 }}" value="1" {{ 'checked' if x in f.kryteria.chce }}> {{ x }}</label>{% endfor %}
 <label>Coś jeszcze? (po jednym w linii)</label>
 <textarea name="chce_inne" rows="2" style="min-height:64px">{% for x in f.kryteria.chce if x not in WANT %}{{ x }}

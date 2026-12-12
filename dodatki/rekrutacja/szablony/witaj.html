@@ -7,7 +7,32 @@
   <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
 
-  {% if k == 1 %}
+  {% if k == 1 and klient %}
+    <h1>Cześć, {{ f.osoba.imie or 'miło Cię poznać' }}</h1>
+    <p class="lead">Jestem Sebastian, asystent Andrzeja Kwiatkowskiego. Od dziś pomagam Ci szukać pracy. Zanim zacznę, przejdziemy razem przez kilka krótkich kroków.</p>
+    <div class="card">
+      <h3>Co będę robił</h3>
+      <ol class="steps">
+        <li>Sam poszukam ofert w Krakowie, okolicy i zdalnie, a słabo pasujące odrzucę.</li>
+        <li>Do każdej oferty przygotuję CV i list motywacyjny dopasowane do ogłoszenia.</li>
+        <li>Napiszę tylko to, co jest prawdą — wyłącznie z danych, które za chwilę potwierdzisz.</li>
+        <li>Wyślę aplikację z Twojej skrzynki dopiero, gdy klikniesz „Zatwierdź”. Przez pierwszy tydzień zaczynamy spokojnie: kilka ofert dziennie.</li>
+        <li>Przeczytam odpowiedzi pracodawców i dam Ci znać o tych ważnych. Każdego wieczora prześlę krótkie podsumowanie dnia.</li>
+        <li>Gdy znajdziesz pracę, kliknij „Mam pracę!” — zakończę szukanie.</li>
+      </ol>
+      <p class="small soft">Całość zajmie około 15 minut. Możesz przerwać w dowolnym momencie i wrócić później tym samym linkiem.</p>
+    </div>
+    <div class="card">
+      <h3>Jak mam pisać listy w Twoim imieniu?</h3>
+      <label class="check"><input type="radio" name="plec" value="k" {{ 'checked' if f.osoba.plec != 'm' }}> W formie żeńskiej („pracowałam”, „chciałabym”)</label>
+      <label class="check"><input type="radio" name="plec" value="m" {{ 'checked' if f.osoba.plec == 'm' }}> W formie męskiej („pracowałem”, „chciałbym”)</label>
+      <h3 style="margin-top:22px">Zgody</h3>
+      <label class="check"><input type="checkbox" name="zgoda_dane" value="1" {{ 'checked' if zgody }}> Zgadzam się na przetwarzanie moich danych (CV, dane kontaktowe, korespondencja z pracodawcami) w celu szukania dla mnie pracy. Dane leżą na komputerze Andrzeja Kwiatkowskiego; mogę je w każdej chwili usunąć.</label>
+      <label class="check"><input type="checkbox" name="zgoda_wysylka" value="1" {{ 'checked' if zgody }}> Upoważniam Sebastiana do wysyłania z mojej skrzynki aplikacji, które zatwierdzę, oraz do czytania w niej odpowiedzi pracodawców na te aplikacje.</label>
+    </div>
+    <div class="actions" style="justify-content:center"><button class="btn big">Zaczynamy</button></div>
+
+  {% elif k == 1 %}
     <h1>Cześć, Ago</h1>
     <p class="lead">Od dziś Sebastian pomaga Ci szukać pracy. Zanim zacznie, przejdziemy razem przez kilka krótkich kroków.</p>
     <div class="card">
@@ -29,7 +54,8 @@
     <p class="lead">Z niej pójdą aplikacje i na nią przyjdą odpowiedzi od pracodawców.</p>
     <div class="card">
       {% if me %}<div class="note ok">Podłączona: {{ me }}. Możesz przejść dalej albo podłączyć ją ponownie.</div>{% endif %}
-      {% set adres = me or f.osoba.email or 'pf.agnieszka.dolna@gmail.com' %}{% include "_skrzynka.html" %}
+      {% set adres = me or f.osoba.email or ('' if klient else 'pf.agnieszka.dolna@gmail.com') %}{% include "_skrzynka.html" %}
+      {% if klient %}<p class="small soft" style="margin-top:12px">Po kliknięciu „Sprawdź i dalej” zaloguję się do skrzynki, żeby sprawdzić hasło — nic nie czytam i nic nie wysyłam. Później czytam tylko odpowiedzi na wysłane przeze mnie aplikacje. Dostęp odbierzesz w każdej chwili, usuwając hasło aplikacji na stronie Google.</p>{% endif %}
     </div>
     <div class="actions"><button class="btn plain" name="wstecz" value="1" formnovalidate>Wstecz</button><span style="flex:1"></span><button class="btn big">Sprawdź i dalej</button></div>
 
@@ -46,7 +72,21 @@
 
   {% elif k == 4 %}
     <h1>Twoje dane</h1>
-    <p class="lead">Przepisałem je z Twojego CV. Sprawdź, czy wszystko się zgadza. Tylko z tych danych będę korzystał.</p>
+    {% if klient %}
+    <div class="card" style="border-color:var(--gold)">
+      {% if cv.stan == 'trwa' %}<meta http-equiv="refresh" content="8"><h3>Czytam Twoje CV…</h3><p class="soft">To potrwa minutę lub dwie. Strona odświeży się sama.</p>
+      {% else %}
+      {% if cv.stan == 'gotowe' %}<div class="note ok">Przepisałem Twoje CV. Sprawdź poniżej każde pole i popraw, jeśli coś się nie zgadza.</div>
+      {% elif cv.stan == 'blad' %}<div class="note err">{{ cv.opis }}</div>{% endif %}
+      <h3>{{ 'Wgraj inne CV' if cv.stan == 'gotowe' else 'Najprościej: wgraj swoje CV' }}</h3>
+      <p class="small soft">PDF albo Word. Przepiszę je do formularza na tym komputerze (nie wysyłam CV do żadnych zewnętrznych usług), a Ty tylko sprawdzisz.</p>
+      </form><form method="post" action="{{ url_for('welcome_cv') }}" enctype="multipart/form-data" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="file" name="cv" accept=".pdf,.docx,.txt" required><button class="btn">Wgraj i przepisz</button></form>
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}">
+      {% endif %}
+    </div>
+    {% endif %}
+    <p class="lead">{{ 'Sprawdź, czy wszystko się zgadza.' if klient else 'Przepisałem je z Twojego CV. Sprawdź, czy wszystko się zgadza.' }} Tylko z tych danych będę korzystał.</p>
     <div class="card">{% include "_dane.html" %}</div>
     <div class="actions"><button class="btn plain" name="wstecz" value="1" formnovalidate>Wstecz</button><span style="flex:1"></span><button class="btn big">Zgadza się, dalej</button></div>
 
@@ -58,7 +98,7 @@
 
   {% elif k == 6 %}
     <h1>Czego szukasz</h1>
-    <p class="lead">Na tej podstawie ocenię, które oferty do Ciebie pasują, i ostrzegę przed tymi, które tylko udają pracę biurową.</p>
+    <p class="lead">{{ 'Na tej podstawie poszukam ofert i ocenię, które do Ciebie pasują.' if klient else 'Na tej podstawie ocenię, które oferty do Ciebie pasują, i ostrzegę przed tymi, które tylko udają pracę biurową.' }}</p>
     <div class="card">{% include "_kryteria.html" %}</div>
     <div class="actions"><button class="btn plain" name="wstecz" value="1" formnovalidate>Wstecz</button><span style="flex:1"></span><button class="btn big">Dalej</button></div>
 
@@ -70,11 +110,11 @@
       <label class="check"><input type="checkbox" name="spontaniczne" value="1" {{ 'checked' if st.spontaniczne }}> Pisz też do firm z listy, które nie mają ogłoszenia</label>
       <label class="check"><input type="checkbox" name="podziekowania" value="1" {{ 'checked' if st.podziekowania }}> Po odmowie wysyłaj krótkie, uprzejme podziękowanie</label>
       <label class="check"><input type="checkbox" name="przypomnienia" value="1" {{ 'checked' if st.przypomnienia }}> Gdy firma milczy {{ st.przypomnienie_po_dniach }} dni, wyślij jedno przypomnienie</label>
-      <label class="check"><input type="checkbox" name="whatsapp" value="1" {{ 'checked' if st.whatsapp }}> Zaproszenia i pilne sprawy przysyłaj mi od razu na WhatsAppie</label>
+      {% if not klient %}<label class="check"><input type="checkbox" name="whatsapp" value="1" {{ 'checked' if st.whatsapp }}> Zaproszenia i pilne sprawy przysyłaj mi od razu na WhatsAppie</label>{% endif %}
       <label>Ile aplikacji dziennie najwyżej</label><input type="number" name="limit_dzienny" value="{{ st.limit_dzienny }}" min="1" max="70">
       <h3 style="margin-top:24px">Autopilot</h3>
       <label class="check"><input type="checkbox" name="autopilot" value="1" {{ 'checked' if st.autopilot }}> Wysyłaj sam aplikacje z dopasowaniem od {{ st.prog_autopilota }}%, jeśli kontrola prawdy nic nie znalazła</label>
-      <p class="small soft">Radzę zacząć bez autopilota: przez pierwsze dni zobaczysz, co przygotowuję, i każdą aplikację zatwierdzisz jednym kliknięciem. Gdy będziesz zadowolona, włącz go w Ustawieniach.</p>
+      <p class="small soft">Radzę zacząć bez autopilota: przez pierwsze dni zobaczysz, co przygotowuję, i każdą aplikację zatwierdzisz jednym kliknięciem. Gdy będziesz {{ rz('zadowolona', 'zadowolony') }}, włącz go w Ustawieniach.</p>
     </div>
     <div class="actions"><button class="btn plain" name="wstecz" value="1" formnovalidate>Wstecz</button><span style="flex:1"></span><button class="btn big">Dalej</button></div>
 

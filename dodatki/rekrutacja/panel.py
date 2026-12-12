@@ -13,6 +13,9 @@ from . import cbop as CB, dokumenty as D, gemini as GM, formularze as F, kontakt
 HERE = Path(__file__).resolve().parent
 STEPS = ["Powitanie", "Twoja skrzynka", "Skrzynka Sebastiana", "Twoje dane", "Narzędzia", "Czego szukasz", "Jak mam pracować", "Gotowe"]
 OPEN_ENDPOINTS = {"login", "first_run", "healthz", "owca_goal", "owca_stage", "owca_art"}   # przyciski z maili owcy: z tokenem
+# 2.46.0: panel klienta Andrzeja — bez funkcji tylko dla Agi (Centrum i aktualizacje Sebastiana, pamięć, import wiedzy, klucze)
+CLIENT_BLOCKED = {"centrum", "centrum_update", "centrum_state", "centrum_github", "centrum_shortcut", "knowledge", "claude_pack",
+                  "edge_reg", "talk"}
 
 
 # ================================================================ przygotowanie kompletu dokumentów
@@ -598,7 +601,7 @@ def refresh_letter(ctx, statuses=REWRITE, only=None):
             cur = c.execute("SELECT status FROM aplikacje WHERE id=?", (a["id"],)).fetchone()
             if not cur or cur["status"] not in statuses:
                 return None                                           # Aga w międzyczasie zatwierdziła albo odrzuciła — nie ruszam
-            if by_model and not D.language_issues(letter, names):
+            if by_model and not D.language_issues(letter, names, R.is_male(f)):
                 cv, li = render_files(ctx, f, a, letter, sel, a["rodo"])
                 c.execute("UPDATE aplikacje SET list=?, mail=?, cv_plik=?, list_plik=?, analiza=?, zmieniono=? WHERE id=?",
                           (letter, mail, cv, li, json.dumps(info, ensure_ascii=False), R.stamp(ctx), a["id"]))
@@ -911,7 +914,7 @@ def migrate_283(ctx):
         f = R.load_facts(ctx)
         names = (f["osoba"].get("imie", ""), f["osoba"].get("nazwisko", ""))
         for a in [dict(r) for r in c.execute("SELECT id, list, status FROM aplikacje WHERE status IN ('do_zatwierdzenia','do_sprawdzenia','formularz','zatwierdzona') AND list<>''")]:
-            if D.language_issues(a["list"], names):
+            if D.language_issues(a["list"], names, R.is_male(f)):
                 c.execute("UPDATE aplikacje SET status='nowa', uwagi='[]', zrodlo=CASE WHEN zrodlo='auto' THEN 'oferta' ELSE zrodlo END WHERE id=? AND status=?", (a["id"], a["status"]))
                 R.note(c, ctx, a["id"], "list miał błędy (pisany do Agi albo głosem pracodawcy) — przygotowuję od nowa (2.8.3)")
         R.meta_set(c, "migracja_283", R.stamp(ctx))
@@ -996,7 +999,7 @@ def panel_url(ctx):
 
 # ================================================================ aplikacja Flask
 
-def make_app(ctx, hosts=None):
+def make_app(ctx, hosts=None, client=False):
     from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, session, url_for
     from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -1011,6 +1014,14 @@ def make_app(ctx, hosts=None):
                       PERMANENT_SESSION_LIFETIME=dt.timedelta(days=30), MAX_CONTENT_LENGTH=120 * 1024 * 1024)
     app.jinja_env.globals.update(STATUS=R.STATUS, STEPS=STEPS, TOOLS=R.TOOLS, LEVELS=R.LEVELS, WANT=R.WANT, AVOID=R.AVOID)
     app.jinja_env.filters["loads"] = lambda s: json.loads(s or "[]")
+    app.jinja_env.globals["klient"] = client
+
+    def rz(fem, masc):
+        """Forma zależna od płci osoby z bazy faktów (Aga i domyślnie: żeńska)."""
+        with contextlib.suppress(Exception):
+            return masc if R.is_male(R.load_facts(ctx)) else fem
+        return fem
+    app.jinja_env.globals["rz"] = rz
 
     def ext(url):
         """Atrybuty linku do ogłoszenia: na Windowsie (ustawienie „edge”) otwiera Microsoft Edge zamiast domyślnej przeglądarki."""
@@ -1094,6 +1105,8 @@ def make_app(ctx, hosts=None):
         if request.method == "POST" and request.endpoint not in ("login", "first_run"):
             if not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "-")):
                 abort(400)
+        if client and request.endpoint in CLIENT_BLOCKED:
+            abort(404)
         if request.endpoint in OPEN_ENDPOINTS:
             return
         if not session.get("ok"):
@@ -1102,7 +1115,7 @@ def make_app(ctx, hosts=None):
         R.migrate(g.db)
         step = onboarding_step(g.db)
         g.onboarding = step
-        if step and request.endpoint not in ("welcome", "preview_cv", "logout"):
+        if step and request.endpoint not in ("welcome", "preview_cv", "logout", "welcome_cv"):
             return redirect(url_for("welcome", k=step))
 
     @app.teardown_request
@@ -1245,6 +1258,10 @@ def make_app(ctx, hosts=None):
                 else:
                     R.meta_set(c, "haslo", generate_password_hash(a))
                     R.meta_set(c, "token_startowy", "")
+                    if client:                                                # 2.46.0: klient zaczyna start
+                        with contextlib.suppress(Exception):
+                            from . import klienci as K
+                            K.mark_onboarding(ctx._base, ctx.cid)
                     session.clear()
                     session.permanent = True
                     session["ok"] = True
@@ -1334,7 +1351,13 @@ def make_app(ctx, hosts=None):
         with contextlib.suppress(ValueError):
             w["dojazd_km"] = max(0, min(300, int(request.form.get("w_dojazd_km", 50))))
         w["zdalna"], w["poza_krakowem"] = bool(request.form.get("w_zdalna")), bool(request.form.get("w_poza_krakowem"))
-        if not f["kryteria"]["chce"]:
+        if client:                                                            # 2.46.0: stanowiska, których szuka klient
+            want = [x.strip() for x in re.split(r"[,;\n]", request.form.get("frazy", "")) if x.strip()][:12]
+            if not want:
+                return "Wpisz przynajmniej jedno stanowisko albo rodzaj pracy, którego szukasz (np. „logistyk”)."
+            f["kryteria"]["szukam"] = want
+            ctx.set_setting("frazy", ", ".join(want)[:600])
+        if not f["kryteria"]["chce"] and not (client and f["kryteria"].get("szukam")):
             return "Zaznacz przynajmniej jeden rodzaj pracy, którego szukasz."
         R.save_facts(ctx, f)
         return ""
@@ -1365,9 +1388,16 @@ def make_app(ctx, hosts=None):
             return redirect(url_for("welcome", k=step))
         f = R.load_facts(ctx)
         error = ""
+        if client and k == 3:                                                 # 2.46.0: skrzynka Sebastiana jest wspólna — klient jej nie podłącza
+            if request.method == "POST" and request.form.get("wstecz"):
+                return redirect(url_for("welcome", k=2))
+            R.meta_set(g.db, "onboarding", max(step, 4))
+            return redirect(url_for("welcome", k=4))
         if request.method == "POST":
             if request.form.get("wstecz") and k > 1:
-                return redirect(url_for("welcome", k=k - 1))
+                return redirect(url_for("welcome", k=k - 1 - (1 if client and k == 4 else 0)))
+            if k == 1 and client:
+                error = save_consent(f)
             if k == 2:
                 error = connect_box("aga")
             elif k == 3 and not request.form.get("pomin"):
@@ -1388,8 +1418,44 @@ def make_app(ctx, hosts=None):
                 return redirect(url_for("welcome", k=k + 1))
             f = R.load_facts(ctx) if k in (2, 3) else f
         me, seb = R.mailboxes(g.db)
+        from . import cv_import as CVI
         return render_template("witaj.html", k=k, f=f, error=error, me=me, seb=seb or "sebastian.k.kwiatkowski@gmail.com",
-                               seb_ok=bool(seb), has_photo=bool(photo_path(ctx, f)))
+                               seb_ok=bool(seb), has_photo=bool(photo_path(ctx, f)), cv=CVI.state(g.db), zgody=R.meta_get(g.db, "zgody"))
+
+    def save_consent(f):
+        """2.46.0: start klienta — zgody i forma, w jakiej Sebastian pisze listy (Pani / Pan)."""
+        if not (request.form.get("zgoda_dane") and request.form.get("zgoda_wysylka")):
+            return "Żeby zacząć, zaznacz obie zgody — bez nich Sebastian nie może pracować w Twoim imieniu."
+        plec = request.form.get("plec")
+        if plec not in ("k", "m"):
+            return "Wybierz, czy listy mam pisać w formie żeńskiej, czy męskiej."
+        f["osoba"]["plec"] = plec
+        R.save_facts(ctx, f)
+        R.meta_set(g.db, "zgody", json.dumps({"dane": True, "wysylka": True, "kiedy": R.stamp(ctx),
+                                              "ip": request.headers.get("X-Forwarded-For", request.remote_addr or "")[:80]}))
+        return ""
+
+    @app.route("/witaj/cv", methods=["POST"])
+    def welcome_cv():
+        """2.46.0: wgranie CV na starcie — lokalny model rozpisuje je na pola, klient sprawdza w kolejnym kroku."""
+        from . import cv_import as CVI
+        up = request.files.get("cv")
+        err = CVI.start(ctx, up.read(CVI.MAX_BYTES + 1) if up else b"", up.filename if up else "",
+                        background=not app.config.get("CV_SYNC"))
+        if err:
+            flash(err)
+        return redirect(url_for("welcome", k=4))
+
+    @app.route("/mam-prace", methods=["GET", "POST"])
+    def found_job():
+        """2.46.0: klient znalazł pracę — gratulacje i koniec szukania."""
+        if not client:
+            abort(404)
+        if request.method == "POST":
+            from . import klienci as K
+            text = K.found_job(ctx._base, ctx.cid, send=app.config.get("SEND"))
+            return sheep_page("Gratulacje! 🎉", text, art="brawo")
+        return render_template("mam_prace.html", tab="")
 
     @app.route("/podglad-cv.pdf")
     def preview_cv():
@@ -1940,6 +2006,8 @@ def make_app(ctx, hosts=None):
             elif what == "kryteria":
                 error = save_criteria(f)
             elif what in ("aga", "sebastian"):
+                if client and what == "sebastian":
+                    abort(403)
                 error = connect_box(what)
             elif what == "wysylka":
                 try:
@@ -2018,6 +2086,8 @@ def make_app(ctx, hosts=None):
                 flash(f"Dodane firmy: {added}." + (f" Pominięte (powtórki albo brak adresu): {skipped}." if skipped else ""))
                 return redirect(url_for("settings", czesc="firmy"))
             elif what == "klucze":
+                if client:                                                    # klucze są wspólne — zmienia je tylko Andrzej
+                    abort(403)
                 ctx.set_setting("pisanie", "gemini" if request.form.get("pisanie_gemini") else "lokalnie")
                 lim = request.form.get("gemini_limit_dzienny", "").strip()
                 if lim.isdigit():
@@ -2054,6 +2124,8 @@ def make_app(ctx, hosts=None):
                                sources=sources, firms=firms, keys=keys)
 
     try:                                                                     # 2.30: „Uczy się o Tobie” — tylko pamięć Agi
+        if client:
+            return app                                                        # 2.46.0: klienci — bez pamięci Agi
         import dodatki_host as DH
 
         def only_aga(people):

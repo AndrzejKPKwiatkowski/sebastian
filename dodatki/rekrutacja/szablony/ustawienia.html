@@ -62,7 +62,7 @@
   <label>Pomijam oferty, które wymagają</label>
   {% if prefs.unikaj %}<div class="chips">{% for u in prefs.unikaj %}<form method="post" action="{{ url_for('prefs') }}" class="chip"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="usun_unikaj"><input type="hidden" name="i" value="{{ loop.index0 }}">{{ u.haslo }} <button class="x" title="Usuń">×</button></form>{% endfor %}</div>{% else %}<p class="small soft">Na razie nic.</p>{% endif %}
   <form method="post" action="{{ url_for('prefs') }}" class="row" style="grid-template-columns:3fr 1fr;margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="dodaj_unikaj">
-    <input type="text" name="haslo" placeholder="Dodaj sama, np. AutoCAD"><button class="btn ghost">Dodaj</button></form>
+    <input type="text" name="haslo" placeholder="{{ rz('Dodaj sama', 'Dodaj sam') }}, np. AutoCAD"><button class="btn ghost">Dodaj</button></form>
   {% if prefs.lubi %}<label>Szukam więcej ofert z</label><div class="chips">{% for u in prefs.lubi %}<form method="post" action="{{ url_for('prefs') }}" class="chip"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="usun_lubi"><input type="hidden" name="i" value="{{ loop.index0 }}">{{ u.haslo }} <button class="x" title="Usuń">×</button></form>{% endfor %}</div>{% endif %}
   {% if prefs.zasady %}<label>Twoje uwagi, które biorę pod uwagę przy ocenie</label>
   <ul class="small">{% for z in prefs.zasady %}<li><form method="post" action="{{ url_for('prefs') }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="usun_zasade"><input type="hidden" name="i" value="{{ loop.index0 }}">{{ z.tekst }} <button class="x" title="Usuń">×</button></form></li>{% endfor %}</ul>{% endif %}
@@ -93,7 +93,7 @@
   <form method="post" class="actions"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="btn plain" name="co" value="szukaj_teraz">Przejrzyj źródła teraz</button></form>
 </div>
 
-<div class="card">
+{% if not klient %}<div class="card">
   <h2>Klucze do wyszukiwarek ofert</h2>
   <p class="soft small">Adzuna i Jooble zbierają oferty z wielu polskich portali (m.in. tych, których nie wolno przeglądać automatem). Brave Search pomaga znaleźć adres e-mail firmy, gdy ogłoszenie go nie podaje. Puste pole = bez zmian.</p>
   <form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="klucze">
@@ -120,7 +120,7 @@
   <h2>Import wiedzy o mnie</h2>
   <p class="soft small">Wklej podsumowanie z ChatGPT albo wgraj eksport danych ChatGPT. Wyciągnę z tego fakty o Twojej pracy, a Ty zdecydujesz, które trafią do CV.</p>
   <a class="btn ghost" href="{{ url_for('knowledge') }}">Otwórz import wiedzy</a>
-</div>
+</div>{% endif %}
 
 <div class="card">
   <h2>Firmy do aplikacji bez ogłoszenia</h2>
@@ -131,17 +131,17 @@
     <div class="actions"><button class="btn ghost">Dodaj do listy</button></div></form></details>
 </div>
 
-<div class="card">
+{% if not klient %}<div class="card">
   <h2>Pomoc Claude'a</h2>
   <p class="soft small">Gdy coś jest za trudne (nietypowy formularz, wymagające pytanie rekrutera), pobierz paczkę i wklej ją w rozmowie z Claude'em.</p>
   <a class="btn ghost" href="{{ url_for('claude_pack') }}">Pobierz paczkę dla Claude'a</a>
-</div>
+</div>{% endif %}
 
 <div class="card">
   <h2>Skrzynki</h2>
   <p>Twoja: <b>{{ me or 'niepodłączona' }}</b><br>Sebastiana: <b>{{ seb or 'niepodłączona' }}</b></p>
   <details {{ 'open' if part in ('aga','sebastian') }}><summary>Podłącz skrzynkę ponownie</summary>
-    {% for who, label, adres in (('aga', 'Twoja skrzynka', me), ('sebastian', 'Skrzynka Sebastiana', seb or 'sebastian.k.kwiatkowski@gmail.com')) %}
+    {% for who, label, adres in (('aga', 'Twoja skrzynka', me), ('sebastian', 'Skrzynka Sebastiana', seb or 'sebastian.k.kwiatkowski@gmail.com')) if not (klient and who == 'sebastian') %}
     <form method="post" style="margin-top:14px"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="{{ who }}">
       <h3>{{ label }}</h3>{% include "_skrzynka.html" %}<div class="actions"><button class="btn ghost">Sprawdź i zapisz</button></div></form>
     {% endfor %}

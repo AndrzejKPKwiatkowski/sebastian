@@ -239,7 +239,7 @@ def compose(ctx, c, kind, now=None):
     day = now.date()
     f = R.load_facts(ctx)
     name = f["osoba"].get("imie") or "Aga"
-    hi = "Ago" if name.lower().startswith("agn") or name.lower() == "aga" else name
+    hi = "Ago" if (name.lower().startswith("agn") or name.lower() == "aga") and not getattr(ctx, "klient", False) else name
     g, own = goal(c, ctx, day)
     p = progress(c, day)
     done = p["zrobione"]
@@ -452,13 +452,13 @@ def stage_compose(ctx, c, kind, a, when):
         return (f"🐑 Zaproszenie na rozmowę — {firm}! Przygotujmy się", "Zaproszenie na rozmowę!",
                 f"{firm} · {job}. To duży krok — przygotujmy się razem.", body, "brawo")
     if kind == "dzien":
-        body = ('<p style="margin:0 0 12px">Trzy rzeczy na dziś: spokojny oddech, przykłady z liczbami (np. ok. 80 historii choroby miesięcznie, '
-                'ponad 100 planów finansowych) i jedno pytanie do nich na koniec.</p>'
+        body = ('<p style="margin:0 0 12px">Trzy rzeczy na dziś: spokojny oddech, przykłady z liczbami z Twojej pracy '
+                '(ile spraw, klientów, dokumentów, wydarzeń) i jedno pytanie do nich na koniec.</p>'
                 + (f'<p style="margin:16px 0 0">{_button(app_link, "Przypomnij mi ofertę")}</p>' if app_link else ""))
         return (f"🐑 Dziś rozmowa — {firm}. Powodzenia!", "Dziś Twój dzień!", f"{firm} · {job}. Trzymam kciuki (kopytka też).", body, "motywacja")
     if kind == "jak":
         buttons = "".join(_button(stage_link(base, tok, a["id"], x), lab, primary=(i == 0)) for i, (x, lab) in enumerate(
-            (("rozmowa", "Było OK, czekam na decyzję"), ("oferta", "Dostałam ofertę!"), ("odmowa", "To nie to"), ("jeszcze", "Rozmowa jeszcze przed mną")))) if base else ""
+            (("rozmowa", "Było OK, czekam na decyzję"), ("oferta", R.word(f, "Dostałam ofertę!", "Dostałem ofertę!")), ("odmowa", "To nie to"), ("jeszcze", "Rozmowa jeszcze przed mną")))) if base else ""
         body = (f'<p style="margin:0 0 14px">Daj znać jednym kliknięciem — dopasuję kolejne kroki:</p><p style="margin:0">{buttons}</p>'
                 f'<div style="font-size:17px;font-weight:700;margin:22px 0 6px">Podziękowanie po rozmowie (do skopiowania)</div>'
                 f'<div style="background:{BG};border-radius:14px;padding:14px 16px;font-size:14px;line-height:21px;white-space:pre-wrap">{H.escape(thanks_note(f, a))}</div>'
@@ -468,7 +468,7 @@ def stage_compose(ctx, c, kind, a, when):
         body = (_section("Jak podejść do zadania", ["Przeczytaj polecenie dwa razy i wypisz, co dokładnie ma powstać.",
                                                     "Zapytaj, jeśli coś jest niejasne — to dobrze świadczy, nie źle.",
                                                     "Zaplanuj czas: zostaw sobie zapas przed terminem na sprawdzenie.",
-                                                    "Pokaż sposób myślenia: krótko opisz, co i dlaczego zrobiłaś."])
+                                                    "Pokaż sposób myślenia: krótko opisz, co i dlaczego " + R.word(f, "zrobiłaś.", "zrobiłeś.")])
                 + (f'<p style="margin:22px 0 0">{_button(app_link, "Otwórz wiadomość")}</p>' if app_link else ""))
         return (f"🐑 Zadanie rekrutacyjne — {firm}. Dasz radę!", "Zadanie rekrutacyjne", f"{firm} · {job}. Kolejny etap, czyli jesteś w grze.", body, "motywacja")
     if kind == "oferta":

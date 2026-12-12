@@ -399,5 +399,168 @@ def cmd_sprawdz_linki(ctx, args):
     return 0
 
 
+# ================================================================ klienci Andrzeja (2.46.0)
+
+KLIENT_HELP = """Klienci szukający pracy (panel w internecie, każdy widzi tylko swoje):
+  klient dodaj "Imię Nazwisko" adres@gmail.com [telefon] [--k|--m] [--bez-maila]   nowy klient + mail powitalny z linkiem
+  klient lista                                   wszyscy klienci i ich stan
+  klient link "Imię Nazwisko"                    nowy link pierwszego wejścia (gdy stary wygasł albo klient zapomniał hasła)
+  klient wstrzymaj|wznow "Imię Nazwisko"         pauza w szukaniu i wysyłce
+  klient praca "Imię Nazwisko"                   znalazł(a) pracę: koniec szukania i gratulacje mailem
+  klient usun "Imię Nazwisko" --tak              usuwa klienta i wszystkie jego dane
+  klient usluga instaluj|usun|status             panel klientów i praca w tle (start po zalogowaniu do Maca)
+  klient internet wlacz|wylacz|status            publiczny adres panelu (Tailscale Funnel, port 8443)
+  klient start                                   panel klientów w tym oknie Terminala (do prób)"""
+
+
+def _ts(*args):
+    for exe in ("tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
+        with contextlib.suppress(Exception):
+            r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=30)
+            return r.returncode, (r.stdout + r.stderr).strip()
+    return 1, "Nie znalazłem programu tailscale."
+
+
+def cmd_klient(ctx, args):
+    from . import klienci as K
+    if not args:
+        args = ["lista"]
+    action, rest = args[0].lower(), args[1:]
+    flags = {a for a in rest if a.startswith("--")}
+    rest = [a for a in rest if not a.startswith("--")]
+    if action in ("pomoc", "help"):
+        print(KLIENT_HELP)
+        return 0
+    if action == "dodaj":
+        if not rest:
+            print(KLIENT_HELP)
+            return 1
+        name, email = rest[0], (rest[1] if len(rest) > 1 else "")
+        phone = rest[2] if len(rest) > 2 else ""
+        gender = "k" if "--k" in flags else ("m" if "--m" in flags else "")
+        try:
+            cl, link = K.add(ctx, name, email, phone, gender)
+        except ValueError as e:
+            print(e)
+            return 1
+        print(f"✅ Klient: {cl['imie_nazwisko']} ({'Pani' if cl['plec'] == 'k' else 'Pan'} — formy w listach zmieni na starcie)")
+        print(f"   Link pierwszego wejścia: {link}")
+        if not K.public_url(ctx):
+            print("   ⚠ Panel klientów nie jest jeszcze w internecie — włącz: python sebastian.py dodatek rekrutacja klient internet wlacz")
+        if email and "--bez-maila" not in flags:
+            err = K.invite_mail(ctx, cl, link)
+            print(f"   Mail powitalny: {'wysłany na ' + email if not err else 'nie wyszedł (' + err + ') — wyślij link sam'}")
+        return 0
+    if action in ("lista", "status") and not rest:
+        rows = K.clients(ctx)
+        if not rows:
+            print("Brak klientów. Dodaj: python sebastian.py dodatek rekrutacja klient dodaj \"Imię Nazwisko\" adres@gmail.com")
+        for r in rows:
+            sm = K.summary(ctx, r["id"])
+            print(f"• {r['imie_nazwisko']} [{r['id']}] — {K.STATUSES.get(r['status'], r['status'])}"
+                  + (f" · wysłane {sm['wyslane']}, czeka {sm['do_zatwierdzenia']}, zaproszenia {sm['zaproszenia']}" if r["status"] in ("aktywny", "wstrzymany", "praca") else "")
+                  + (f" · skrzynka {sm['skrzynka']}" if sm["skrzynka"] else ""))
+        print(f"Panel klientów: {K.public_url(ctx) or 'tylko na tym Macu (włącz: klient internet wlacz)'}")
+        return 0
+    if action in ("usluga", "usługa"):
+        return _klient_usluga(ctx, (rest or ["status"])[0].lower())
+    if action == "internet":
+        return _klient_internet(ctx, (rest or ["status"])[0].lower())
+    if action == "start":
+        K.serve(ctx)
+        return 0
+    if not rest:
+        print(KLIENT_HELP)
+        return 1
+    cl = K.find(ctx, " ".join(rest))
+    if not cl:
+        print(f"Nie znam klienta „{' '.join(rest)}”. Lista: python sebastian.py dodatek rekrutacja klient lista")
+        return 1
+    k = K.ctx_for(ctx, cl["id"])
+    if action == "link":
+        print(f"Nowy link pierwszego wejścia dla {cl['imie_nazwisko']}: {K.new_link(ctx, cl['id'])}")
+        print("(Gdy klient ma już hasło, link pozwoli ustawić nowe.)")
+        return 0
+    if action in ("wstrzymaj", "wznow", "wznów"):
+        stop = action == "wstrzymaj"
+        k.set_setting("wstrzymane", "tak" if stop else "nie")
+        if cl["status"] in ("aktywny", "wstrzymany"):
+            K.set_status(ctx, cl["id"], "wstrzymany" if stop else "aktywny")
+        print(f"{cl['imie_nazwisko']}: {'wstrzymany' if stop else 'szukanie wznowione'}.")
+        return 0
+    if action == "praca":
+        K.found_job(ctx, cl["id"])
+        print(f"🎉 {cl['imie_nazwisko']}: szukanie zakończone, gratulacje wysłane.")
+        return 0
+    if action in ("usun", "usuń"):
+        if "--tak" not in flags:
+            print(f"To usunie WSZYSTKIE dane klienta {cl['imie_nazwisko']} (CV, aplikacje, hasło skrzynki). Dopisz --tak, żeby potwierdzić.")
+            return 1
+        K.remove(ctx, cl["id"])
+        print(f"Usunięto klienta {cl['imie_nazwisko']} i jego dane.")
+        return 0
+    print(KLIENT_HELP)
+    return 1
+
+
+def _klient_usluga(ctx, action):
+    from . import klienci as K
+    if sys.platform != "darwin":
+        print("Usługę w tle instaluje się na Macu. Do prób: python sebastian.py dodatek rekrutacja klient start")
+        return 1
+    uid = str(os.getuid())
+    path = Path.home() / "Library" / "LaunchAgents" / (K.LABEL + ".plist")
+    if action in ("instaluj", "usun", "usuń"):
+        subprocess.run(["launchctl", "bootout", "gui/" + uid, str(path)], capture_output=True)
+        if action != "instaluj":
+            path.unlink(missing_ok=True)
+            print("Panel klientów wyłączony. Dane klientów zostają.")
+            return 0
+        root, data = _root(), ctx.folder().parents[1]
+        (data / "logs").mkdir(exist_ok=True)
+        py = root / ".venv" / "bin" / "python"
+        job = {"Label": K.LABEL, "ProgramArguments": [str(py if py.exists() else sys.executable), str(root / "sebastian.py"), "dodatek", "rekrutacja", "klient", "start"],
+               "WorkingDirectory": str(root), "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 20,
+               "EnvironmentVariables": {"SEBASTIAN_DATA": str(data), "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+               "StandardOutPath": str(data / "logs" / "rekrutacja-klienci.log"), "StandardErrorPath": str(data / "logs" / "rekrutacja-klienci.err")}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(plistlib.dumps(job))
+        subprocess.run(["launchctl", "bootstrap", "gui/" + uid, str(path)], check=True)
+        print("✅ Panel klientów i praca w tle działają (start po zalogowaniu do Maca).")
+        return 0
+    r = subprocess.run(["launchctl", "print", f"gui/{uid}/{K.LABEL}"], capture_output=True, text=True)
+    print("Panel klientów: " + ("działa" if r.returncode == 0 and "state = running" in r.stdout else
+                                "zainstalowany, ale nie działa — zobacz data/logs/rekrutacja-klienci.err" if r.returncode == 0 else "nie jest zainstalowany"))
+    return 0
+
+
+def _klient_internet(ctx, action):
+    import re
+    from . import klienci as K
+    if action in ("wlacz", "włącz"):
+        code, out = _ts("funnel", "--bg", f"--https={K.FUNNEL_PORT}", f"http://127.0.0.1:{K.PORT}")
+        print(out)
+        m = re.search(r"https://[a-z0-9.-]+\.ts\.net(:\d+)?", out or "")
+        url = m.group(0) if m else ""
+        if code != 0 or not url:
+            print("\nNie udało się włączyć Funnel. Najczęściej trzeba go raz zezwolić w panelu Tailscale (login.tailscale.com → "
+                  "Access controls → „Funnel” dla tego Maca) i uruchomić polecenie ponownie.")
+            return 1
+        if f":{K.FUNNEL_PORT}" not in url:
+            url = url.rstrip("/") + f":{K.FUNNEL_PORT}"
+        K.meta(ctx, "adres_publiczny", url)
+        print(f"\n✅ Panel klientów w internecie: {url}  (każdy klient ma swój adres {url}/k/<klient>/)")
+        return 0
+    if action in ("wylacz", "wyłącz"):
+        code, out = _ts("funnel", f"--https={K.FUNNEL_PORT}", "off")
+        print(out or "Funnel na porcie 8443 wyłączony.")
+        K.meta(ctx, "adres_publiczny", "")
+        return 0
+    code, out = _ts("funnel", "status")
+    print(out or "Funnel: brak danych.")
+    print(f"Zapisany adres panelu klientów: {K.public_url(ctx) or '—'}")
+    return 0
+
+
 COMMANDS = {"sprawdz-linki": cmd_sprawdz_linki, "przepisz": cmd_przepisz, "uzupelnij": cmd_uzupelnij, "szukaj": cmd_szukaj, "skrzynka": cmd_skrzynka, "raport": cmd_raport, "start": cmd_start, "usluga": cmd_usluga, "adres": cmd_adres, "haslo": cmd_haslo, "status": cmd_status,
-            "ustawienia": cmd_ustawienia, "ustaw": cmd_ustaw}
+            "ustawienia": cmd_ustawienia, "ustaw": cmd_ustaw, "klient": cmd_klient, "klienci": cmd_klient}

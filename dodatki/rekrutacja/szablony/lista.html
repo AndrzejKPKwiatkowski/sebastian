@@ -8,7 +8,7 @@
   <select name="status" onchange="this.form.submit()"><option value="">Wszystkie statusy</option>
     {% for k, v in STATUS.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}</select>
 </form>
-<p class="small soft">Ktoś dzwoni z firmy? Wpisz jej nazwę, a zobaczysz, na co aplikowałaś i co wysłałaś.</p>
+<p class="small soft">Ktoś dzwoni z firmy? Wpisz jej nazwę, a zobaczysz, na co {{ rz('aplikowałaś', 'aplikowałeś') }} i co {{ rz('wysłałaś', 'wysłałeś') }}.</p>
 {% endif %}
 <div class="card list">
   {% for r in rows %}{% include "_wiersz.html" %}{% else %}<p class="soft center" style="margin:20px 0">{{ empty }}</p>{% endfor %}
