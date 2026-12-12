@@ -227,6 +227,26 @@ class Dodatkowa24511(Base):
         self.assertEqual(R.downline(R.people(self.c), "kuba-dab").count("beata-klon"), 1)
 
 
+class NieDla24520(Base):
+    """2.45.20 — gwarant nie dostaje próśb od wskazanego adepta (zwykłych i awaryjnych)."""
+
+    def test_wykluczenie_adepta(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 3)
+        at = dt.datetime.combine(MON, dt.time(10), TZ)
+        ids = lambda a: [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates(a, at, 30)]
+        em = lambda a: [x["gwarant"] for x in R.emergency_candidates(self.c, self.st, a, at, 30)]
+        self.assertIn(kuba, ids("beata-klon"))
+        R.set_exclusion(self.c, kuba, "beata-klon", True)
+        self.assertNotIn(kuba, ids("beata-klon"))                                   # Beata nie trafi do Kuby
+        self.assertNotIn(kuba, em("beata-klon"))                                    # także awaryjnie
+        self.assertIn(kuba, ids("lukasz-cis"))                                      # inni — bez zmian
+        self.assertEqual(R.exclusions(self.c), [(kuba, "beata-klon")])
+        R.set_exclusion(self.c, kuba, "beata-klon", True)                           # drugi raz — bez duplikatu
+        self.assertEqual(R.guarantor(self.c, kuba)["nie_dla"], ["beata-klon"])
+        R.set_exclusion(self.c, kuba, "beata-klon", False)
+        self.assertIn(kuba, ids("beata-klon"))
+
+
 class Grafik24512(Base):
     """2.45.12 — gwarant widzi grafik na kolejne tygodnie i wyłącza w nim okna albo całe dni."""
 
@@ -548,6 +568,27 @@ class Panel(Base):
         r = self.app.get("/admin")
         self.assertEqual(r.status_code, 200)
         self.assertIn("Jan Nowak", r.get_data(as_text=True))
+
+    def test_admin_blokada_nie_dla(self):
+        kuba = self.ready("Kuba Dąb", [[0, 600, 720]], 3)
+        self.c.execute("UPDATE osoby SET email='andrzej@example.com' WHERE id='adam-wierzba'")
+        self.c.commit()
+        self.login("Adam Wierzba")
+        html = self.app.get("/admin").get_data(as_text=True)
+        self.assertIn("Kto nie może zapisywać się do kogo", html)
+        self.assertIn("Brak blokad", html)
+        tok = self.csrf("/admin")
+        r = self.app.post("/admin", data={"csrf": tok, "akcja": "nie_dla", "adept": "beata-klon", "gwarant": kuba})
+        html = r.get_data(as_text=True)
+        self.assertIn("Beata Klon nie może już zapisywać się do: Kuba Dąb", html)
+        self.assertIn("Usuń blokadę", html)
+        at = dt.datetime.combine(MON, dt.time(10), TZ)
+        self.assertNotIn(kuba, [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates("beata-klon", at, 30)])
+        r = self.app.post("/admin", data={"csrf": tok, "akcja": "nie_dla", "adept": kuba, "gwarant": kuba})
+        self.assertIn("To ta sama osoba", r.get_data(as_text=True))
+        self.app.post("/admin", data={"csrf": tok, "akcja": "nie_dla_usun", "adept": "beata-klon", "gwarant": kuba})
+        self.assertEqual(R.exclusions(self.c), [])
+        self.assertIn(kuba, [x["gwarant"] for x in R.Snapshot(self.c, self.st).candidates("beata-klon", at, 30)])
 
 
 class FakeCal:

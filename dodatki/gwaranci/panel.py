@@ -592,6 +592,17 @@ def make_app(ctx, kalk=None):
                     R.set_permission(g.db, request.form["osoba"], "kalkulator", on)
                     p = R.person(g.db, request.form["osoba"])
                     note = f"{p['imie_nazwisko']}: Kalkulator ubezpieczeń {'włączony' if on else 'wyłączony'}."
+                elif act in ("nie_dla", "nie_dla_usun"):              # 2.45.20: kto nie może zapisywać się do kogo
+                    gid, aid = request.form.get("gwarant", ""), request.form.get("adept", "")
+                    gp, ap = R.person(g.db, gid), R.person(g.db, aid)
+                    if not gp or not ap:
+                        raise ValueError("Wybierz gwaranta i osobę.")
+                    if gid == aid:
+                        raise ValueError("To ta sama osoba.")
+                    on = act == "nie_dla"
+                    R.set_exclusion(g.db, gid, aid, on)
+                    note = (f"{ap['imie_nazwisko']} nie może już zapisywać się do: {gp['imie_nazwisko']} (zwykłe i awaryjne prośby)." if on
+                            else f"{ap['imie_nazwisko']} znów może zapisywać się do: {gp['imie_nazwisko']}.")
                 elif act == "prosba_ok":
                     g.db.execute("UPDATE prosby SET status='zalatwiona' WHERE id=?", (request.form["id"],))
                     g.db.commit()
@@ -606,7 +617,10 @@ def make_app(ctx, kalk=None):
         load = {pid: R.week_load(g.db, pid, t) for pid in gws}
         for a in asks:
             a["znana"] = R.find_person(g.db, a["imie_nazwisko"])
+        blocks = [(ppl[a], ppl[b]) for a, b in R.exclusions(g.db) if a in ppl and b in ppl]     # (gwarant, adept)
+        guarantors = sorted((ppl[p] for p in gws if p in ppl and R.can_guarantee(ppl[p])), key=lambda p: p["imie_nazwisko"])
         return page("admin.html", gws=gws, rows=rows, asks=asks, base=base, note=note, load=load, wspolny=f"{base}/witaj",
+                    blocks=blocks, guarantors=guarantors,
                     order=sorted(ppl.values(), key=lambda p: (R.structure_of(ppl, p["id"]) or "", p["imie_nazwisko"])))
 
     @app.errorhandler(404)

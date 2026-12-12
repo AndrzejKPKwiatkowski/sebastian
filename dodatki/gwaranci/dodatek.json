@@ -1,7 +1,7 @@
 {
   "id": "gwaranci",
   "nazwa": "Gwaranci — spotkania gwaranckie Feniksów",
-  "wersja": "1.10.0",
+  "wersja": "1.11.0",
   "rdzen": "2.14",
   "opis": "Panel dla zespołu (przez Tailscale Funnel): jeden wspólny link (mail służbowy → konto z hasłem) i osobiste linki, onboarding gwaranta (cal.com albo kalendarz Google → dostępność → limit), rezerwacja z automatycznym przydziałem gwaranta bez kolizji z jego kalendarzem, zaproszenia z Gmaila Sebastiana, przypomnienia, powiadomienia dla Ciebie na WhatsAppie.",
   "domyslnie_wlaczony": true,
@@ -68,6 +68,10 @@
     {
       "nazwa": "odswiez",
       "opis": "Odczytuje teraz kalendarze i odpowiedzi z Gmaila."
+    },
+    {
+      "nazwa": "nie-dla",
+      "opis": "Prośby adepta nie trafiają do gwaranta: nie-dla \"Gwarant\" \"Adept\"; usunięcie: nie-dla usun \"Gwarant\" \"Adept\"; samo nie-dla — lista."
     },
     {
       "nazwa": "start",

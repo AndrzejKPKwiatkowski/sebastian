@@ -24,6 +24,17 @@
 <td><form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="akcja" value="kalkulator"><input type="hidden" name="osoba" value="{{ p.id }}"><input type="hidden" name="wl" value="{{ '0' if 'kalkulator' in (p.uprawnienia or '') else '1' }}"><button class="btn {{ '' if 'kalkulator' in (p.uprawnienia or '') else 'sec' }} sm" title="Dostęp do Kalkulatora ubezpieczeń (asystent)">{{ '✓ ma dostęp' if 'kalkulator' in (p.uprawnienia or '') else 'Daj dostęp' }}</button></form></td>
 <td><input readonly value="{{ base }}/l/{{ p.token }}" onclick="this.select()" style="width:230px;padding:6px 8px;font-size:12px"></td></tr>{% endfor %}
 </table></div></div>
+<div class="card"><h2>Kto nie może zapisywać się do kogo</h2>
+<p class="small muted">Wybrana osoba nie zobaczy terminów tego gwaranta i nie trafi do niego z prośbą — ani zwykłą, ani awaryjną. Pozostali gwaranci działają dla niej bez zmian, a gwarant dalej przyjmuje innych. Umówione już spotkania zostają.</p>
+<form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="akcja" value="nie_dla">
+<select name="adept" required style="width:220px"><option value="">— kto (adept) —</option>{% for p in order %}<option value="{{ p.id }}">{{ p.imie_nazwisko }}</option>{% endfor %}</select>
+<span class="muted">nie może zapisywać się do</span>
+<select name="gwarant" required style="width:220px"><option value="">— gwarant —</option>{% for p in guarantors %}<option value="{{ p.id }}">{{ p.imie_nazwisko }}</option>{% endfor %}</select>
+<button class="btn sm">Zablokuj</button></form>
+{% for gp, ap in blocks %}<div class="item"><div><b>{{ ap.imie_nazwisko }}</b> <span class="muted">nie zapisuje się do</span> <b>{{ gp.imie_nazwisko }}</b></div>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="akcja" value="nie_dla_usun"><input type="hidden" name="gwarant" value="{{ gp.id }}"><input type="hidden" name="adept" value="{{ ap.id }}"><button class="btn sec sm">Usuń blokadę</button></form></div>
+{% else %}<p class="small muted" style="margin-top:10px">Brak blokad — każdy może zapisać się do każdego gwaranta.</p>{% endfor %}
+</div>
 <div class="card"><h2>Rezerwacje</h2>
 {% for b in rows %}{% set s = parse(b.start) %}<div class="item"><div><b>{{ ppl.get(b.gwarant,{}).get('imie_nazwisko','?') }}</b> → {{ ppl.get(b.adept,{}).get('imie_nazwisko','?') }} · {{ TYPES[b.typ][0] }}<div class="small muted">{{ fdate(s) }}, {{ s.strftime('%H:%M') }} · {{ b.kategoria.replace('_',' ') }}</div></div><span class="tag t-{{ b.status }}">{{ STATUS[b.status] }}</span></div>{% else %}<p class="muted">Brak rezerwacji.</p>{% endfor %}
 </div>

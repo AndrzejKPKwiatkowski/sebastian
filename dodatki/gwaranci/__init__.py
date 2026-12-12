@@ -341,6 +341,35 @@ def cmd_dodaj(ctx, args):
     return 0
 
 
+def cmd_nie_dla(ctx, args):
+    """2.45.20: nie-dla "Gwarant" "Adept" — prośby adepta nie trafiają do gwaranta; nie-dla usun "Gwarant" "Adept"; nie-dla — lista."""
+    off = bool(args) and args[0].lower() in ("usun", "usuń", "wylacz", "wyłącz")
+    names = args[1:] if off else args
+    with contextlib.closing(R.db(ctx)) as c:
+        ppl = R.people(c)
+        if not names:
+            pairs = R.exclusions(c)
+            print("Ustalenia „nie dla”:" if pairs else "Brak ustaleń „nie dla” — każdy gwarant może dostać prośbę od każdego adepta.")
+            for g, a in pairs:
+                print(f"  {ppl.get(g, {}).get('imie_nazwisko', g)} nie dostaje próśb od: {ppl.get(a, {}).get('imie_nazwisko', a)}")
+            return 0
+        if len(names) != 2:
+            print('Użycie: python sebastian.py dodatek gwaranci nie-dla "Gwarant" "Adept"   (usunięcie: nie-dla usun "Gwarant" "Adept")')
+            return 1
+        g, a = R.find_person(c, names[0]), R.find_person(c, names[1])
+        for who, p in ((names[0], g), (names[1], a)):
+            if not p:
+                print(f"Nie znam osoby „{who}” (sprawdź pisownię: python sebastian.py dodatek gwaranci struktura).")
+                return 1
+        if g["id"] == a["id"]:
+            print("To ta sama osoba.")
+            return 1
+        R.set_exclusion(c, g["id"], a["id"], not off)
+        print(f"✅ {g['imie_nazwisko']} " + ("znów może dostawać prośby od: " if off else "nie będzie dostawać próśb o spotkanie gwaranckie od: ")
+              + a["imie_nazwisko"] + ("." if off else f" (zwykłe i awaryjne). {a['imie_nazwisko']} widzi terminy pozostałych gwarantów."))
+    return 0
+
+
 def cmd_struktura(ctx, args):
     """Wczytuje data/dodatki/gwaranci/struktura.json: nowe osoby dopisuje, istniejącym poprawia stanowisko i przełożonego."""
     import json
@@ -438,4 +467,4 @@ def on_message(ctx, msg):
 
 COMMANDS = {"start": cmd_start, "usluga": cmd_usluga, "internet": cmd_internet, "adres": cmd_adres, "poczta": cmd_poczta,
             "linki": cmd_linki, "wspolny": cmd_wspolny, "maile": cmd_maile, "calcom": cmd_calcom, "struktura": cmd_struktura, "awans": cmd_awans, "dodaj": cmd_dodaj, "status": cmd_status, "odswiez": cmd_odswiez,
-            "ustawienia": cmd_ustawienia, "ustaw": cmd_ustaw}
+            "ustawienia": cmd_ustawienia, "ustaw": cmd_ustaw, "nie-dla": cmd_nie_dla}

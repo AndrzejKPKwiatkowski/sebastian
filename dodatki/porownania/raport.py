@@ -25,10 +25,15 @@ def _fonts():
     return "Helvetica", "Helvetica-Bold"
 
 
+def _money(x, unit="zł"):
+    """Kwota w PDF bez łamania linii w środku („1 380 zł” zawsze w jednym kawałku) — 2.45.20."""
+    return R.money(x, unit).replace(" ", "\xa0")
+
+
 def _amount(code, x):
     if R.KIND.get(code) == "flaga":
         return "tak" if x else "—"
-    return R.money(x, R.UNIT[R.KIND.get(code, "suma")]) if x else "—"
+    return _money(x, R.UNIT[R.KIND.get(code, "suma")]) if x else "—"
 
 
 def build(case, variant, others, cards, out_dir, client="", advisor="", attachments=()):
@@ -65,10 +70,10 @@ def build(case, variant, others, cards, out_dir, client="", advisor="", attachme
     cur = float(case.get("skladka") or 0)
     story = [P("Porównanie Twojej ochrony", st["t"]),
              P(e(" · ".join(x for x in (f"Dla: {client}" if client else "", f"Przygotował(a): {advisor}" if advisor else "", f"{day:%d.%m.%Y}") if x)), st["s"])]
-    head = (f"Obecnie płacisz <b>{R.money(cur)}</b> miesięcznie. " if cur else "") + \
-           f"Proponowany zestaw: <b>{R.money(variant['skladka'])}{'*' if variant['szacunek'] else ''}</b> miesięcznie"
+    head = (f"Obecnie płacisz <b>{_money(cur)}</b> miesięcznie. " if cur else "") + \
+           f"Proponowany zestaw: <b>{_money(variant['skladka'])}{'*' if variant['szacunek'] else ''}</b> miesięcznie"
     if cur and variant["skladka"] < cur:
-        head += f" — <b>{R.money((cur - variant['skladka']) * 12)} mniej rocznie</b>, przy co najmniej takich samych sumach."
+        head += f" — <b>{_money((cur - variant['skladka']) * 12)} mniej rocznie</b>, przy co najmniej takich samych sumach."
     elif cur:
         head += "."
     box = Table([[P(head, st["box"])]], colWidths=[174 * mm])
@@ -90,7 +95,7 @@ def build(case, variant, others, cards, out_dir, client="", advisor="", attachme
     story.append(P(e(f"{kind}: " + ", ".join(variant["produkty"])), st["p"]))
     rows = [[P(x, st["cb"]) for x in ("Ryzyko", "Masz teraz", "W propozycji", "Skąd")]]
     for ln in variant["linie"]:
-        src = "; ".join(f"{p['firma']} {R.money(p['suma'], R.UNIT[R.KIND.get(ln['ryzyko'], 'suma')]) if R.KIND.get(ln['ryzyko']) != 'flaga' else ''}".strip()
+        src = "; ".join(f"{p['firma']} {_money(p['suma'], R.UNIT[R.KIND.get(ln['ryzyko'], 'suma')]) if R.KIND.get(ln['ryzyko']) != 'flaga' else ''}".strip()
                         for p in ln["z"]) or ("—" if ln["brak"] else "")
         rows.append([P(e(R.LABEL.get(ln["ryzyko"], ln["ryzyko"])), st["c"]), P(_amount(ln["ryzyko"], ln["cel"] or 1 if R.KIND.get(ln["ryzyko"]) == "flaga" else ln["cel"]), st["c"]),
                      P(("<font color='#a23b3b'>brak</font>" if ln["brak"] else _amount(ln["ryzyko"], ln["pokryte"])), st["c"]), P(e(src), st["c"])])
@@ -100,8 +105,8 @@ def build(case, variant, others, cards, out_dir, client="", advisor="", attachme
     rows = [[P(x, st["cb"]) for x in ("Produkt", "Składnik", "Suma", "Składka / mies.")]]
     for u in variant["skladniki"]:
         rows.append([P(e(f"{u['firma']} — {u['produkt']}".strip(" —")), st["c"]), P(e(u["nazwa"]) + (" (umowa podstawowa)" if u["podstawowa"] else ""), st["c"]),
-                     P(_amount(u["ryzyko"], u["suma"]), st["c"]), P(R.money(u["skladka"]) + ("*" if u["szacunek"] else ""), st["c"])])
-    rows.append([P("", st["c"]), P("<b>Razem</b>", st["c"]), P("", st["c"]), P(f"<b>{R.money(variant['skladka'])}{'*' if variant['szacunek'] else ''}</b>", st["c"])])
+                     P(_amount(u["ryzyko"], u["suma"]), st["c"]), P(_money(u["skladka"]) + ("*" if u["szacunek"] else ""), st["c"])])
+    rows.append([P("", st["c"]), P("<b>Razem</b>", st["c"]), P("", st["c"]), P(f"<b>{_money(variant['skladka'])}{'*' if variant['szacunek'] else ''}</b>", st["c"])])
     story += [Spacer(1, 6), table(rows, [52 * mm, 62 * mm, 30 * mm, 30 * mm])]
 
     others = [v for v in others if not v["braki"]]                       # klientowi pokazuję tylko warianty z pełną ochroną
@@ -109,7 +114,7 @@ def build(case, variant, others, cards, out_dir, client="", advisor="", attachme
         rows = [[P(x, st["cb"]) for x in ("Wariant", "Składka / mies.", "Uwagi")]]
         for v in others[:4]:
             note = "brakuje: " + ", ".join(R.LABEL[g].lower() for g in v["braki"]) if v["braki"] else "pełna ochrona"
-            rows.append([P(e(", ".join(v["produkty"])), st["c"]), P(R.money(v["skladka"]) + ("*" if v["szacunek"] else ""), st["c"]), P(e(note), st["c"])])
+            rows.append([P(e(", ".join(v["produkty"])), st["c"]), P(_money(v["skladka"]) + ("*" if v["szacunek"] else ""), st["c"]), P(e(note), st["c"])])
         story.append(KeepTogether([P("3. Inne możliwe warianty", st["h"]), table(rows, [92 * mm, 30 * mm, 52 * mm])]))
 
     warn = []

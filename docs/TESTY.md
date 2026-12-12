@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.45.20 — gwarant „nie dla” adepta
+
+- `test_gwaranci.NieDla24520` — po ustaleniu gwarant znika z terminów i z awaryjnej kaskady tego adepta, inni adepci bez zmian; bez duplikatów; usunięcie przywraca.
+- `test_gwaranci.Panel.test_admin_blokada_nie_dla` — karta w Administratorze: dodanie blokady, lista z „Usuń blokadę”, ta sama osoba odrzucona, usunięcie.
+
 ## 2.45.19 — Kalkulator dla asystentów
 
 - `test_odpowiedz_link.test_tick_w_testach_nic_nie_robi` — tik dodatku Conseq w testach niczego nie czyta.

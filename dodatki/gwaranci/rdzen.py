@@ -170,7 +170,8 @@ def db(ctx):
     _add_column(con, "osoby", "haslo", "TEXT NOT NULL DEFAULT ''")           # 2.28: konto z hasłem (wspólny link /witaj)
     _add_column(con, "gwaranci", "dodatkowa", "TEXT NOT NULL DEFAULT '[]'")  # 2.45.11: dodatkowa dostępność dla struktury / osoby
     _add_column(con, "gwaranci", "wylaczone", "TEXT NOT NULL DEFAULT '[]'")
-    _add_column(con, "osoby", "uprawnienia", "TEXT NOT NULL DEFAULT ''")    # 2.45.17: np. „kalkulator” (asystent)  # 2.45.12: terminy wyłączone przez gwaranta
+    _add_column(con, "osoby", "uprawnienia", "TEXT NOT NULL DEFAULT ''")
+    _add_column(con, "gwaranci", "nie_dla", "TEXT NOT NULL DEFAULT '[]'")    # 2.45.20: adepci, których prośby nie trafiają do tego gwaranta    # 2.45.17: np. „kalkulator” (asystent)  # 2.45.12: terminy wyłączone przez gwaranta
     if not con.execute("SELECT 1 FROM osoby LIMIT 1").fetchone():
         seed(con, ctx.folder() / STRUCTURE_FILE)
     calcom_defaults(con, ctx.folder() / STRUCTURE_FILE)
@@ -499,7 +500,32 @@ def guarantor(c, pid):
     g["dostepnosc"] = json.loads(g["dostepnosc"] or "[]")
     g["dodatkowa"] = json.loads(g.get("dodatkowa") or "[]")
     g["wylaczone"] = json.loads(g.get("wylaczone") or "[]")
+    g["nie_dla"] = json.loads(g.get("nie_dla") or "[]")
     return g
+
+
+def excluded(gw, a):
+    """2.45.20: ten gwarant nie dostaje próśb od adepta `a` (np. ustalenie w zespole)."""
+    return a in ((gw or {}).get("nie_dla") or [])
+
+
+def set_exclusion(c, gid, aid, on=True):
+    """Dodaje / usuwa adepta z listy „nie dla” gwaranta. Zwraca nową listę."""
+    if not c.execute("SELECT 1 FROM gwaranci WHERE osoba=?", (gid,)).fetchone():
+        c.execute("INSERT INTO gwaranci(osoba) VALUES(?)", (gid,))
+    cur = json.loads((c.execute("SELECT nie_dla FROM gwaranci WHERE osoba=?", (gid,)).fetchone()[0]) or "[]")
+    cur = [x for x in cur if x != aid] + ([aid] if on else [])
+    save_guarantor(c, gid, nie_dla=cur)
+    return cur
+
+
+def exclusions(c):
+    """[(gwarant, adept)] — wszystkie ustalenia „nie dla” (po id)."""
+    out = []
+    for r in c.execute("SELECT osoba, nie_dla FROM gwaranci"):
+        for a in json.loads(r["nie_dla"] or "[]"):
+            out.append((r["osoba"], a))
+    return out
 
 
 def blocked(gw, start, end):
@@ -594,7 +620,7 @@ def save_guarantor(c, pid, **fields):
     if not c.execute("SELECT 1 FROM gwaranci WHERE osoba=?", (pid,)).fetchone():
         c.execute("INSERT INTO gwaranci(osoba) VALUES(?)", (pid,))
     for k, v in fields.items():
-        if k in ("kalendarze", "dostepnosc", "dodatkowa", "wylaczone"):
+        if k in ("kalendarze", "dostepnosc", "dodatkowa", "wylaczone", "nie_dla"):
             v = json.dumps(v, ensure_ascii=False)
         c.execute(f"UPDATE gwaranci SET {k}=? WHERE osoba=?", (v, pid))
     c.execute("UPDATE gwaranci SET zmieniono=? WHERE osoba=?", (dt.datetime.now(TZ).isoformat(timespec="seconds"), pid))
@@ -891,6 +917,8 @@ class Snapshot:
         if p == a or p not in self.g:
             return False
         g = self.g[p]
+        if excluded(g, a):                                     # 2.45.20: prośby tego adepta nie trafiają do tego gwaranta
+            return False
         end = start + dt.timedelta(minutes=minutes)
         pad = dt.timedelta(minutes=self.buffer)
         extra = extra_for(self.ppl, p, g, a)                   # 2.45.11: dodatkowe godziny/limit dla struktury albo osoby
@@ -1036,7 +1064,7 @@ def emergency_candidates(c, settings, a, start, minutes, n=0):
     end = start + dt.timedelta(minutes=minutes)
     out = []
     for p, gw in ready_guarantors(c).items():
-        if p == a or blocked(gw, start, end):
+        if p == a or blocked(gw, start, end) or excluded(gw, a):
             continue
         if any(parse(b["start"]) < end and parse(b["start"]) + dt.timedelta(minutes=b["minuty"]) > start for b in bookings_of(c, p)):
             continue
