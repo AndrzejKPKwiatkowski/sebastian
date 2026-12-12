@@ -245,6 +245,9 @@ def _ok_social(f):
 
 def looks_relevant(f, title, text=""):
     low = R.plain(title + " " + text[:600])
+    own = [w for x in f["kryteria"].get("szukam", []) for w in R.plain(x).split() if len(w) > 3]   # 2.46.0: stanowiska klienta
+    if own and any(w[:max(4, len(w) - 2)] in low for w in own):
+        return True
     if any(w in low for w in ("kierowca", "magazynier", "spawacz", "operator wozka", "kucharz", "sprzataczk", "budowlan", "monter",
                               "elektryk", "mechanik", "pielegniar", "lekarz", "programist", "developer", "kelner", "barista",
                               "ochron", "social media", "community manager", "content creator", "tiktok", "influencer", "copywriter",

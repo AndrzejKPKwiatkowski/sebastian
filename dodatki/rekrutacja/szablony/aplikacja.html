@@ -106,7 +106,7 @@
       <li>{% if a.url.lower().startswith(('http://', 'https://')) %}<a {{ ext(a.url) }}>Otwórz ogłoszenie ↗</a>{% else %}Otwórz ogłoszenie{% endif %} i kliknij „Aplikuj”.</li>
       <li>Pobierz <a href="{{ url_for('file', aid=a.id, which='cv', pobierz=1) }}">CV</a> i <a href="{{ url_for('file', aid=a.id, which='list', pobierz=1) }}">list motywacyjny</a>, a potem dołącz je w formularzu.</li>
       <li>Pola przepisz stąd jednym kliknięciem.</li>
-      <li>Po wysłaniu wróć tutaj i kliknij „Wysłałam sama”.</li>
+      <li>Po wysłaniu wróć tutaj i kliknij „{{ rz('Wysłałam sama', 'Wysłałem sam') }}”.</li>
     </ol>
     {% for k, v in kit %}<div class="kit"><span>{{ k }}</span><code id="kit{{ loop.index }}">{{ v }}</code><button type="button" class="btn ghost small" data-copy="kit{{ loop.index }}">Kopiuj</button></div>{% endfor %}
     <div class="kit"><span>List motywacyjny</span><code id="kitlist">{{ a.list }}</code><button type="button" class="btn ghost small" data-copy="kitlist">Kopiuj</button></div>
@@ -150,7 +150,7 @@
       <button class="btn ghost" name="co" value="zapisz">Zapisz</button>
       <button class="btn plain" name="co" value="ponow">Przygotuj ponownie</button>
       <span style="flex:1"></span>
-      <button class="btn plain" name="co" value="recznie" title="Gdy wysłałaś dokumenty sama, np. przez formularz">Wysłałam sama</button>
+      <button class="btn plain" name="co" value="recznie" title="{{ rz('Gdy wysłałaś dokumenty sama', 'Gdy wysłałeś dokumenty sam') }}, np. przez formularz">{{ rz('Wysłałam sama', 'Wysłałem sam') }}</button>
       <button class="btn danger" name="co" value="odrzuc">Pomiń</button>
     {% endif %}
   </div>

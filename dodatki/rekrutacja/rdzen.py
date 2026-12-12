@@ -306,6 +306,42 @@ def hm(text, default=(8, 0)):
     return dt.time(int(m.group(1)) % 24, int(m.group(2)) % 60) if m else dt.time(*default)
 
 
+# ================================================================ płeć i klienci (2.46.0)
+
+def is_male(f):
+    """Formy męskie w listach, odpowiedziach i panelu — gdy w danych osoby jest „plec”: „m”. Aga i domyślnie: formy żeńskie."""
+    return str(((f or {}).get("osoba") or {}).get("plec") or "").lower() == "m"
+
+
+def word(f, fem, masc):
+    return masc if is_male(f) else fem
+
+
+CLIENT_WORDS = [(r"\bAgi\b", "kandydatki"), (r"\bAgę\b", "kandydatkę"), (r"\bAgą\b", "kandydatką"), (r"\bAdze\b", "kandydatce"),
+                (r"\bAga\b", "kandydatka")]
+MALE_WORDS = [
+    ("Autorką tekstu jest kobieta (pisze o sobie w formach żeńskich)", "Autorem tekstu jest mężczyzna (pisze o sobie w formach męskich)"),
+    ("formy męskie (na żeńskie)", "formy żeńskie (na męskie)"),
+    ("„pracowałam”, „przygotowywałam”, „jestem gotowa”, „chciałabym”", "„pracowałem”, „przygotowywałem”, „jestem gotowy”, „chciałbym”"),
+    ("„pracowałam”, „przygotowywałam”", "„pracowałem”, „przygotowywałem”"),
+    ("„przygotowywałaś”", "„przygotowywałeś”"), ("„mogłabyś”", "„mógłbyś”"), ("„zrobiłaś”", "„zrobiłeś”"), ("„dałaś radę”", "„dałeś radę”"),
+    ("w rodzaju żeńskim", "w rodzaju męskim"), ("w formach żeńskich", "w formach męskich"), ("formach żeńskich", "formach męskich"),
+    ("Jesteś kandydatką", "Jesteś kandydatem"), ("kandydatkę", "kandydata"), ("kandydatki", "kandydata"), ("kandydatce", "kandydatowi"),
+    ("kandydatką", "kandydatem"), ("Kandydatka", "Kandydat"), ("kandydatka", "kandydat"),
+]
+
+
+def adapt_prompt(text, client=False, male=False):
+    """Prompty pisane dla Agi → dla klienta (bez jej imienia) i, gdy trzeba, w formach męskich."""
+    if client:
+        for pat, rep in CLIENT_WORDS:
+            text = re.sub(pat, rep, text)
+    if male:
+        for a, b in MALE_WORDS:
+            text = text.replace(a, b)
+    return text
+
+
 # ================================================================ baza faktów
 
 def facts_path(ctx):

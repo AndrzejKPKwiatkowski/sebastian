@@ -858,6 +858,7 @@ def writer_model(ctx):
 def write(ctx, prompt, max_tokens=1100, temperature=0.4):
     """Zapytanie o tekst (JSON): najpierw Gemini (gdy włączone i dostępne), potem Bielik, na końcu główny model Sebastiana."""
     from . import gemini as GM
+    prompt = R.adapt_prompt(prompt, client=getattr(ctx, "klient", False), male=getattr(ctx, "meski", False))   # 2.46.0: klienci
     got = GM.ask_json(ctx, prompt, max_tokens=max_tokens, temperature=temperature)
     if isinstance(got, dict):
         return got
@@ -888,6 +889,7 @@ NOT_VERBS = {"działem", "udziałem", "oddziałem", "wydziałem", "podziałem", 
              "przedziałem", "ideałem", "finałem", "lokalem", "regałem", "posiłkiem", "plenerem", "kołem", "mułem", "postulatem"}
 MASC_ADJ = r"(?:gotowy|zainteresowany|zmotywowany|przekonany|pewny|zadowolony|zdeterminowany|otwarty|przygotowany|chętny|świadomy|" \
            r"doświadczony|zaangażowany|wdzięczny|skłonny|zdolny|dyspozycyjny|samodzielny|odpowiedzialny|komunikatywny|sumienny)"
+FEM_ADJ = MASC_ADJ.replace("y|", "a|").replace("y)", "a)")
 OVERCLAIM = [r"bez (zbędnej |dodatkowej |długiej )?nauki", r"bez (żadnego )?wdrożeni", r"od pierwszego dnia", r"eksper(t|tka) w", r"perfekcyjn",
              r"bezbłędn", r"potrafi(łabym|łbym) szybko przejść", r"list polecaj"]
 
@@ -896,9 +898,11 @@ SECOND_PERSON = r"\b[a-ząćęłńóśźż]{3,}łaś\b|\b(twoj\w*|twoim|twoich|t
 EMPLOYER_VOICE = r"\b(szukamy|poszukujemy|oferujemy|zapewniamy|zapraszamy|dołącz do nas|nasz(ego|ym|a|ej)? (zesp|firm|dział))\w*"
 FIRST_PERSON = (r"\b[a-ząćęłńóśźż]{2,}(łam|łabym)\b|\b(jestem|mam|chciałabym|chcę|pracuję|potrafię|prowadzę|zajmuję się|znam|mogę|opowiem|"
                 r"zgłaszam|przesyłam|cenię|umiem|wiem|moich|moje|mój|moja|mnie)\b")
+FIRST_PERSON_M = (r"\b[a-ząćęłńóśźż]{2,}(łem|łbym)\b|\b(jestem|mam|chciałbym|chcę|pracuję|potrafię|prowadzę|zajmuję się|znam|mogę|opowiem|"
+                  r"zgłaszam|przesyłam|cenię|umiem|wiem|moich|moje|mój|moja|mnie)\b")                 # 2.46.0: list pisze mężczyzna
 
 
-def language_issues(text, names=()):
+def language_issues(text, names=(), male=False):
     """Błędy, których list Agi mieć nie może: list pisany DO niej albo głosem pracodawcy, formy męskie, przesadne obietnice,
     powtórzenia, niedokończone zdania."""
     out = []
@@ -914,13 +918,21 @@ def language_issues(text, names=()):
         if re.search(rf"\b{re.escape(n.lower()[:5])}\w*", low):
             out.append(f"W treści listu pada imię lub nazwisko kandydatki („{n}”) — list pisze ona sama.")
             break
-    if len(re.findall(FIRST_PERSON, low)) < 3:
-        out.append("List nie jest napisany w pierwszej osobie (jak „pracowałam”, „przygotowywałam”).")
-    for w in dict.fromkeys(re.findall(r"\b[a-ząćęłńóśźż]{2,}(?:łbym|łem)\b", low)):
-        if w not in NOT_VERBS:
-            out.append(f"Forma męska „{w}” — list pisze kobieta.")
-    for m in re.finditer(rf"\b(jestem|będę|byłbym|czuję się|pozostaję|zostałem)\s+(bardzo\s+)?{MASC_ADJ}\b", low):
-        out.append(f"Forma męska „{m.group(0)}”.")
+    if male:                                                                 # 2.46.0: klient — mężczyzna
+        if len(re.findall(FIRST_PERSON_M, low)) - sum(1 for w in re.findall(r"\b[a-ząćęłńóśźż]{2,}łem\b", low) if w in NOT_VERBS) < 3:
+            out.append("List nie jest napisany w pierwszej osobie (jak „pracowałem”, „przygotowywałem”).")
+        for w in dict.fromkeys(re.findall(r"\b[a-ząćęłńóśźż]{2,}(?:łabym|łam)\b", low)):
+            out.append(f"Forma żeńska „{w}” — list pisze mężczyzna.")
+        for m in re.finditer(rf"\b(jestem|będę|byłabym|czuję się|pozostaję|zostałam)\s+(bardzo\s+)?{FEM_ADJ}\b", low):
+            out.append(f"Forma żeńska „{m.group(0)}”.")
+    else:
+        if len(re.findall(FIRST_PERSON, low)) < 3:
+            out.append("List nie jest napisany w pierwszej osobie (jak „pracowałam”, „przygotowywałam”).")
+        for w in dict.fromkeys(re.findall(r"\b[a-ząćęłńóśźż]{2,}(?:łbym|łem)\b", low)):
+            if w not in NOT_VERBS:
+                out.append(f"Forma męska „{w}” — list pisze kobieta.")
+        for m in re.finditer(rf"\b(jestem|będę|byłbym|czuję się|pozostaję|zostałem)\s+(bardzo\s+)?{MASC_ADJ}\b", low):
+            out.append(f"Forma męska „{m.group(0)}”.")
     for pat in OVERCLAIM:
         m = re.search(pat, low)
         if m:
@@ -1012,7 +1024,7 @@ def mail_text(f, app, sel=None):
     avail = (f["warunki"].get("dostepnosc") or "").strip().rstrip(".")
     start = "" if not avail else (f"Pracę mogę rozpocząć {avail}." if avail.lower().startswith(("od ", "po ", "w ", "z ", "za ", "natychmiast", "od razu"))
                                   else f"Dostępność: {avail}.")
-    body = "\n\n".join(x for x in (first, why, start, "Będę wdzięczna za informację zwrotną i chętnie odpowiem na pytania podczas rozmowy.") if x)
+    body = "\n\n".join(x for x in (first, why, start, R.word(f, "Będę wdzięczna", "Będę wdzięczny") + " za informację zwrotną i chętnie odpowiem na pytania podczas rozmowy.") if x)
     return "Dzień dobry,\n\n" + body + "\n\n" + signature(f)
 
 
@@ -1039,6 +1051,41 @@ Lubię, gdy wszystko jest na swoim miejscu, a terminy są dotrzymane, i potrafi�
 Jeśli taka pomoc byłaby dla Państwa wartościowa, chętnie się spotkam i opowiem więcej."""
 
 
+CLIENT_STYLE = {"k": """--- wzór 1 (oferta) ---
+Ogłoszenie na stanowisko koordynatorki biura zwróciło moją uwagę, bo opisuje pracę, w której czuję się najpewniej:
+porządek w sprawach, pilnowanie terminów i dobry kontakt z ludźmi.
+
+W poprzedniej firmie prowadziłam obsługę klientów i dokumentację zamówień. Pilnowałam, żeby każda sprawa była domknięta,
+a gdy coś się opóźniało, sama dzwoniłam i ustalałam nowy termin. Ta praca nauczyła mnie spokoju przy wielu zadaniach naraz.
+
+Chętnie opowiem, jak mogłabym odciążyć Państwa zespół. Będę wdzięczna za możliwość rozmowy.
+--- wzór 2 (bez ogłoszenia) ---
+piszę z pytaniem, czy w Państwa firmie przydałaby się osoba, która weźmie na siebie codzienną organizację i kontakt z klientami.
+Nie znalazłam aktualnego ogłoszenia, ale profil Państwa działalności dobrze pasuje do tego, czym zajmuję się na co dzień.
+
+Jeśli taka pomoc byłaby dla Państwa wartościowa, chętnie się spotkam i opowiem więcej.""",
+                "m": """--- wzór 1 (oferta) ---
+Ogłoszenie na stanowisko koordynatora biura zwróciło moją uwagę, bo opisuje pracę, w której czuję się najpewniej:
+porządek w sprawach, pilnowanie terminów i dobry kontakt z ludźmi.
+
+W poprzedniej firmie prowadziłem obsługę klientów i dokumentację zamówień. Pilnowałem, żeby każda sprawa była domknięta,
+a gdy coś się opóźniało, sam dzwoniłem i ustalałem nowy termin. Ta praca nauczyła mnie spokoju przy wielu zadaniach naraz.
+
+Chętnie opowiem, jak mógłbym odciążyć Państwa zespół. Będę wdzięczny za możliwość rozmowy.
+--- wzór 2 (bez ogłoszenia) ---
+piszę z pytaniem, czy w Państwa firmie przydałaby się osoba, która weźmie na siebie codzienną organizację i kontakt z klientami.
+Nie znalazłem aktualnego ogłoszenia, ale profil Państwa działalności dobrze pasuje do tego, czym zajmuję się na co dzień.
+
+Jeśli taka pomoc byłaby dla Państwa wartościowa, chętnie się spotkam i opowiem więcej."""}
+
+
+def style_examples(ctx, f):
+    """Wzory tonu: dla Agi — jej własne; dla klientów (2.46.0) — neutralne, bez cudzych faktów, w formach klienta."""
+    if not getattr(ctx, "klient", False):
+        return STYLE_EXAMPLES
+    return CLIENT_STYLE["m" if R.is_male(f) else "k"]
+
+
 def fallback_texts(f, app, sel=None):
     """List bez modelu: z punktów najlepiej pasujących stanowisk (konkrety z bazy faktów)."""
     spont = app["zrodlo"] == "spontaniczna" or not app["stanowisko"]
@@ -1047,7 +1094,8 @@ def fallback_texts(f, app, sel=None):
         opening = (f"zwracam się z pytaniem, czy{where} znalazłoby się miejsce dla osoby do wsparcia administracyjnego "
                    "i organizacyjnego. Nie odpowiadam na konkretne ogłoszenie, dlatego krótko się przedstawię.")
     else:
-        opening = f"z zainteresowaniem przeczytałam Państwa ogłoszenie na stanowisko {app['stanowisko']} i chciałabym zgłosić swoją kandydaturę."
+        opening = (f"z zainteresowaniem {R.word(f, 'przeczytałam', 'przeczytałem')} Państwa ogłoszenie na stanowisko {app['stanowisko']} "
+                   f"i {R.word(f, 'chciałabym', 'chciałbym')} zgłosić swoją kandydaturę.")
     sel = clean_selection(f, sel)
     by_id = {j["id"]: j for j in f["doswiadczenie"]}
     _, pts = cv_content(f, sel)
@@ -1106,7 +1154,7 @@ Zwróć JSON {{"list": "..."}}:
 - "list": 170–240 słów, BEZ nagłówka „Szanowni Państwo”, BEZ podpisu i BEZ „Z poważaniem” (dodam je sama); 3–4 akapity
   oddzielone pustą linią. Pierwszy akapit: o jakie stanowisko chodzi i dlaczego ta rola. Środkowe: 2–3 konkretne wymagania
   z ogłoszenia, na które FAKTY dają pokrycie — każde poparte tym, co kandydatka faktycznie robiła (czynność, miejsce, efekt).
-  Jeśli FAKTY podają liczby (np. „ok. 80 historii choroby miesięcznie”, liczba wydarzeń, osób, dokumentów), użyj 2–3 najlepiej
+  Jeśli FAKTY podają liczby ({'np. liczba obsłużonych klientów, dokumentów, wydarzeń, osób' if getattr(ctx, "klient", False) else 'np. „ok. 80 historii choroby miesięcznie”, liczba wydarzeń, osób, dokumentów'}), użyj 2–3 najlepiej
   pasujących do oferty, dokładnie w tym brzmieniu. Liczb spoza FAKTÓW nie wolno podawać ani szacować.
   Ostatni akapit: gotowość do rozmowy.
 
@@ -1115,7 +1163,7 @@ ale bez desperacji; po partnersku, nie służalczo. Bez rekrutacyjnych frazesów
 i wygładzonego, mechanicznego stylu. Zdania różnej długości. Zmianę pracy przedstawiaj jako świadomą decyzję, nie ucieczkę.
 
 WZORY TONU (to inne oferty — NIE kopiuj zdań, tylko sposób pisania; fakty bierz wyłącznie z FAKTÓW i dopasuj do TEJ oferty):
-{STYLE_EXAMPLES}"""
+{style_examples(ctx, f)}"""
     fb_letter, fb_mail = fallback_texts(f, app, sel)
     mail = mail_text(f, app, sel)
     feedback = ""
@@ -1132,14 +1180,17 @@ WZORY TONU (to inne oferty — NIE kopiuj zdań, tylko sposób pisania; fakty bi
         letter = tidy(body, f)
         names = (f["osoba"].get("imie", ""), f["osoba"].get("nazwisko", ""))
         if any(x.startswith("List zwraca się") or x.startswith("List brzmi") or "imię lub nazwisko" in x or "pierwszej osobie" in x
-               for x in language_issues(letter, names)):
-            feedback = ("\n\nPOPRZEDNIA WERSJA BYŁA NAPISANA DO KANDYDATKI albo głosem pracodawcy. To ma być list OD niej: "
-                        "pisz „ja” w pierwszej osobie (np. „Przez dwa lata prowadziłam dokumentację…”), nie używaj „Ty”, „Twoje”, "
-                        "„przygotowywałaś”, nie pisz „szukamy”, nie zwracaj się do niej po imieniu.")
+               for x in language_issues(letter, names, R.is_male(f))):
+            feedback = (R.word(f, "\n\nPOPRZEDNIA WERSJA BYŁA NAPISANA DO KANDYDATKI albo głosem pracodawcy. To ma być list OD niej: "
+                               "pisz „ja” w pierwszej osobie (np. „Przez dwa lata prowadziłam dokumentację…”), nie używaj „Ty”, „Twoje”, "
+                               "„przygotowywałaś”, nie pisz „szukamy”, nie zwracaj się do niej po imieniu.",
+                               "\n\nPOPRZEDNIA WERSJA BYŁA NAPISANA DO KANDYDATA albo głosem pracodawcy. To ma być list OD niego: "
+                               "pisz „ja” w pierwszej osobie (np. „Przez dwa lata prowadziłem dokumentację…”), nie używaj „Ty”, „Twoje”, "
+                               "„przygotowywałeś”, nie pisz „szukamy”, nie zwracaj się do niego po imieniu."))
             continue                                                   # takiego tekstu się nie poprawia — piszę od nowa
-        if language_issues(letter, names):
+        if language_issues(letter, names, R.is_male(f)):
             letter = tidy(proofread(ctx, f, app, letter.rsplit("\n\nZ poważaniem", 1)[0]), f)
-        problems = language_issues(letter, names) + rule_check(f, app, letter)
+        problems = language_issues(letter, names, R.is_male(f)) + rule_check(f, app, letter)
         if not problems:
             return letter, mail, True
         feedback = "\n\nPOPRAW TE BŁĘDY Z POPRZEDNIEJ WERSJI (nie powtarzaj ich):\n- " + "\n- ".join(problems[:6])

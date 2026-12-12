@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.46.0 — Rekrutacja dla klientów
+
+- `test_rekrutacja_klienci` — osobne dane i sekrety klientów (dane Agi nietknięte), mail powitalny, panel pod `/k/<id>/` z osobnymi sesjami, start (zgody, forma męska, hasło aplikacji, pominięcie skrzynki Sebastiana, wgranie CV), blokady funkcji Agi (Centrum, pamięć, klucze), stanowiska klienta w wyszukiwaniu, formy męskie w promptach / kontroli listu / przypomnieniach, wzory tonu bez faktów Agi, praca w tle po kolei (błąd jednego klienta nie zatrzymuje innych), „Mam pracę!”, usunięcie klienta, polecenia.
+
 ## 2.45.20 — gwarant „nie dla” adepta
 
 - `test_gwaranci.NieDla24520` — po ustaleniu gwarant znika z terminów i z awaryjnej kaskady tego adepta, inni adepci bez zmian; bez duplikatów; usunięcie przywraca.

@@ -32,7 +32,7 @@
     <textarea name="szkic" rows="12">{{ m.szkic }}</textarea>
     <p class="small soft">Pójdzie z Twojej skrzynki, w tym samym wątku. Popraw, co chcesz.</p>
     <div class="actions"><button class="btn big" name="co" value="wyslij">Wyślij odpowiedź</button>
-      <button class="btn plain" name="co" value="zalatwione">Odpowiem sama, oznacz jako załatwione</button></div></form></div>
+      <button class="btn plain" name="co" value="zalatwione">{{ rz('Odpowiem sama', 'Odpowiem sam') }}, oznacz jako załatwione</button></div></form></div>
 {% elif m.wyslano == 'wysylanie' %}<div class="note">Wysyłam albo wysyłka została przerwana — sprawdź w Gmailu (Wysłane).</div>
 {% elif m.wyslano %}<div class="note ok">Odpowiedź wysłana {{ m.wyslano|dzien }}.</div>
 {% elif m.status == 'nowa' %}
