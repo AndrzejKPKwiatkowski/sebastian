@@ -3,7 +3,7 @@
 To samo narzędzie, którym szukała pracy Aga, ale dla wielu osób naraz:
   * każdy klient ma osobny folder data/dodatki/rekrutacja/klienci/<id>/ (fakty, baza, dokumenty, ustawienia),
     osobne hasło skrzynki w pęku kluczy i osobne konto w panelu — klienci nie widzą siebie nawzajem;
-  * panel klientów działa w internecie przez Tailscale Funnel (port 8443), pod adresem /k/<id>/…;
+  * panel klientów działa w internecie przez Tailscale Funnel (port 10000), pod adresem /k/<id>/…;
   * praca w tle obsługuje klientów po kolei (szukanie, przygotowanie, wysyłka, skrzynka, raport);
   * Andrzej zarządza klientami poleceniami: python sebastian.py dodatek rekrutacja klient …
 
@@ -15,7 +15,7 @@ from pathlib import Path
 from . import rdzen as R
 
 PORT = 8793
-FUNNEL_PORT = 8443
+FUNNEL_PORT = 10000                                  # 2.46.1: 8443 zajmuje Centrum dowodzenia (tailscale serve)
 LABEL = "pl.sebastian.rekrutacja-klienci"
 STATUSES = {"zaproszony": "zaproszony — jeszcze nie wszedł", "onboarding": "onboarding", "aktywny": "szuka pracy",
             "wstrzymany": "wstrzymany", "praca": "znalazł(a) pracę"}

@@ -409,7 +409,7 @@ KLIENT_HELP = """Klienci szukający pracy (panel w internecie, każdy widzi tylk
   klient praca "Imię Nazwisko"                   znalazł(a) pracę: koniec szukania i gratulacje mailem
   klient usun "Imię Nazwisko" --tak              usuwa klienta i wszystkie jego dane
   klient usluga instaluj|usun|status             panel klientów i praca w tle (start po zalogowaniu do Maca)
-  klient internet wlacz|wylacz|status            publiczny adres panelu (Tailscale Funnel, port 8443)
+  klient internet wlacz|wylacz|status            publiczny adres panelu (Tailscale Funnel, port 10000)
   klient start                                   panel klientów w tym oknie Terminala (do prób)"""
 
 
@@ -534,10 +534,29 @@ def _klient_usluga(ctx, action):
     return 0
 
 
+def port_taken(status_json, port, own_port):
+    """2.46.1: co już stoi w Tailscale (serve/funnel) na danym porcie HTTPS — '' gdy wolny albo nasz panel klientów."""
+    import json as _json
+    try:
+        web = (_json.loads(status_json or "{}") or {}).get("Web") or {}
+    except ValueError:
+        return ""
+    for host, cfg in web.items():
+        if host.endswith(f":{port}") or (port == 443 and ":" not in host):
+            proxies = [h.get("Proxy", "") or h.get("Path", "") or h.get("Text", "") for h in (cfg.get("Handlers") or {}).values()]
+            if proxies and not all(f":{own_port}" in p for p in proxies):
+                return ", ".join(p for p in proxies if p) or "inna usługa"
+    return ""
+
+
 def _klient_internet(ctx, action):
     import re
     from . import klienci as K
     if action in ("wlacz", "włącz"):
+        busy = port_taken(_ts("serve", "status", "--json")[1], K.FUNNEL_PORT, K.PORT)
+        if busy:                                                              # 2.46.1: nie nadpisuj Centrum ani innych usług
+            print(f"Port {K.FUNNEL_PORT} w Tailscale jest już zajęty przez: {busy}. Niczego nie zmieniłem.")
+            return 1
         code, out = _ts("funnel", "--bg", f"--https={K.FUNNEL_PORT}", f"http://127.0.0.1:{K.PORT}")
         print(out)
         m = re.search(r"https://[a-z0-9.-]+\.ts\.net(:\d+)?", out or "")
@@ -553,7 +572,7 @@ def _klient_internet(ctx, action):
         return 0
     if action in ("wylacz", "wyłącz"):
         code, out = _ts("funnel", f"--https={K.FUNNEL_PORT}", "off")
-        print(out or "Funnel na porcie 8443 wyłączony.")
+        print(out or f"Funnel na porcie {K.FUNNEL_PORT} wyłączony.")
         K.meta(ctx, "adres_publiczny", "")
         return 0
     code, out = _ts("funnel", "status")

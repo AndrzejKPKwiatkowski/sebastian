@@ -291,3 +291,12 @@ class Klienci(RekrutacjaBase):
         self.assertTrue(Z.looks_relevant(f, "Kierowca kat. C — trasy krajowe"))            # u Agi odrzucane, u klienta szukane
         self.assertFalse(Z.looks_relevant(self.facts, "Kierowca kat. C — trasy krajowe"))
         self.assertEqual(self.ctx.settings()["frazy"], self.ctx.manifest["ustawienia"]["frazy"])
+
+    def test_nie_nadpisuje_centrum_w_tailscale(self):
+        busy = json.dumps({"Web": {"mac.tail.ts.net:8443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8800"}}}}})
+        self.assertIn("8800", self.mod.port_taken(busy, 8443, 8793))
+        self.assertEqual(self.mod.port_taken(busy, 10000, 8793), "")
+        ours = json.dumps({"Web": {"mac.tail.ts.net:10000": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8793"}}}}})
+        self.assertEqual(self.mod.port_taken(ours, 10000, 8793), "")
+        self.assertEqual(self.mod.port_taken("", 10000, 8793), "")
+        self.assertEqual(self.K.FUNNEL_PORT, 10000)
