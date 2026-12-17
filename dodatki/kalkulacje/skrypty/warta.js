@@ -26,12 +26,14 @@ window.wperson = async (fn, ln, dob, prof, cls) => {
 };
 const wtable = () => [...document.querySelectorAll('table')].find(t => /Śmierć ubezpieczonego/.test(t.innerText));
 window.rowOf = l => { const t = wtable(); if (!t) return null;
-  return [...t.rows].find(r => r.cells.length === 3 && r.cells[0].innerText.split('\n')[0].trim() === l); };
+  return [...t.rows].find(r => r.cells.length >= 2 && r.cells[0].innerText.split('\n')[0].trim() === l); };
+// 2.46.5: liczy się ostatnia kolumna (wariant bez krzyżyka); przy jednej kolumnie — jedyna
+const lastc = r => r.cells[r.cells.length - 1];
 const need = l => { const r = rowOf(l); if (!r) throw new Error('Warta: nie widzę wiersza „' + l + '” — czy otwarta jest strona Konfiguracja wariantu?'); return r; };
 // 2.46.2: listy rozwijane Warty mają wartości typu „number:20000” — szukam opcji po wartości albo cyfrach w tekście;
 // pole tekstowe ustawiam natywnym setterem (Angular), a gdy sumy nie ma na liście — błąd z listą dostępnych, nie cicha pomyłka.
 const digits = x => String(x == null ? '' : x).replace(/[^\d]/g, '');
-window.wsetR = async (l, v) => { const c = need(l).cells[2];
+window.wsetR = async (l, v) => { const c = lastc(need(l));
   const e = c.querySelector('select') || c.querySelector('input[type=text]') || c.querySelector('input:not([type=checkbox])');
   if (!e) throw new Error('Warta: w wierszu „' + l + '” nie ma pola do wpisania sumy.');
   if (e.tagName === 'SELECT') {
@@ -46,11 +48,12 @@ window.wsetR = async (l, v) => { const c = need(l).cells[2];
     e.focus(); set.call(e, String(v)); ['input', 'change', 'blur'].forEach(x => e.dispatchEvent(new Event(x, {bubbles: true})));
   }
   await sleep(__wcfg.wait || 3500); };
-window.wcheck = l => [...need(l).querySelectorAll('checkbox input')].map(i => i.checked);
-window.wtoggle = async (l, col) => { need(l).querySelectorAll('checkbox label.checkradio-label')[col].click(); await sleep(__wcfg.wait || 3500); };
+// 2.46.5: [pierwsza, ostatnia kolumna] — po usunięciu zbędnego wariantu zostaje jedna kolumna, wtedy obie pozycje to ta sama
+window.wcheck = l => { const a = [...need(l).querySelectorAll('checkbox input')].map(i => i.checked); return [a[0], a[a.length - 1]]; };
+window.wtoggle = async (l, col) => { const ls = need(l).querySelectorAll('checkbox label.checkradio-label'); ls[Math.min(col, ls.length - 1)].click(); await sleep(__wcfg.wait || 3500); };
 window.wtot = () => { const t = document.body.innerText; const i = t.indexOf('Porównywarka Wariantów'); return i < 0 ? '' : t.slice(i + 22, i + 140).replace(/\s+/g, ' '); };
 window.rowsInfo = () => { const t = wtable(); if (!t) return [];
-  return [...t.rows].filter(r => r.cells.length === 3).map(r => { const c = r.cells[2]; const i = c.querySelector('input[type=text],select');
+  return [...t.rows].filter(r => r.cells.length >= 2).map(r => { const c = lastc(r); const i = c.querySelector('input[type=text],select');
     const k = c.querySelector('checkbox input'); const p = (c.innerText.match(/[\d  ]+,\d\d zł/g) || []).pop();
     return {nazwa: r.cells[0].innerText.split('\n')[0].trim().slice(0, 80), wl: k ? k.checked : null, wartosc: i ? i.value : '', cena: p || ''}; })
     .filter(x => x.wl === true || /^Śmierć ubezpieczonego$|^Okres|Częstotliwo|[Ss]kładk/.test(x.nazwa)); };
@@ -65,7 +68,7 @@ const TU = 'Powstanie trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wy
 const TU_MAX = 100000;
 // 2.45.8: w eAgencie to „Powstanie znacznego trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku” (dziennik 06.12)
 const POW = /(poważn|znaczn)\S*\s.*(uszczerb|uszkodz)|(uszczerb|uszkodz).*(poważn|znaczn)/i;
-const wlabels = () => { const t = wtable(); return t ? [...t.rows].filter(r => r.cells.length === 3).map(r => r.cells[0].innerText.split('\n')[0].trim()) : []; };
+const wlabels = () => { const t = wtable(); return t ? [...t.rows].filter(r => r.cells.length >= 2).map(r => r.cells[0].innerText.split('\n')[0].trim()) : []; };
 // 2.46.2: czy w tabeli naprawdę stoją sumy, o które prosiłem (Warta potrafiła zostawić szablon i podać jego składkę).
 window.wverify = c => {
   const got = {}; for (const r of rowsInfo()) got[r.nazwa] = r;
@@ -135,7 +138,7 @@ window.wconfA = async c => {
   if (c.pz > 0) want.push([PZR, c.pz]);
   if (c.tu > 0) want.push([TU, Math.min(c.tu, TU_MAX)]);
   if (c.tu > TU_MAX) want.push([pow, c.tu - TU_MAX]);
-  return want.map(([l, v], i) => { const cell = need(l).cells[2];
+  return want.map(([l, v], i) => { const cell = lastc(need(l));
     const e = cell.querySelector('select') || cell.querySelector('input[type=text]') || cell.querySelector('input:not([type=checkbox])');
     if (!e) throw new Error('Warta: w wierszu „' + l + '” nie ma pola sumy.');
     e.setAttribute('data-seb', 'k' + i);
@@ -167,6 +170,55 @@ window.wmodalClear = async () => {
   const m = wmodals().pop();
   return {ok: false, okienka: seen, tekst: m ? (m.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '', przyciski: []};
 };
+// 2.46.5: sumy przez to samo zapytanie, które wysyła strona (saveRisk w widżecie porównywarki) — diagnoza z przeglądarki 17.12.
+// Najpierw zostaje JEDNA kolumna wariantu (usuwam warianty z krzyżykiem), potem saveRisk po kolei; weryfikacja po przeładowaniu.
+const WVW = 'variantsComparisonWidget-1-INSURED';
+const wvids = () => [...new Set([...document.querySelectorAll('input[id$="-ZU-CHECKBOX"]')].map(i => i.id.split('-')[0]))];
+window.wone = async () => {
+  for (let n = 0; n < 6; n++) {
+    const x = document.querySelector('[ng-click="ctrl.removeVariant(variant)"]');
+    if (!x) break;
+    let v = null; try { v = angular.element(x).scope().variant; } catch (e) {}
+    if (v && v.id != null) {
+      const st = await wact(WVW, 'removeVariant', {id: v.id, label: v.label, index: v.index});
+      if (st >= 400) throw new Error('Warta: nie udało się usunąć zbędnego wariantu (HTTP ' + st + ').');
+      return {usuniete: true};                       // strona przeładowuje Sebastian, potem wone jeszcze raz
+    }
+    x.click(); await sleep(__wcfg.wait || 3500);
+  }
+  const ids = wvids();
+  if (ids.length !== 1) throw new Error('Warta: po usuwaniu wariantów widzę ' + ids.length + ' kolumn (' + ids.join(', ') + ') — miała zostać jedna.');
+  return {usuniete: false, vid: ids[0]};
+};
+window.wrisks = vid => { const t = wtable(); if (!t) return [];
+  return [...t.rows].filter(r => r.cells.length >= 2).map(r => {
+    const cb = r.querySelector('input[id^="' + vid + '-"][id$="-CHECKBOX"]'); if (!cb) return null;
+    const i = lastc(r).querySelector('input[type=text]');
+    return {nazwa: r.cells[0].innerText.split('\n')[0].trim(), kod: cb.id.slice(String(vid).length + 1, -'-CHECKBOX'.length),
+            wl: cb.checked, suma: digits(i && i.value)}; }).filter(Boolean); };
+window.wconfAPI = async (c, vid) => {
+  const OKRES = 'Okres ubezpieczenia umowy podstawowej';
+  for (let n = 0; n < 60 && !rowOf(OKRES); n++) await sleep(500);
+  if (!rowOf(OKRES)) throw new Error('Warta: po 30 s nie widzę wiersza „' + OKRES + '”. Wiersze: ' + (wlabels().slice(0, 12).join(' | ') || 'brak tabeli'));
+  await wsetR(OKRES, 'number:' + c.years);
+  const want = {ZU: c.life};
+  if (c.pz > 0) want.PZR_A_UNI = c.pz;
+  if (c.tu > 0) want.NW1 = Math.min(c.tu, TU_MAX);
+  if (c.tu > TU_MAX) want.NW = c.tu - TU_MAX;
+  const rs = wrisks(vid), kody = rs.map(r => r.kod);
+  for (const k of Object.keys(want)) if (!kody.includes(k))
+    throw new Error('Warta: w wariancie ' + vid + ' nie ma ryzyka ' + k + ' — są: ' + kody.join(', '));
+  const sent = [];
+  const save = async (k, chosen, sum) => {
+    const st = await wact(WVW, 'saveRisk', {variantId: Number(vid), riskCode: k, chosen: chosen, insuranceSum: String(sum || '')});
+    sent.push(k + (chosen ? '=' + sum : ' wył.') + (st >= 400 ? ' (HTTP ' + st + ')' : ''));
+    if (st >= 400) throw new Error('Warta nie przyjęła zmiany ' + k + ' (HTTP ' + st + '). Wysłane: ' + sent.join(', '));
+  };
+  for (const r of rs) if (r.wl && !(r.kod in want) && !(c.szpital && /szpital/i.test(r.nazwa))) await save(r.kod, false, r.suma);
+  for (const k of ['ZU', 'PZR_A_UNI', 'NW1', 'NW']) if (k in want) await save(k, true, want[k]);
+  return {vid: vid, wyslane: sent};
+};
+window.wcfgGet = () => window.__wcfg;
 window.wselect = async (l, v) => wsetR(l, 'number:' + v);
 window.wresult = c => ({razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq(), bad: wverify(c)});
 // 2.46.2: ustaw → sprawdź; gdy Warta nie przyjęła sum — jeszcze raz po chwili; dalej źle — błąd zamiast złej składki.

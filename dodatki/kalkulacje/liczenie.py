@@ -22,6 +22,9 @@ def warta_variants(text):
     m = re.search(r"(?<!\d)1 (\d{1,3}(?: \d{3})*,\d\d) ?zł 2 (\d{1,3}(?: \d{3})*,\d\d) ?zł", t)
     if m:
         return [_amount(m.group(1)), _amount(m.group(2))]
+    one = re.search(r"Ubezpieczony (\d) (\d{1,3}(?: \d{3})*,\d\d) ?zł", t)   # 2.46.5: jedna kolumna — „Ubezpieczony 2 261,06 zł”
+    if one:
+        return [_amount(one.group(2))]
     return []
 
 
@@ -52,7 +55,7 @@ def warta_price(res):
     by_rows = round(sum(_amount(r.get("cena")) for r in rows), 2)
     variants = warta_variants((res or {}).get("razem"))
     if variants:
-        top = variants[1]
+        top = variants[-1]
     else:
         text = re.sub(r"(?i)wariant\w*\s*(nr\s*)?\d+", " | ", (res or {}).get("razem") or "")    # „Wariant 2 160,50 zł” ≠ 2 160,50
         tops = [_amount(m) for m in MONEY.findall(text)]
@@ -123,6 +126,56 @@ def _warta_person(drv, st, p, log):
     return cfg, note
 
 
+class _NoApi(Exception):
+    """Ścieżka saveRisk nie zadziałała — próbuję klawiaturą."""
+
+
+def _warta_fresh(drv, cfg):
+    drv.reload()
+    drv.setvar("__wcfg", cfg)
+
+
+def _okres_bad(res, years):
+    okres = next((r for r in res.get("wiersze") or [] if r.get("nazwa", "").startswith("Okres")), None)
+    if okres and re.sub(r"\D", "", okres.get("wartosc") or "") not in ("", str(years)):
+        return [f"Okres ubezpieczenia: jest „{okres.get('wartosc')}”, miało być {years} lat"]
+    return []
+
+
+def warta_api(drv, c, log=None):
+    """2.46.5 (diagnoza z przeglądarki 17.12): w kalkulacji są dwie kolumny wariantów, a pole sumy jest zablokowane, dopóki ryzyko
+    nie jest zaznaczone. Zostawiam jedną kolumnę (usuwam warianty z krzyżykiem), sumy i zaznaczenia wysyłam tym samym zapytaniem
+    co strona (saveRisk), przeładowuję i sprawdzam tabelę. Nic poza stroną „Konfiguracja wariantu”."""
+    cfg = drv.call("wcfgGet")
+    try:
+        warta_okienka(drv, log)
+        one = drv.call("wone")
+        for _ in range(4):
+            if not one.get("usuniete"):
+                break
+            if log:
+                log("warta: usunięty zbędny wariant — zostaje jedna kolumna")
+            _warta_fresh(drv, cfg)
+            one = drv.call("wone")
+        if one.get("usuniete"):
+            raise RuntimeError("Warta: wciąż jest więcej niż jedna kolumna wariantów.")
+        sent = drv.call("wconfAPI", c, one["vid"])
+    except Exception as e:
+        if "nie przyjęła" in str(e) or "nie ma ryzyka" in str(e) or "okienko" in str(e):
+            raise
+        if log:
+            log(f"warta: zapytanie saveRisk się nie udało ({str(e)[:200]}) — próbuję klawiaturą")
+        raise _NoApi() from e
+    _warta_fresh(drv, cfg)
+    res = drv.call("wresult", c)
+    bad = (res.pop("bad", None) or []) + _okres_bad(res, c["years"])
+    if bad:
+        raise RuntimeError(f"Warta nie przyjęła sum (życie {c['life']}, choroby {c['pz']}, uszczerbek {c['tu']}): " + " · ".join(bad)
+                           + f". Wysłane: {', '.join(sent.get('wyslane', []))}. Nie podaję składki, żeby nie pokazać złej kwoty.")
+    res["sprawdzone"] = True
+    return res
+
+
 def warta_okienka(drv, log=None):
     """2.46.4: okienka eAgenta przykrywające pola sum. Informacyjne zamykam (×/OK/Zamknij), ładowanie przeczekuję; okienka,
     które czegoś chcą (akceptacja, zgoda, zatwierdzenie…) — nie ruszam, tylko przerywam z jego treścią."""
@@ -140,6 +193,8 @@ def warta_conf(drv, c, wait_ms=3500, log=None):
     Dwie próby; dalej źle — błąd z tym, co stoi w polach (i jak wygląda pole), zamiast składki z szablonu."""
     if not hasattr(drv, "type_text"):                           # atrapy w testach — stara ścieżka w całości po stronie strony
         return drv.call("wconf", c)
+    with contextlib.suppress(_NoApi):                           # 2.46.5: najpierw to samo zapytanie, które wysyła strona
+        return warta_api(drv, c, log)
     bad, targets = [], []
     for _ in range(2):
         warta_okienka(drv, log)
@@ -177,7 +232,7 @@ def warta(drv, st, people, log, only=None):
                 res = warta_conf(drv, {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))},
                                  int(st.get("warta_czekaj_ms", 3500)), log)
             except Exception as e:
-                if not any(k in str(e) for k in ("nie przyjęła sum", "nie ma do wyboru", "Warta pokazuje okienko")):
+                if not any(k in str(e) for k in ("nie przyjęła", "nie ma do wyboru", "Warta pokazuje okienko", "nie ma ryzyka", "kolumn")):
                     raise
                 bledy.append(str(e)[:300])
                 log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} — ⚠ {str(e)[:300]}")
