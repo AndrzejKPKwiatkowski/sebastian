@@ -895,9 +895,14 @@ class WartaNiePrzyjela(unittest.TestCase):
     def test_pomija_zle_uklady(self):
         st = dict(MANIFEST["ustawienia"])
         logs = []
-        out = L.warta(self.drv(lambda c: c["life"] >= 20000), st, self.people(), logs.append)["0"]
+        n = {"i": 0}
+
+        def pierwszy(c):                                       # 2.47.3: życie < 50 000 → 50 000, więc zły jest pierwszy układ
+            n["i"] += 1
+            return n["i"] == 1
+        out = L.warta(self.drv(pierwszy), st, self.people(), logs.append)["0"]
         self.assertTrue(out["opcje"])
-        self.assertTrue(all(o["zycie"] < 20000 for o in out["opcje"]))
+        self.assertTrue(all(o["zycie"] == 50000 for o in out["opcje"]))
         self.assertIn("pominięte układy", out["info"])
         self.assertTrue(any("nie przyjęła sum" in x for x in logs))
 
@@ -1086,6 +1091,11 @@ class WartaStan(unittest.TestCase):
         res, acts, log = self._run(w, dict(self.C))
         self.assertEqual(res["dzielnik"], 3)
         self.assertEqual(res["mies"], round(w["variants"][0]["aggregatedPremium"] / 3, 2))
+
+    def test_zycie_500_albo_od_50000(self):
+        self.assertEqual([L.warta_life(x, {}) for x in (500, 300, 10000, 20000, 49999, 50000, 120000)],
+                         [500, 500, 50000, 50000, 50000, 50000, 120000])
+        self.assertEqual(L.warta_life(20000, {"warta_zycie_ponizej_min": "500"}), 500)
 
     def test_plan_i_czestotliwosc(self):
         log = []
