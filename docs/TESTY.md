@@ -15,6 +15,12 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.47.0 — Warta: stan serwera
+
+- `test_kalkulacje.WartaStan` (atrapa JSON stanu i akcji widżetu): dwie kolumny z wybraną pierwszą → removeVariant `{"id":102,"label":"2","index":2}`; okres 15 → saveVariantHeader 10; szpital (HOSPITAL_STAY) przez saveRiskGroup, nie saveRisk; ZNW, PZR_A_UNI, LSP_UNI wyłączone; ZU 300000, PZR_PLUS_UNI 150000, NW1 100000, NW 50000; składka z aggregatedPremium.
+- szablon z włączonym PZR_A_UNI → włączony tylko PZR_PLUS_UNI; tu ≤ 100 000 → NW wyłączone; szpital w analizie zostaje; suma poza zakresem → błąd; składka kwartalna → ÷3; plan NW min. 10 000.
+- Usunięte testy ścieżek DOM/klawiatury z 2.46.3–2.46.8 (nieużywane).
+
 ## 2.46.8 — Warta: odpowiedzi saveRisk w dzienniku
 
 - `test_kalkulacje.WartaSaveRisk` — w dzienniku linia „odpowiedzi:” ze statusem każdego ryzyka i komunikatem WARN z odpowiedzi.

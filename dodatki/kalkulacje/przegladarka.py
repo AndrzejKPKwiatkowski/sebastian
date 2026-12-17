@@ -149,6 +149,10 @@ class Driver:
             page = self._vienna_salsa(b, page, url)
         else:
             self._login(pid, page, url)
+        if pid == "warta" and "%3F" in (page.url or "").split("#", 1)[-1].upper():   # 2.47.0: CAS zwraca „…/VIEW%3Faid=…” → stan HTTP 500
+            self.log("warta: adres po logowaniu z „%3F” — wchodzę ponownie na czysty adres kalkulacji")
+            page.goto(url, wait_until="domcontentloaded", timeout=90000)
+            self._settle(page)
         if not self._at(page, url, strict=(pid == "warta")):   # 2.45.6: po logowaniu Warta ląduje na /life/ (start) — adres z „#…” też się liczy
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             self._settle(page)
@@ -272,7 +276,7 @@ class Driver:
         page.reload(wait_until="domcontentloaded", timeout=90000)
         self._settle(page, 4000)
         url = (self.urls or {}).get(pid)
-        if pid == "warta" and url and not self._at(page, url):   # przeładowanie wyrzuciło na start — wracam do kalkulacji
+        if pid == "warta" and url and ("%3F" in (page.url or "").upper() or not self._at(page, url)):   # przeładowanie wyrzuciło na start — wracam do kalkulacji
             self.log(f"warta: po przeładowaniu strona {page.url[:80]} — wracam do kalkulacji")
             page.goto(url, wait_until="domcontentloaded", timeout=90000)
             self._settle(page, 4000)

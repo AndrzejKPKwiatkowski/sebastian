@@ -263,3 +263,81 @@ window.wpdf = async () => {
     headers: {'Accept': 'application/pdf, */*', 'X-XSRF-TOKEN': WH()['X-XSRF-TOKEN']}});
   return __pdf(r);
 };
+// ================================================================ 2.47.0 — stan serwera zamiast DOM
+// Metoda sprawdzona na żywym eAgencie 17.12.2026: GET stanu strony „variants”, akcje widżetu porównywarki zwykłym fetch,
+// wariant wybrany (chosen) ze stanu, grupy (szpital) przez saveRiskGroup, okres przez saveVariantHeader, weryfikacja i składka
+// z ponownego GET stanu. Wszystko na stronie „Konfiguracja wariantu” — bez DALEJ, wniosku i zgód; tylko liczenie i wydruk.
+// Stare funkcje DOM (wconf*, wsetR, wconfA…) zostają tylko jako martwy zapas — Sebastian ich nie wywołuje.
+const VW = 'variantsComparisonWidget-1-INSURED';
+const wsH = () => ({'Accept': 'application/json, text/plain, */*', 'Content-Type': 'application/json;charset=utf-8', 'eagent.lang': 'pl',
+  'X-XSRF-TOKEN': decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [, ''])[1])});
+const wsBase = () => '/life/api/rest/polon/page/' + __wcfg.calc + '/' + __wcfg.obj;
+window.wsState = async () => {
+  const r = await fetch(wsBase() + '/state/variants/VIEW?aid=' + __wcfg.aid, {credentials: 'include', headers: wsH()});
+  if (r.status !== 200) throw new Error('Warta: stan strony HTTP ' + r.status + ' (' + location.href.slice(0, 120) + ')');
+  return (await r.json()).state[VW];
+};
+window.wsAct = async (log, action, data) => {
+  const r = await fetch(wsBase() + '/action/variants/VIEW?aid=' + __wcfg.aid, {method: 'POST', credentials: 'include', headers: wsH(),
+    body: JSON.stringify({widgetAction: {widgetIdentifier: VW, action, data: JSON.stringify(data)}, approvalFieldAction: null})});
+  const t = await r.text();
+  if (r.status !== 200) throw new Error('Warta: ' + action + ' ' + JSON.stringify(data).slice(0, 120) + ' → HTTP ' + r.status + ': ' + t.slice(0, 200));
+  const d = JSON.parse(t);
+  const msgs = d.messages || [];
+  const errs = msgs.filter(m => /ERROR/i.test(m.type || ''));
+  log.push(action + ' ' + JSON.stringify(data).slice(0, 140) + ' → 200' + (msgs.length ? ' · ' + msgs.map(m => m.type + ': ' + m.message).join(' | ') : ''));
+  if (errs.length) throw new Error('Warta: ' + action + ' ' + JSON.stringify(data).slice(0, 100) + ' — ' + errs.map(m => m.message).join(' | '));
+  return d.state[VW];
+};
+const wsChosen = w => w.variants.find(v => v.chosen) || w.variants[w.variants.length - 1];
+// want = {years, risks: {ZU, PZR_PLUS_UNI, NW1, NW}, keepGroups: ['HOSPITAL_STAY'] gdy szpital w analizie}
+window.wsConfigure = async want => {
+  const log = [];
+  let w = await wsState();
+  for (let n = 0; n < 5 && w.variants.length > 1; n++) {
+    const extra = w.variants.find(v => !v.chosen);
+    if (!extra) break;
+    w = await wsAct(log, 'removeVariant', extra.id);
+  }
+  let v = wsChosen(w);
+  const vid = v.id.id;
+  if (want.years && v.insurancePeriodLength !== want.years) {
+    const okresy = ((v.availableInsuranceDuration || {}).periods || []).map(p => p.code);
+    if (!okresy.includes(want.years)) throw new Error('Warta: okres ' + want.years + ' lat niedostępny (są: ' + okresy.join(', ') + ')');
+    const name = (w.availableVariants || []).find(a => a.code === v.variantCode);
+    w = await wsAct(log, 'saveVariantHeader', {id: vid, variantCode: v.variantCode, variantName: (name && name.name) || 'Standard',
+                                               insurancePeriodLength: want.years});
+    v = wsChosen(w);
+  }
+  for (const g of (w.riskGroups || []).filter(g => g.riskGroupType)) {
+    const vg = (g.variantRiskGroups || []).find(x => x.variantId === vid);
+    if (vg && vg.chosen && !(want.keepGroups || []).includes(g.code))
+      w = await wsAct(log, 'saveRiskGroup', {variantId: vid, riskGroupCode: g.code, riskGroupChosen: false, riskGroupValue: vg.value,
+                                             riskGroupType: g.riskGroupType});
+  }
+  v = wsChosen(w);
+  const groupOf = {}, range = {};
+  for (const g of w.riskGroups || []) for (const r of g.risks || []) { groupOf[r.code] = g; range[r.code] = r.insuranceSumRange; }
+  for (const [k, r] of Object.entries(v.variantRisks))
+    if (r.chosen && !r.obligatory && !(k in want.risks) && !(groupOf[k] && groupOf[k].riskGroupType))
+      w = await wsAct(log, 'saveRisk', {variantId: vid, riskCode: k, chosen: false, insuranceSum: String(r.insuranceSum || '')});
+  for (const [k, sum] of Object.entries(want.risks)) {
+    const rg = range[k];
+    if (!(k in wsChosen(w).variantRisks)) throw new Error('Warta: w wariancie nie ma ryzyka ' + k);
+    if (rg && rg.min != null && (sum < rg.min || (rg.max != null && sum > rg.max)))
+      throw new Error('Warta: ' + k + ' = ' + sum + ' poza zakresem ' + rg.min + '–' + rg.max);
+    w = await wsAct(log, 'saveRisk', {variantId: vid, riskCode: k, chosen: true, insuranceSum: String(sum)});
+  }
+  w = await wsState();
+  v = wsChosen(w);
+  const bad = [];
+  for (const [k, sum] of Object.entries(want.risks)) {
+    const r = v.variantRisks[k];
+    if (!r || !r.chosen) bad.push(k + ': wyłączone');
+    else if (Number(r.insuranceSum) !== Number(sum)) bad.push(k + ': jest ' + r.insuranceSum + ', miało być ' + sum);
+  }
+  if (want.years && v.insurancePeriodLength !== want.years) bad.push('okres: jest ' + v.insurancePeriodLength + ', miało być ' + want.years);
+  if (w.variants.length !== 1) bad.push('kolumn: ' + w.variants.length);
+  return {ok: !bad.length, bad, vid, okres: v.insurancePeriodLength, czestotliwosc: w.paymentFrequencyCode, skladka: v.aggregatedPremium,
+          wlaczone: Object.entries(v.variantRisks).filter(([k, r]) => r.chosen).map(([k, r]) => k + '=' + r.insuranceSum), log};
+};
