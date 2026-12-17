@@ -287,12 +287,12 @@ class Driver:
         return page.evaluate(f"async (a) => await window.{fn}(...a)", list(args))
 
     def type_text(self, selector, text, wait_ms=3500, pid=None):
-        """2.46.3: wpisanie jak człowiek — kliknięcie, wyczyszczenie, prawdziwe naciśnięcia klawiszy i Tab (Warta ignoruje
+        """2.46.3: wpisanie jak człowiek — fokus w polu, wyczyszczenie, prawdziwe naciśnięcia klawiszy i Tab (Warta ignoruje
         wartości podstawiane skryptem). Zwraca, co stoi w polu po wyjściu z niego."""
         page = self.pages[self.pid if pid is None else pid]
         loc = page.locator(selector).first
         loc.scroll_into_view_if_needed(timeout=10000)
-        loc.click(click_count=3, timeout=10000)
+        loc.focus(timeout=10000)                       # 2.46.4: bez klikania myszą — okienko eAgenta nie zablokuje wpisywania
         loc.press("Meta+A" if sys.platform == "darwin" else "Control+A")
         loc.press("Backspace")
         loc.press_sequentially(str(text), delay=60)

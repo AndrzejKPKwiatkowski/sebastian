@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.46.4 — Warta: okienka nad polami sum
+
+- `test_kalkulacje.WartaOkienko` — okienko informacyjne zamknięte („OK”) i sumy wpisane; okienko z „Akceptuję/Zatwierdź” nie ruszone, błąd z jego treścią; wpisywanie działa mimo warstwy przykrywającej pola.
+
 ## 2.46.3 — Warta: wpisywanie klawiszami
 
 - `test_kalkulacje.WartaKlawisze.test_wpisywanie_klawiszami` — pola przyjmujące tylko prawdziwe klawisze: skrypt zawodzi, `warta_conf` ustawia wszystkie sumy.

@@ -123,6 +123,18 @@ def _warta_person(drv, st, p, log):
     return cfg, note
 
 
+def warta_okienka(drv, log=None):
+    """2.46.4: okienka eAgenta przykrywające pola sum. Informacyjne zamykam (×/OK/Zamknij), ładowanie przeczekuję; okienka,
+    które czegoś chcą (akceptacja, zgoda, zatwierdzenie…) — nie ruszam, tylko przerywam z jego treścią."""
+    r = drv.call("wmodalClear")
+    for o in r.get("okienka", []):
+        if log:
+            log(f"warta: okienko — {o[:250]}")
+    if not r.get("ok"):
+        raise RuntimeError(f"Warta pokazuje okienko, którego nie zamykam sam: „{r.get('tekst', '')[:250]}” "
+                           f"(przyciski: {', '.join(r.get('przyciski', [])) or 'brak'}). Nie podaję składki, żeby nie pokazać złej kwoty.")
+
+
 def warta_conf(drv, c, wait_ms=3500, log=None):
     """2.46.3: sumy w Warcie wpisywane prawdziwymi naciśnięciami klawiszy (skryptem Warta je ignorowała), potem kontrola tabeli.
     Dwie próby; dalej źle — błąd z tym, co stoi w polach (i jak wygląda pole), zamiast składki z szablonu."""
@@ -130,8 +142,10 @@ def warta_conf(drv, c, wait_ms=3500, log=None):
         return drv.call("wconf", c)
     bad, targets = [], []
     for _ in range(2):
+        warta_okienka(drv, log)
         targets = drv.call("wconfA", c)
         for t in targets:
+            warta_okienka(drv, log)
             if t["tag"] == "SELECT":
                 drv.call("wselect", t["label"], t["v"])
             else:
@@ -163,7 +177,7 @@ def warta(drv, st, people, log, only=None):
                 res = warta_conf(drv, {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))},
                                  int(st.get("warta_czekaj_ms", 3500)), log)
             except Exception as e:
-                if "nie przyjęła sum" not in str(e) and "nie ma do wyboru" not in str(e):
+                if not any(k in str(e) for k in ("nie przyjęła sum", "nie ma do wyboru", "Warta pokazuje okienko")):
                     raise
                 bledy.append(str(e)[:300])
                 log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} — ⚠ {str(e)[:300]}")

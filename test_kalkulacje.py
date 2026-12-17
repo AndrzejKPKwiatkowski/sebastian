@@ -937,3 +937,62 @@ class WartaKlawisze(WartaScript):
         finally:
             br.close()
             pw.stop()
+
+
+class WartaOkienko(WartaKlawisze):
+    """2.46.4 — okienko eAgenta przykrywające pola sum: informacyjne Sebastian zamyka, a takiego, które chce zgody, nie rusza."""
+
+    def _drv(self, page):
+        class Drv:
+            pages, pid = {"warta": page}, "warta"
+            type_text = PB.Driver.type_text
+
+            def call(self, fn, *a):
+                return page.evaluate(f"async (a) => await window.{fn}(...a)", list(a))
+        return Drv()
+
+    def _modal(self, page, body, buttons):
+        page.evaluate("""([body, buttons]) => {
+            const m = document.createElement('div'); m.className = 'modal fade ng-scope in';
+            m.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.4);display:block';
+            m.innerHTML = '<div class="modal-dialog"><p>' + body + '</p>' + buttons + '</div>';
+            m.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { window.klik = (window.klik || []).concat(b.innerText); if (b.dataset.zamyka) m.remove(); }));
+            document.body.appendChild(m); }""", [body, buttons])
+
+    def test_okienko_informacyjne_zamkniete_i_sumy_wpisane(self):
+        pw, br, page = self._page(self.page_html())
+        try:
+            page.evaluate(self.ANGULAR)
+            self._modal(page, "Zmieniono zawód — sprawdź warianty", '<button data-zamyka="1">OK</button>')
+            log = []
+            res = L.warta_conf(self._drv(page), {"years": 20, "life": 20000, "pz": 300000, "tu": 150000, "szpital": False}, 5, log.append)
+            self.assertTrue(res["sprawdzone"])
+            self.assertEqual(page.evaluate("window.klik"), ["OK"])
+            self.assertTrue(any("Zmieniono zawód" in x for x in log))
+        finally:
+            br.close()
+            pw.stop()
+
+    def test_okienko_ze_zgoda_nie_ruszane(self):
+        pw, br, page = self._page(self.page_html())
+        try:
+            self._modal(page, "Oświadczenie klienta", '<button data-zamyka="1">Akceptuję</button><button>Zatwierdź</button>')
+            with self.assertRaises(RuntimeError) as e:
+                L.warta_conf(self._drv(page), {"years": 20, "life": 20000, "pz": 300000, "tu": 150000, "szpital": False}, 5)
+            self.assertIn("Warta pokazuje okienko", str(e.exception))
+            self.assertIn("Oświadczenie klienta", str(e.exception))
+            self.assertIsNone(page.evaluate("window.klik"))
+        finally:
+            br.close()
+            pw.stop()
+
+    def test_wpisywanie_mimo_przykrycia(self):
+        pw, br, page = self._page(self.page_html())
+        try:                                                    # przykrywa, ale nie jest okienkiem — wpisywanie bez myszy i tak działa
+            page.evaluate("""() => { const d = document.createElement('div');
+                d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d); }""")
+            page.evaluate("() => document.querySelector('td:nth-child(3) input[type=text]').setAttribute('data-seb', 'x')")
+            self.assertEqual(PB.Driver.type_text(self._drv(page), '[data-seb="x"]', "12345", 5), "12345")
+        finally:
+            br.close()
+            pw.stop()
