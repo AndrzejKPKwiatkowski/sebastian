@@ -996,3 +996,82 @@ class WartaOkienko(WartaKlawisze):
         finally:
             br.close()
             pw.stop()
+
+
+class WartaSaveRisk(WartaScript):
+    """2.46.5 — dwie kolumny wariantów: zostaje jedna (krzyżyk), sumy idą zapytaniem saveRisk jak ze strony, potem weryfikacja."""
+
+    RISKS = [("Śmierć ubezpieczonego", "ZU", True, 10000), ("Śmierć ubezpieczonego w wyniku wypadku", "ZNW", True, 10000),
+             (WartaScript.PZR, "PZR_A_UNI", True, 60000), (WartaScript.TU, "NW1", True, 50000),
+             ("Leczenie specjalistyczne ubezpieczonego", "LSP_UNI", True, 10000), (WartaScript.POW, "NW", False, 0)]
+
+    def html(self, state, cols):
+        def col(vid, code, on, val):
+            return (f'<td><checkbox><input type="checkbox" id="{vid}-{code}-CHECKBOX" {"checked" if on else ""}>'
+                    f'<label class="checkradio-label"></label></checkbox><input type="text" value="{val}" {"" if on else "disabled"}></td>')
+        rows = "".join(f"<tr><td>{n}</td>" + "".join(col(v, k, *state[v][k]) for v in cols) + "</tr>" for n, k, _, _ in self.RISKS)
+        x = '<span ng-click="ctrl.removeVariant(variant)" onclick="window.usun()">×</span>' if len(cols) > 1 else ""
+        return (f"<html><body><div>Porównywarka Wariantów - Ubezpieczony {'1 185,02 zł 2 ' if len(cols) > 1 else '2 '}"
+                f"{state['cena']} zł mies</div>{x}<table><tr><td>Okres ubezpieczenia umowy podstawowej</td>"
+                + "".join('<td><select><option value="number:15">15</option><option value="number:20" '
+                          + ('selected' if state['okres'] == 20 else '') + '>20</option></select></td>' for _ in cols)
+                + "</tr>" + rows + "</table></body></html>")
+
+    def test_jedna_kolumna_i_saverisk(self):
+        pw, br, page = self._page("<html></html>")
+        try:
+            state = {v: {k: (on, val) for _, k, on, val in self.RISKS} for v in ("111", "222")}
+            state.update(cena="185,02", okres=15)
+            cols, sent = ["111", "222"], []
+
+            def handle(route):
+                body = json.loads(route.request.post_data)["widgetAction"]
+                d = json.loads(body["data"])
+                sent.append((body["action"], d))
+                if body["action"] == "saveRisk":
+                    state["222"][d["riskCode"]] = (d["chosen"], int(d["insuranceSum"] or 0) if d["chosen"] else state["222"][d["riskCode"]][1])
+                    state["cena"] = "261,06"
+                route.fulfill(status=200, body='{"messages":[{"type":"WARN","text":"podpowiedź"}]}')
+            page.route("**/action/variants/VIEW*", handle)
+
+            def render():
+                page.set_content(self.html(state, cols))
+                page.add_script_tag(content=PB.script("warta"))
+                page.evaluate("cfg => { window.__wcfg = cfg; }", {"page": "/life/api/rest/polon/page/1/2/action/variants/VIEW?aid=3", "wait": 5})
+                page.evaluate("() => { window.usun = () => { document.querySelectorAll('tr').forEach(r => r.cells[1].remove());"
+                              " document.querySelector('[ng-click]').remove(); }; }")
+            page.route("https://eagent.warta.pl/life/", lambda r: r.fulfill(status=200, content_type="text/html", body="<html></html>"))
+            page.goto("https://eagent.warta.pl/life/")
+            render()
+            page.evaluate("() => { window.usun0 = window.usun; window.usun = () => { window.usun0(); window.zostala = true; }; }")
+
+            class Drv:
+                pages, pid = {"warta": page}, "warta"
+                type_text = PB.Driver.type_text
+
+                def call(self, fn, *a):
+                    return page.evaluate(f"async (a) => await window.{fn}(...a)", list(a))
+
+                def reload(self):
+                    if page.evaluate("() => !!window.zostala"):
+                        cols[:] = ["222"]
+                    render()
+
+                def setvar(self, n, v):
+                    page.evaluate("([n, v]) => { window[n] = v; }", [n, v])
+            log = []
+            res = L.warta_conf(Drv(), {"years": 15, "life": 20000, "pz": 180000, "tu": 150000, "szpital": False}, 5, log.append)
+            self.assertTrue(res["sprawdzone"])
+            self.assertEqual(cols, ["222"])
+            saved = {d["riskCode"]: (d["chosen"], d["insuranceSum"]) for a, d in sent if a == "saveRisk"}
+            self.assertEqual(saved, {"ZU": (True, "20000"), "PZR_A_UNI": (True, "180000"), "NW1": (True, "100000"),
+                                     "NW": (True, "50000"), "ZNW": (False, "10000"), "LSP_UNI": (False, "10000")})
+            self.assertTrue(all(d["variantId"] == 222 for a, d in sent))
+            self.assertEqual(L.warta_price(res)[0], 261.06)
+        finally:
+            br.close()
+            pw.stop()
+
+    def test_jedna_kolumna_cena(self):
+        self.assertEqual(L.warta_variants("Ubezpieczony 2 1 261,06 zł mies"), [1261.06])
+        self.assertEqual(L.warta_variants("Ubezpieczony 1 78,26 zł 2 148,82 zł mies"), [78.26, 148.82])

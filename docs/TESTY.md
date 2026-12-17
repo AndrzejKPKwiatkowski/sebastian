@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.46.5 — Warta: saveRisk i jedna kolumna
+
+- `test_kalkulacje.WartaSaveRisk.test_jedna_kolumna_i_saverisk` — dwie kolumny → zostaje jedna; saveRisk: ZU 20000, PZR_A_UNI 180000, NW1 100000, NW 50000, ZNW i LSP_UNI wyłączone, wszystko dla wariantu 222; składka 261,06 po przeładowaniu.
+- `test_jedna_kolumna_cena` — cena z porównywarki z jedną kolumną.
+
 ## 2.46.4 — Warta: okienka nad polami sum
 
 - `test_kalkulacje.WartaOkienko` — okienko informacyjne zamknięte („OK”) i sumy wpisane; okienko z „Akceptuję/Zatwierdź” nie ruszone, błąd z jego treścią; wpisywanie działa mimo warstwy przykrywającej pola.
