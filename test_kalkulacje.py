@@ -1072,6 +1072,7 @@ class WartaSaveRisk(WartaScript):
                                      "NW": (True, "50000"), "ZNW": (False, "10000"), "LSP_UNI": (False, "10000")})
             self.assertTrue(all(d["variantId"] == 222 for a, d in sent))
             self.assertEqual(L.warta_price(res)[0], 261.06)
+            self.assertTrue(any("odpowiedzi:" in x and "WARN podpowiedź" in x and "PZR_A_UNI: 200" in x for x in log), log)   # 2.46.8
         finally:
             br.close()
             pw.stop()
