@@ -992,7 +992,8 @@ class WartaStan(unittest.TestCase):
                 r["chosen"] = d["chosen"]
                 if d["chosen"]:
                     r["insuranceSum"] = int(d["insuranceSum"])
-                msgs = [{"type": "WARN", "message": "podpowiedź"}]
+                msgs = [{"type": "WARN", "message": "podpowiedź"}] + ([{"type": "ERROR", "message": "Niepoprawna wartość", "field": "X"}]
+                                                                       if getattr(self, "_err_all", False) else [])
             for v in w["variants"]:
                 v["aggregatedPremium"] = premium(v)
             route.fulfill(status=200, content_type="application/json", body=json.dumps({"state": {self.VW: w}, "messages": msgs}))
@@ -1020,6 +1021,15 @@ class WartaStan(unittest.TestCase):
             pw.stop()
 
     C = {"years": 10, "life": 300000, "pz": 150000, "tu": 150000, "szpital": False}
+
+    def test_error_w_kazdej_odpowiedzi_nie_zatrzymuje(self):
+        self._err_all = True                                   # stary szablon: ERROR doklejany do każdej odpowiedzi (17.12)
+        try:
+            res, acts, log = self._run(self._w(two=False, okres=10), dict(self.C))
+        finally:
+            self._err_all = False
+        self.assertTrue(res["sprawdzone"], res)
+        self.assertTrue(any("⚠ ERROR po saveRisk" in x and '"field": "X"' in x.replace('":"', '": "') for x in log), log)
 
     def test_index_rowny_id_i_nieudane_usuwanie(self):
         w = self._w(chosen_first=False)                       # wybrany wariant 2, do usunięcia 1 z index = id (stary szablon)

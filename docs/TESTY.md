@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.47.2 — Warta: ERROR w każdej odpowiedzi
+
+- `test_kalkulacje.WartaStan.test_error_w_kazdej_odpowiedzi_nie_zatrzymuje` — ERROR doklejany do każdej odpowiedzi: sumy ustawione, kontrola zgodna, pełny komunikat w dzienniku.
+
 ## 2.47.1 — Warta: numer kolumny przy usuwaniu wariantu
 
 - `test_kalkulacje.WartaStan.test_index_rowny_id_i_nieudane_usuwanie` — stan z index = id → removeVariant z index 1; odrzucone usunięcie → liczenie na wariancie wybranym z ostrzeżeniem.
