@@ -286,7 +286,11 @@ window.wsAct = async (log, action, data) => {
   const msgs = d.messages || [];
   const errs = msgs.filter(m => /ERROR/i.test(m.type || ''));
   log.push(action + ' ' + JSON.stringify(data).slice(0, 140) + ' → 200' + (msgs.length ? ' · ' + msgs.map(m => m.type + ': ' + m.message).join(' | ') : ''));
-  if (errs.length) throw new Error('Warta: ' + action + ' ' + JSON.stringify(data).slice(0, 100) + ' — ' + errs.map(m => m.message).join(' | '));
+  // 2.47.2: stary szablon dokleja „ERROR Niepoprawna wartość” do KAŻDEJ odpowiedzi (też gdy zmianę przyjmuje — 2.46.8 widział
+  // nasze sumy w odpowiedzi), więc ERROR nie zatrzymuje liczenia. Do dziennika pełny komunikat (którego pola dotyczy);
+  // o składce decyduje końcowa kontrola stanu z serwera.
+  for (const m of errs) log.push('⚠ ERROR po ' + action + ': ' + JSON.stringify(m).slice(0, 400));
+  if (!d.state || !d.state[VW]) throw new Error('Warta: ' + action + ' — odpowiedź bez stanu porównywarki');
   return d.state[VW];
 };
 const wsChosen = w => w.variants.find(v => v.chosen) || w.variants[w.variants.length - 1];
@@ -304,9 +308,12 @@ window.wsConfigure = async want => {
     const extra = w.variants[pos];
     const lab = Number(extra.id.label);
     const idx = Number.isInteger(lab) && lab >= 1 && lab <= w.variants.length + 5 ? lab : pos + 1;
+    const przed = w.variants.length;
     try { w = await wsAct(log, 'removeVariant', {id: extra.id.id, label: String(extra.id.label), index: idx}); }
     catch (e) { log.push('⚠ nie usunąłem wariantu ' + extra.id.id + ' (' + String(e.message || e).slice(0, 160) + ') — liczę na wariancie wybranym');
                 kolumnyOk = false; w = await wsState(); break; }
+    if (w.variants.length >= przed) { log.push('⚠ nie usunąłem wariantu ' + extra.id.id + ' (Warta go zostawiła) — liczę na wariancie wybranym');
+                                      kolumnyOk = false; break; }
   }
   let v = wsChosen(w);
   const vid = v.id.id;
@@ -347,6 +354,7 @@ window.wsConfigure = async want => {
   }
   if (want.years && v.insurancePeriodLength !== want.years) bad.push('okres: jest ' + v.insurancePeriodLength + ', miało być ' + want.years);
   if (w.variants.length !== 1 && kolumnyOk) bad.push('kolumn: ' + w.variants.length);
+  if (!(Number(v.aggregatedPremium) > 0)) bad.push('brak składki wariantu w stanie Warty (' + v.aggregatedPremium + ')');
   return {ok: !bad.length, bad, vid, okres: v.insurancePeriodLength, czestotliwosc: w.paymentFrequencyCode, skladka: v.aggregatedPremium,
           wlaczone: Object.entries(v.variantRisks).filter(([k, r]) => r.chosen).map(([k, r]) => k + '=' + r.insuranceSum), log};
 };
