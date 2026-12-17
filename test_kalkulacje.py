@@ -908,175 +908,160 @@ class WartaNiePrzyjela(unittest.TestCase):
         self.assertIn("żaden układ sum się nie ustawił", str(e.exception))
 
 
-class WartaKlawisze(WartaScript):
-    """2.46.3 — pola, które przyjmują tylko prawdziwe naciśnięcia klawiszy (jak eAgent): skrypt nie wystarcza, warta_conf tak."""
+class WartaStan(unittest.TestCase):
+    """2.47.0 — konfiguracja Warty przez stan serwera (atrapa JSON stanu i akcji widżetu, jak na żywym eAgencie 17.12)."""
 
-    ANGULAR = """() => { document.querySelectorAll('td:nth-child(3) input[type=text]').forEach(i => {
-        let typed = false, old = i.value;
-        i.addEventListener('focus', () => { typed = false; old = i.value; });
-        i.addEventListener('keydown', () => { typed = true; });
-        i.addEventListener('blur', () => { if (!typed) i.value = old; }); }); }"""
+    VW = "variantsComparisonWidget-1-INSURED"
 
-    def test_wpisywanie_klawiszami(self):
-        pw, br, page = self._page(self.page_html())
+    def _w(self, two=True, chosen_first=True, okres=15, hospital=True, pza=True, freq="miesięczna"):
+        def var(vid, label, idx, chosen):
+            risks = {"ZU": {"chosen": True, "obligatory": True, "insuranceSum": 10000},
+                     "ZNW": {"chosen": True, "obligatory": False, "insuranceSum": 10000},
+                     "PZR_A_UNI": {"chosen": pza, "obligatory": False, "insuranceSum": 60000},
+                     "PZ_A_UNI": {"chosen": False, "obligatory": False, "insuranceSum": 0},
+                     "PZR_PLUS_UNI": {"chosen": False, "obligatory": False, "insuranceSum": 0},
+                     "NW1": {"chosen": True, "obligatory": False, "insuranceSum": 50000},
+                     "NW": {"chosen": True, "obligatory": False, "insuranceSum": 20000},
+                     "LSP_UNI": {"chosen": True, "obligatory": False, "insuranceSum": 10000},
+                     "DSS_1": {"chosen": hospital, "obligatory": False, "insuranceSum": 100}}
+            return {"id": {"id": vid, "label": label, "index": idx}, "chosen": chosen, "insurancePeriodLength": okres,
+                    "availableInsuranceDuration": {"periods": [{"code": y} for y in (10, 15, 20, 25)]}, "variantCode": "STANDARD",
+                    "aggregatedPremium": 185.02, "variantRisks": risks}
+        vs = [var(101, "1", 1, chosen_first)] + ([var(102, "2", 2, not chosen_first)] if two else [])
+        rng = lambda a, b: {"min": a, "max": b}  # noqa: E731
+        return {"variants": vs, "paymentFrequencyCode": freq, "availableVariants": [{"code": "STANDARD", "name": "Standard"}],
+                "riskGroups": [{"code": "BASE", "riskGroupType": None, "variantRiskGroups": [],
+                                "risks": [{"code": "ZU", "insuranceSumRange": rng(500, 2000000)},
+                                          {"code": "PZR_PLUS_UNI", "insuranceSumRange": rng(10000, 1000000)},
+                                          {"code": "PZR_A_UNI", "insuranceSumRange": rng(10000, 1000000)},
+                                          {"code": "NW1", "insuranceSumRange": rng(10000, 100000)},
+                                          {"code": "NW", "insuranceSumRange": rng(10000, 500000)},
+                                          {"code": "ZNW", "insuranceSumRange": rng(10000, 500000)},
+                                          {"code": "LSP_UNI", "insuranceSumRange": rng(5000, 50000)}]},
+                               {"code": "HOSPITAL_STAY", "riskGroupType": "DAILY_PAYMENT",
+                                "variantRiskGroups": [{"variantId": v["id"]["id"], "chosen": hospital, "value": 100} for v in vs],
+                                "risks": [{"code": "DSS_1", "insuranceSumRange": rng(50, 300)}]}]}
+
+    def _run(self, w, c):
         try:
-            page.evaluate(self.ANGULAR)
-            with self.assertRaises(Exception):                                     # sam skrypt — Warta „nie przyjmuje”
-                page.evaluate("async () => await window.wconf({years: 20, life: 20000, pz: 300000, tu: 150000, szpital: false})")
-
-            class Drv:
-                pages, pid = {"warta": page}, "warta"
-                type_text = PB.Driver.type_text
-
-                def call(self, fn, *a):
-                    return page.evaluate(f"async (a) => await window.{fn}(...a)", list(a))
-            res = L.warta_conf(Drv(), {"years": 20, "life": 20000, "pz": 300000, "tu": 150000, "szpital": False}, 5)
-            on = {r["nazwa"]: r["wartosc"] for r in res["wiersze"] if r["wl"] or r["nazwa"] == "Śmierć ubezpieczonego"}
-            self.assertEqual((on["Śmierć ubezpieczonego"], on[self.PZR], on[self.TU], on[self.POW[:80]]), ("20000", "300000", "100000", "50000"))
-            self.assertTrue(res["sprawdzone"])
-        finally:
-            br.close()
-            pw.stop()
-
-
-class WartaOkienko(WartaKlawisze):
-    """2.46.4 — okienko eAgenta przykrywające pola sum: informacyjne Sebastian zamyka, a takiego, które chce zgody, nie rusza."""
-
-    def _drv(self, page):
-        class Drv:
-            pages, pid = {"warta": page}, "warta"
-            type_text = PB.Driver.type_text
-
-            def call(self, fn, *a):
-                return page.evaluate(f"async (a) => await window.{fn}(...a)", list(a))
-        return Drv()
-
-    def _modal(self, page, body, buttons):
-        page.evaluate("""([body, buttons]) => {
-            const m = document.createElement('div'); m.className = 'modal fade ng-scope in';
-            m.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.4);display:block';
-            m.innerHTML = '<div class="modal-dialog"><p>' + body + '</p>' + buttons + '</div>';
-            m.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { window.klik = (window.klik || []).concat(b.innerText); if (b.dataset.zamyka) m.remove(); }));
-            document.body.appendChild(m); }""", [body, buttons])
-
-    def test_okienko_informacyjne_zamkniete_i_sumy_wpisane(self):
-        pw, br, page = self._page(self.page_html())
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
         try:
-            page.evaluate(self.ANGULAR)
-            self._modal(page, "Zmieniono zawód — sprawdź warianty", '<button data-zamyka="1">OK</button>')
-            log = []
-            res = L.warta_conf(self._drv(page), {"years": 20, "life": 20000, "pz": 300000, "tu": 150000, "szpital": False}, 5, log.append)
-            self.assertTrue(res["sprawdzone"])
-            self.assertEqual(page.evaluate("window.klik"), ["OK"])
-            self.assertTrue(any("Zmieniono zawód" in x for x in log))
-        finally:
-            br.close()
-            pw.stop()
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        acts = []
 
-    def test_okienko_ze_zgoda_nie_ruszane(self):
-        pw, br, page = self._page(self.page_html())
+        def premium(v):
+            r = v["variantRisks"]
+            return round(sum(x["insuranceSum"] / 1000 * 0.5 for x in r.values() if x["chosen"]) + v["insurancePeriodLength"], 2)
+
+        def handle(route):
+            req = route.request
+            if "/state/variants/VIEW" in req.url:
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"state": {self.VW: w}}))
+            body = json.loads(req.post_data)["widgetAction"]
+            a, d = body["action"], json.loads(body["data"])
+            acts.append((a, d))
+            msgs = []
+            if a == "removeVariant":
+                w["variants"] = [v for v in w["variants"] if v["id"] != d]
+            elif a == "saveVariantHeader":
+                next(v for v in w["variants"] if v["id"]["id"] == d["id"])["insurancePeriodLength"] = d["insurancePeriodLength"]
+            elif a == "saveRiskGroup":
+                g = next(g for g in w["riskGroups"] if g["code"] == d["riskGroupCode"])
+                for vg in g["variantRiskGroups"]:
+                    if vg["variantId"] == d["variantId"]:
+                        vg["chosen"] = d["riskGroupChosen"]
+                for r in g["risks"]:
+                    next(v for v in w["variants"] if v["id"]["id"] == d["variantId"])["variantRisks"][r["code"]]["chosen"] = d["riskGroupChosen"]
+            elif a == "saveRisk":
+                if d["riskCode"] == "DSS_1":
+                    return route.fulfill(status=500, body="Błąd wewnętrzny aplikacji")
+                v = next(v for v in w["variants"] if v["id"]["id"] == d["variantId"])
+                r = v["variantRisks"][d["riskCode"]]
+                r["chosen"] = d["chosen"]
+                if d["chosen"]:
+                    r["insuranceSum"] = int(d["insuranceSum"])
+                msgs = [{"type": "WARN", "message": "podpowiedź"}]
+            for v in w["variants"]:
+                v["aggregatedPremium"] = premium(v)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"state": {self.VW: w}, "messages": msgs}))
         try:
-            self._modal(page, "Oświadczenie klienta", '<button data-zamyka="1">Akceptuję</button><button>Zatwierdź</button>')
-            with self.assertRaises(RuntimeError) as e:
-                L.warta_conf(self._drv(page), {"years": 20, "life": 20000, "pz": 300000, "tu": 150000, "szpital": False}, 5)
-            self.assertIn("Warta pokazuje okienko", str(e.exception))
-            self.assertIn("Oświadczenie klienta", str(e.exception))
-            self.assertIsNone(page.evaluate("window.klik"))
-        finally:
-            br.close()
-            pw.stop()
-
-    def test_wpisywanie_mimo_przykrycia(self):
-        pw, br, page = self._page(self.page_html())
-        try:                                                    # przykrywa, ale nie jest okienkiem — wpisywanie bez myszy i tak działa
-            page.evaluate("""() => { const d = document.createElement('div');
-                d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d); }""")
-            page.evaluate("() => document.querySelector('td:nth-child(3) input[type=text]').setAttribute('data-seb', 'x')")
-            self.assertEqual(PB.Driver.type_text(self._drv(page), '[data-seb="x"]', "12345", 5), "12345")
-        finally:
-            br.close()
-            pw.stop()
-
-
-class WartaSaveRisk(WartaScript):
-    """2.46.5/2.46.6 — dwie kolumny wariantów: sumy idą zapytaniem saveRisk do wariantu z ostatniej kolumny, bez usuwania kolumn."""
-
-    RISKS = [("Śmierć ubezpieczonego", "ZU", True, 10000), ("Śmierć ubezpieczonego w wyniku wypadku", "ZNW", True, 10000),
-             (WartaScript.PZR, "PZR_A_UNI", True, 60000), (WartaScript.TU, "NW1", True, 50000),
-             ("Leczenie specjalistyczne ubezpieczonego", "LSP_UNI", True, 10000), (WartaScript.POW, "NW", False, 0)]
-
-    def html(self, state, cols):
-        def col(vid, code, on, val):
-            inp = f'<input type="text" id="{vid}-{code}-INPUT" value="{val}" {"" if on else "disabled"}>'
-            if code == "ZU":                                    # 2.46.7: śmierć obowiązkowa — bez checkboxa (jak w eAgencie)
-                return f"<td>{inp}</td>"
-            return (f'<td><checkbox><input type="checkbox" id="{vid}-{code}-CHECKBOX" {"checked" if on else ""}>'
-                    f'<label class="checkradio-label"></label></checkbox>{inp}</td>')
-        rows = "".join(f"<tr><td>{n}</td>" + "".join(col(v, k, *state[v][k]) for v in cols) + "</tr>" for n, k, _, _ in self.RISKS)
-        x = '<span ng-click="ctrl.removeVariant(variant)" onclick="window.usun()">×</span>' if len(cols) > 1 else ""
-        return (f"<html><body><div>Porównywarka Wariantów - Ubezpieczony {'1 185,02 zł 2 ' if len(cols) > 1 else '2 '}"
-                f"{state['cena']} zł mies</div>{x}<table><tr><td>Okres ubezpieczenia umowy podstawowej</td>"
-                + "".join('<td><select><option value="number:15">15</option><option value="number:20" '
-                          + ('selected' if state['okres'] == 20 else '') + '>20</option></select></td>' for _ in cols)
-                + "</tr>" + rows + "</table></body></html>")
-
-    def test_jedna_kolumna_i_saverisk(self):
-        pw, br, page = self._page("<html></html>")
-        try:
-            state = {v: {k: (on, val) for _, k, on, val in self.RISKS} for v in ("111", "222")}
-            state.update(cena="185,02", okres=15)
-            cols, sent = ["111", "222"], []
-
-            def handle(route):
-                body = json.loads(route.request.post_data)["widgetAction"]
-                d = json.loads(body["data"])
-                sent.append((body["action"], d))
-                if body["action"] == "saveRisk":
-                    state["222"][d["riskCode"]] = (d["chosen"], int(d["insuranceSum"] or 0) if d["chosen"] else state["222"][d["riskCode"]][1])
-                    state["cena"] = "261,06"
-                route.fulfill(status=200, body='{"messages":[{"type":"WARN","text":"podpowiedź"}]}')
-            page.route("**/action/variants/VIEW*", handle)
-
-            def render():
-                page.set_content(self.html(state, cols))
-                page.add_script_tag(content=PB.script("warta"))
-                page.evaluate("cfg => { window.__wcfg = cfg; }", {"page": "/life/api/rest/polon/page/1/2/action/variants/VIEW?aid=3", "wait": 5})
-                page.evaluate("() => { window.usun = () => { document.querySelectorAll('tr').forEach(r => r.cells[1].remove());"
-                              " document.querySelector('[ng-click]').remove(); }; }")
+            page = br.new_page()
+            page.route("**/life/api/rest/polon/page/**", handle)
             page.route("https://eagent.warta.pl/life/", lambda r: r.fulfill(status=200, content_type="text/html", body="<html></html>"))
             page.goto("https://eagent.warta.pl/life/")
-            render()
-            page.evaluate("() => { window.usun0 = window.usun; window.usun = () => { window.usun0(); window.zostala = true; }; }")
+            page.add_script_tag(content=PB.script("warta"))
+            page.evaluate("cfg => { window.__wcfg = cfg; }", {"calc": "1", "obj": "2", "aid": "3", "page": "/life/api/rest/polon/page/1/2/action/variants/VIEW?aid=3"})
 
             class Drv:
-                pages, pid = {"warta": page}, "warta"
-                type_text = PB.Driver.type_text
+                type_text = True
 
                 def call(self, fn, *a):
                     return page.evaluate(f"async (a) => await window.{fn}(...a)", list(a))
-
-                def reload(self):
-                    if page.evaluate("() => !!window.zostala"):
-                        cols[:] = ["222"]
-                    render()
-
-                def setvar(self, n, v):
-                    page.evaluate("([n, v]) => { window[n] = v; }", [n, v])
             log = []
-            res = L.warta_conf(Drv(), {"years": 15, "life": 20000, "pz": 180000, "tu": 150000, "szpital": False}, 5, log.append)
-            self.assertTrue(res["sprawdzone"])
-            self.assertEqual(cols, ["111", "222"])                                    # 2.46.6: szablon bez zmian
-            self.assertFalse([a for a, d in sent if a == "removeVariant"])
-            saved = {d["riskCode"]: (d["chosen"], d["insuranceSum"]) for a, d in sent if a == "saveRisk"}
-            self.assertEqual(saved, {"ZU": (True, "20000"), "PZR_A_UNI": (True, "180000"), "NW1": (True, "100000"),
-                                     "NW": (True, "50000"), "ZNW": (False, "10000"), "LSP_UNI": (False, "10000")})
-            self.assertTrue(all(d["variantId"] == 222 for a, d in sent))
-            self.assertEqual(L.warta_price(res)[0], 261.06)
-            self.assertTrue(any("odpowiedzi:" in x and "WARN podpowiedź" in x and "PZR_A_UNI: 200" in x for x in log), log)   # 2.46.8
+            try:
+                res = L.warta_conf(Drv(), c, 5, log.append)
+            except Exception as e:
+                res = e
+            return res, acts, log
         finally:
             br.close()
             pw.stop()
 
-    def test_jedna_kolumna_cena(self):
+    C = {"years": 10, "life": 300000, "pz": 150000, "tu": 150000, "szpital": False}
+
+    def test_dwie_kolumny_wybrana_pierwsza_szpital_okres_katalog_otwarty(self):
+        w = self._w()
+        res, acts, log = self._run(w, dict(self.C))
+        self.assertTrue(res["sprawdzone"], res)
+        self.assertEqual(acts[0], ("removeVariant", {"id": 102, "label": "2", "index": 2}))     # niewybrana kolumna 2, id ze stanu
+        self.assertIn(("saveVariantHeader", {"id": 101, "variantCode": "STANDARD", "variantName": "Standard", "insurancePeriodLength": 10}), acts)
+        self.assertIn(("saveRiskGroup", {"variantId": 101, "riskGroupCode": "HOSPITAL_STAY", "riskGroupChosen": False,
+                                         "riskGroupValue": 100, "riskGroupType": "DAILY_PAYMENT"}), acts)
+        self.assertFalse([d for a, d in acts if a == "saveRisk" and d["riskCode"] == "DSS_1"])  # grupa nie przez saveRisk
+        off = {d["riskCode"] for a, d in acts if a == "saveRisk" and not d["chosen"]}
+        self.assertEqual(off, {"ZNW", "PZR_A_UNI", "LSP_UNI"})
+        on = {r["nazwa"]: r["wartosc"] for r in res["wiersze"]}
+        self.assertEqual(on, {"ZU": "300000", "PZR_PLUS_UNI": "150000", "NW1": "100000", "NW": "50000"})
+        self.assertTrue(any("PZR_A_UNI" in x and '"chosen":false' in x for x in log))
+        self.assertEqual(len(w["variants"]), 1)
+        self.assertEqual(res["mies"], round(w["variants"][0]["aggregatedPremium"], 2))
+
+    def test_szablon_z_pzr_a_tylko_katalog_otwarty(self):
+        res, acts, log = self._run(self._w(two=False, okres=10, hospital=False), {**self.C, "tu": 50000})
+        on = {r["nazwa"]: r["wartosc"] for r in res["wiersze"]}
+        self.assertNotIn("PZR_A_UNI", on)
+        self.assertEqual(on.get("PZR_PLUS_UNI"), "150000")
+        self.assertNotIn("NW", on)                                     # tu ≤ 100 000 → NW wyłączone
+        self.assertFalse([a for a, d in acts if a in ("removeVariant", "saveVariantHeader", "saveRiskGroup")])
+
+    def test_szpital_w_analizie_zostaje(self):
+        res, acts, log = self._run(self._w(two=False, okres=10), {**self.C, "szpital": True})
+        self.assertFalse([a for a, d in acts if a == "saveRiskGroup"])
+        self.assertTrue(res["sprawdzone"])
+
+    def test_suma_poza_zakresem_blad(self):
+        res, acts, log = self._run(self._w(two=False, okres=10), {**self.C, "pz": 2000000})
+        self.assertIsInstance(res, Exception)
+        self.assertIn("poza zakresem", str(res))
+
+    def test_skladka_kwartalna_dzielnik(self):
+        w = self._w(two=False, okres=10, freq="kwartalna")
+        res, acts, log = self._run(w, dict(self.C))
+        self.assertEqual(res["dzielnik"], 3)
+        self.assertEqual(res["mies"], round(w["variants"][0]["aggregatedPremium"] / 3, 2))
+
+    def test_plan_i_czestotliwosc(self):
+        log = []
+        self.assertEqual(L.warta_plan({"years": 20, "life": 20000, "pz": 0, "tu": 105000}, log.append)["risks"],
+                         {"ZU": 20000, "NW1": 100000, "NW": 10000})
+        self.assertTrue(log)
+        self.assertEqual([L.freq_div(x) for x in ("miesięczna", "kwartalna", "półroczna", "roczna")], [1, 3, 6, 12])
         self.assertEqual(L.warta_variants("Ubezpieczony 2 1 261,06 zł mies"), [1261.06])
-        self.assertEqual(L.warta_variants("Ubezpieczony 1 78,26 zł 2 148,82 zł mies"), [78.26, 148.82])

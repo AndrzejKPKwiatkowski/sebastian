@@ -94,7 +94,7 @@ def _warta_cfg(drv, st):
         raise PB.PortalError("Warta: nie rozpoznałem kalkulacji-szablonu. Otwórz w Ustawieniach portali adres strony „Konfiguracja wariantu” "
                              "zapisanej kalkulacji Warta Ochrona.")
     return {"page": f"/life/api/rest/polon/page/{cap['calc']}/{cap['pageid']}/action/variants/VIEW?aid={cap['aid']}",
-            "calc": cap["calc"], "aid": cap["aid"], "wait": int(st.get("warta_czekaj_ms", 3500))}
+            "calc": cap["calc"], "obj": cap["pageid"], "aid": cap["aid"], "wait": int(st.get("warta_czekaj_ms", 3500))}
 
 
 def _warta_person(drv, st, p, log):
@@ -126,50 +126,6 @@ def _warta_person(drv, st, p, log):
     return cfg, note
 
 
-class _NoApi(Exception):
-    """Ścieżka saveRisk nie zadziałała — próbuję klawiaturą."""
-
-
-def _warta_fresh(drv, cfg):
-    drv.reload()
-    drv.setvar("__wcfg", cfg)
-
-
-def _okres_bad(res, years):
-    okres = next((r for r in res.get("wiersze") or [] if r.get("nazwa", "").startswith("Okres")), None)
-    if okres and re.sub(r"\D", "", okres.get("wartosc") or "") not in ("", str(years)):
-        return [f"Okres ubezpieczenia: jest „{okres.get('wartosc')}”, miało być {years} lat"]
-    return []
-
-
-def warta_api(drv, c, log=None):
-    """2.46.5 (diagnoza z przeglądarki 17.12): w kalkulacji są dwie kolumny wariantów, a pole sumy jest zablokowane, dopóki ryzyko
-    nie jest zaznaczone. Sumy i zaznaczenia wysyłam tym samym zapytaniem co strona (saveRisk) do wariantu z ostatniej kolumny
-    (2.46.6: bez usuwania kolumn — removeVariant dawał HTTP 500), przeładowuję i sprawdzam tabelę. Nic poza „Konfiguracją wariantu”."""
-    cfg = drv.call("wcfgGet")
-    try:
-        warta_okienka(drv, log)
-        one = drv.call("wvid")
-        sent = drv.call("wconfAPI", c, one["vid"])
-    except Exception as e:
-        if "nie przyjęła" in str(e) or "nie ma ryzyka" in str(e) or "okienko" in str(e):
-            raise
-        if log:
-            log(f"warta: zapytanie saveRisk się nie udało ({str(e)[:200]}) — próbuję klawiaturą")
-        raise _NoApi() from e
-    if log:                                                     # 2.46.8: co Warta odpowiedziała — do dziennika
-        log(f"warta: wariant {sent.get('vid')} ({sent.get('sposob')}, {str(sent.get('adres', ''))[:90]}) — odpowiedzi: "
-            + " · ".join(sent.get("odpowiedzi", []))[:900])
-    _warta_fresh(drv, cfg)
-    res = drv.call("wresult", c)
-    bad = (res.pop("bad", None) or []) + _okres_bad(res, c["years"])
-    if bad:
-        raise RuntimeError(f"Warta nie przyjęła sum (życie {c['life']}, choroby {c['pz']}, uszczerbek {c['tu']}): " + " · ".join(bad)
-                           + ". Nie podaję składki, żeby nie pokazać złej kwoty.")
-    res["sprawdzone"] = True
-    return res
-
-
 def warta_okienka(drv, log=None):
     """2.46.4: okienka eAgenta przykrywające pola sum. Informacyjne zamykam (×/OK/Zamknij), ładowanie przeczekuję; okienka,
     które czegoś chcą (akceptacja, zgoda, zatwierdzenie…) — nie ruszam, tylko przerywam z jego treścią."""
@@ -182,33 +138,56 @@ def warta_okienka(drv, log=None):
                            f"(przyciski: {', '.join(r.get('przyciski', [])) or 'brak'}). Nie podaję składki, żeby nie pokazać złej kwoty.")
 
 
+WARTA_PZ = "PZR_PLUS_UNI"          # 2.47.0 (decyzja Agi): poważne zachorowanie ZAWSZE w katalogu otwartym (10 000–1 000 000 zł)
+NW_MIN = 10000
+
+
+def warta_plan(c, log=None):
+    """Sumy do ustawienia w Warcie: ZU życie, PZR_PLUS_UNI choroby, NW1 uszczerbek do 100 000, NW nadwyżka ponad 100 000
+    (min. 10 000 — mniejszą nadwyżkę zaokrąglam w górę i piszę o tym w dzienniku)."""
+    risks = {"ZU": int(c["life"])}
+    if c["pz"] > 0:
+        risks[WARTA_PZ] = int(c["pz"])
+    if c["tu"] > 0:
+        risks["NW1"] = int(min(c["tu"], 100000))
+    if c["tu"] > 100000:
+        nad = int(c["tu"] - 100000)
+        if nad < NW_MIN:
+            if log:
+                log(f"warta: nadwyżka uszczerbku {nad} zł < minimum {NW_MIN} zł — ustawiam znaczny uszczerbek (NW) na {NW_MIN} zł")
+            nad = NW_MIN
+        risks["NW"] = nad
+    return {"years": int(c["years"]), "risks": risks, "keepGroups": ["HOSPITAL_STAY"] if c.get("szpital") else []}
+
+
+def freq_div(text):
+    """Dzielnik do składki miesięcznej z w.paymentFrequencyCode („miesięczna”, „kwartalna”, „półroczna”, „roczna”)."""
+    t = str(text or "")
+    for pat, div in ((r"(?i)mies|MONTH", 1), (r"(?i)półr|polr|SEMI|HALF", 6), (r"(?i)kwart|QUARTER", 3), (r"(?i)rocz|ANNUAL|YEAR", 12)):
+        if re.search(pat, t):
+            return div
+    return 1
+
+
 def warta_conf(drv, c, wait_ms=3500, log=None):
-    """2.46.3: sumy w Warcie wpisywane prawdziwymi naciśnięciami klawiszy (skryptem Warta je ignorowała), potem kontrola tabeli.
-    Dwie próby; dalej źle — błąd z tym, co stoi w polach (i jak wygląda pole), zamiast składki z szablonu."""
-    if not hasattr(drv, "type_text"):                           # atrapy w testach — stara ścieżka w całości po stronie strony
+    """2.47.0: sumy w Warcie przez stan serwera (metoda sprawdzona na żywym eAgencie 17.12): jeden wariant (wybrany), okres,
+    szpital, zbędne ryzyka wyłączone, sumy z planu, weryfikacja ponownym GET stanu; składka z aggregatedPremium, nie z ekranu.
+    Atrapa w testach (bez prawdziwej przeglądarki) — stara ścieżka wconf."""
+    if not hasattr(drv, "type_text"):
         return drv.call("wconf", c)
-    with contextlib.suppress(_NoApi):                           # 2.46.5: najpierw to samo zapytanie, które wysyła strona
-        return warta_api(drv, c, log)
-    bad, targets = [], []
-    for _ in range(2):
-        warta_okienka(drv, log)
-        targets = drv.call("wconfA", c)
-        for t in targets:
-            warta_okienka(drv, log)
-            if t["tag"] == "SELECT":
-                drv.call("wselect", t["label"], t["v"])
-            else:
-                drv.type_text(t["sel"], t["v"], wait_ms)
-        res = drv.call("wresult", c)
-        bad = res.pop("bad", [])
-        if not bad:
-            res["sprawdzone"] = True
-            return res
-        time.sleep(3)
-    pole = next((t for t in targets if t["label"] == "Śmierć ubezpieczonego"), targets[0] if targets else {})
-    raise RuntimeError(f"Warta nie przyjęła sum (życie {c['life']}, choroby {c['pz']}, uszczerbek {c['tu']}): " + " · ".join(bad)
-                       + f". Nie podaję składki, żeby nie pokazać złej kwoty. [pole „{pole.get('label', '')[:30]}”: {pole.get('tag', '')} "
-                       + f"{pole.get('html', '')[:300]}]")
+    want = warta_plan(c, log)
+    r = drv.call("wsConfigure", want)
+    if log:
+        for line in r.get("log") or []:
+            log("warta: " + str(line)[:400])
+    if not r.get("ok"):
+        raise RuntimeError(f"Warta nie przyjęła sum (życie {c['life']}, choroby {c['pz']}, uszczerbek {c['tu']}): "
+                           + " · ".join(r.get("bad") or []) + ". Nie podaję składki, żeby nie pokazać złej kwoty.")
+    div = freq_div(r.get("czestotliwosc"))
+    mies = round(float(r.get("skladka") or 0) / div, 2)
+    return {"api": True, "skladka": r.get("skladka"), "mies": mies, "dzielnik": div, "czestotliwosc": str(r.get("czestotliwosc") or ""),
+            "razem": "", "wiersze": [{"nazwa": x.split("=")[0], "wartosc": x.split("=")[-1], "wl": True, "cena": ""}
+                                     for x in r.get("wlaczone") or []], "sprawdzone": True, "wariant": r.get("vid")}
 
 
 def warta(drv, st, people, log, only=None):
@@ -226,18 +205,22 @@ def warta(drv, st, people, log, only=None):
                 res = warta_conf(drv, {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))},
                                  int(st.get("warta_czekaj_ms", 3500)), log)
             except Exception as e:
-                if not any(k in str(e) for k in ("nie przyjęła", "nie ma do wyboru", "Warta pokazuje okienko", "nie ma ryzyka", "kolumn")):
+                if "Warta" not in str(e):                 # 2.47.0: każdy błąd z Warty (akcja, zakres, weryfikacja) — pomijam układ
                     raise
                 bledy.append(str(e)[:300])
                 log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} — ⚠ {str(e)[:300]}")
                 continue
-            price, by_rows, div = warta_price(res)
+            if (res or {}).get("api"):                    # 2.47.0: składka ze stanu serwera
+                price, by_rows, div = res["mies"], res["mies"], res["dzielnik"]
+            else:
+                price, by_rows, div = warta_price(res)
             opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": price,
                          "wiersze": (res or {}).get("wiersze", [])[:14], "kontrola": by_rows, "dzielnik": div,
                          "porownywarka": str((res or {}).get("razem") or "")[:160], "czestotliwosc": str((res or {}).get("czestotliwosc") or "")[:120]})
             log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} → {R.money(price)}/mies."
                 + (f" (składka w szablonie co {12 // div} mies. ÷{div})" if div > 1 else "")
-                + f" · porównywarka: „{str((res or {}).get('razem') or '')[:70]}” · suma wierszy: {R.money(by_rows)}")
+                + (f" · wariant {res.get('wariant')}, {', '.join(r['nazwa'] + '=' + r['wartosc'] for r in res['wiersze'])}" if (res or {}).get("api")
+                   else f" · porównywarka: „{str((res or {}).get('razem') or '')[:70]}” · suma wierszy: {R.money(by_rows)}"))
             if only is not None:
                 pdfs[f"{life}_{pz}_{tu}"] = PB.pdf_bytes(drv.call("wpdf"))
         if not opts and bledy:
