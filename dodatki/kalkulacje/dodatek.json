@@ -1,7 +1,7 @@
 {
   "id": "kalkulacje",
   "nazwa": "Kalkulacje ubezpieczeń",
-  "wersja": "1.2.1",
+  "wersja": "1.2.2",
   "rdzen": "2.45",
   "opis": "Formularz o kliencie z sumami z analizy (choroby, uszczerbek, życie + dodatkowe ryzyka) → składki z Warty, Vie na Życie, Simplei i Leadenhalla (SquareLife — życie), 3 warianty z klocków tych czterech (Rozszerzony nieco ponad budżet, Dopasowany ★, Budżetowy), PDF-y kalkulacji, wycinki i slajdy PPTX w stylu „Audyt Ubezpieczeń” (do importu w Google Prezentacjach). Tylko liczy — nie składa wniosków i nic nie wysyła do klienta. Tylko panel Andrzeja.",
   "domyslnie_wlaczony": true,

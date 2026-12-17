@@ -110,6 +110,39 @@ window.wconf1 = async c => {
   }
   return {razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq()};
 };
+// 2.46.3: wariant „jak człowiek” — skrypt przygotowuje wiersze (włącza/wyłącza) i zaznacza pola z sumami,
+// a sumy wpisuje Sebastian prawdziwymi naciśnięciami klawiszy (Playwright). Potem wresult sprawdza tabelę.
+window.wconfA = async c => {
+  const OKRES = 'Okres ubezpieczenia umowy podstawowej';
+  for (let n = 0; n < 60 && !rowOf(OKRES); n++) await sleep(500);
+  if (!rowOf(OKRES)) throw new Error('Warta: po 30 s nie widzę wiersza „' + OKRES + '”. Wiersze: ' + (wlabels().slice(0, 12).join(' | ') || 'brak tabeli'));
+  await wsetR(OKRES, 'number:' + c.years);
+  if (rowOf('Śmierć ubezpieczonego w wyniku wypadku') && wcheck('Śmierć ubezpieczonego w wyniku wypadku')[1]) await wtoggle('Śmierć ubezpieczonego w wyniku wypadku', 1);
+  const pow = wlabels().find(l => POW.test(l) && l !== TU && !/dla aktywnych/i.test(l));
+  const keep = l => l === PZR || l === TU || /^Śmierć ubezpieczonego$/.test(l) || (c.szpital && /szpital/i.test(l)) || (pow && l === pow && c.tu > TU_MAX);
+  for (let n = 0; n < 40; n++) {
+    const l = wlabels().find(x => !keep(x) && wcheck(x)[1]);
+    if (!l) break;
+    await wtoggle(l, 1);
+  }
+  if (c.pz > 0) { if (!wcheck(PZR)[1]) await wtoggle(PZR, 1); } else if (wcheck(PZR)[1]) await wtoggle(PZR, 1);
+  if (c.tu > 0 && !wcheck(TU)[1]) await wtoggle(TU, 1);
+  if (c.tu > TU_MAX) {
+    if (!pow) throw new Error('Warta: uszczerbek ' + c.tu + ' zł > 100 000 zł, a nie widzę wiersza „poważne uszczerbki”.');
+    if (!wcheck(pow)[1]) await wtoggle(pow, 1);
+  }
+  const want = [['Śmierć ubezpieczonego', c.life]];
+  if (c.pz > 0) want.push([PZR, c.pz]);
+  if (c.tu > 0) want.push([TU, Math.min(c.tu, TU_MAX)]);
+  if (c.tu > TU_MAX) want.push([pow, c.tu - TU_MAX]);
+  return want.map(([l, v], i) => { const cell = need(l).cells[2];
+    const e = cell.querySelector('select') || cell.querySelector('input[type=text]') || cell.querySelector('input:not([type=checkbox])');
+    if (!e) throw new Error('Warta: w wierszu „' + l + '” nie ma pola sumy.');
+    e.setAttribute('data-seb', 'k' + i);
+    return {label: l, v: v, tag: e.tagName, sel: '[data-seb="k' + i + '"]', html: cell.innerHTML.replace(/\s+/g, ' ').slice(0, 400)}; });
+};
+window.wselect = async (l, v) => wsetR(l, 'number:' + v);
+window.wresult = c => ({razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq(), bad: wverify(c)});
 // 2.46.2: ustaw → sprawdź; gdy Warta nie przyjęła sum — jeszcze raz po chwili; dalej źle — błąd zamiast złej składki.
 window.wconf = async c => {
   let res = await wconf1(c), bad = wverify(c);
