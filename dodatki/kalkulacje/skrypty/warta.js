@@ -294,10 +294,19 @@ const wsChosen = w => w.variants.find(v => v.chosen) || w.variants[w.variants.le
 window.wsConfigure = async want => {
   const log = [];
   let w = await wsState();
+  // 2.47.1: w starszych szablonach stan podaje index = id (dziennik 17.12: {"id":3675800448,"label":"1","index":3675800448}
+  // → „Niepoprawna wartość”); Warta chce numeru kolumny od 1 — biorę go z etykiety albo z pozycji. Gdy usunięcie i tak się nie uda,
+  // liczę na wariancie wybranym (jego składka jest osobno w stanie), a w dzienniku jest ostrzeżenie.
+  let kolumnyOk = true;
   for (let n = 0; n < 5 && w.variants.length > 1; n++) {
-    const extra = w.variants.find(v => !v.chosen);
-    if (!extra) break;
-    w = await wsAct(log, 'removeVariant', extra.id);
+    const pos = w.variants.findIndex(v => !v.chosen);
+    if (pos < 0) break;
+    const extra = w.variants[pos];
+    const lab = Number(extra.id.label);
+    const idx = Number.isInteger(lab) && lab >= 1 && lab <= w.variants.length + 5 ? lab : pos + 1;
+    try { w = await wsAct(log, 'removeVariant', {id: extra.id.id, label: String(extra.id.label), index: idx}); }
+    catch (e) { log.push('⚠ nie usunąłem wariantu ' + extra.id.id + ' (' + String(e.message || e).slice(0, 160) + ') — liczę na wariancie wybranym');
+                kolumnyOk = false; w = await wsState(); break; }
   }
   let v = wsChosen(w);
   const vid = v.id.id;
@@ -337,7 +346,7 @@ window.wsConfigure = async want => {
     else if (Number(r.insuranceSum) !== Number(sum)) bad.push(k + ': jest ' + r.insuranceSum + ', miało być ' + sum);
   }
   if (want.years && v.insurancePeriodLength !== want.years) bad.push('okres: jest ' + v.insurancePeriodLength + ', miało być ' + want.years);
-  if (w.variants.length !== 1) bad.push('kolumn: ' + w.variants.length);
+  if (w.variants.length !== 1 && kolumnyOk) bad.push('kolumn: ' + w.variants.length);
   return {ok: !bad.length, bad, vid, okres: v.insurancePeriodLength, czestotliwosc: w.paymentFrequencyCode, skladka: v.aggregatedPremium,
           wlaczone: Object.entries(v.variantRisks).filter(([k, r]) => r.chosen).map(([k, r]) => k + '=' + r.insuranceSum), log};
 };
