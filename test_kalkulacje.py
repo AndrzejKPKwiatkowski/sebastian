@@ -970,7 +970,11 @@ class WartaStan(unittest.TestCase):
             acts.append((a, d))
             msgs = []
             if a == "removeVariant":
-                w["variants"] = [v for v in w["variants"] if v["id"] != d]
+                bad_idx = d["index"] != next(i + 1 for i, v in enumerate(w["variants"]) if v["id"]["id"] == d["id"])
+                if getattr(self, "_fail_remove", False) or bad_idx:
+                    return route.fulfill(status=200, content_type="application/json",
+                                         body=json.dumps({"state": {self.VW: w}, "messages": [{"type": "ERROR", "message": "Niepoprawna wartość"}]}))
+                w["variants"] = [v for v in w["variants"] if v["id"]["id"] != d["id"]]
             elif a == "saveVariantHeader":
                 next(v for v in w["variants"] if v["id"]["id"] == d["id"])["insurancePeriodLength"] = d["insurancePeriodLength"]
             elif a == "saveRiskGroup":
@@ -1016,6 +1020,21 @@ class WartaStan(unittest.TestCase):
             pw.stop()
 
     C = {"years": 10, "life": 300000, "pz": 150000, "tu": 150000, "szpital": False}
+
+    def test_index_rowny_id_i_nieudane_usuwanie(self):
+        w = self._w(chosen_first=False)                       # wybrany wariant 2, do usunięcia 1 z index = id (stary szablon)
+        w["variants"][0]["id"]["index"] = 101
+        res, acts, log = self._run(w, dict(self.C))
+        self.assertEqual(acts[0], ("removeVariant", {"id": 101, "label": "1", "index": 1}))
+        self.assertTrue(res["sprawdzone"])
+        self.assertEqual(res["wariant"], 102)
+        w = self._w(chosen_first=False)
+        self._fail_remove = True
+        res, acts, log = self._run(w, dict(self.C))
+        self._fail_remove = False
+        self.assertTrue(res["sprawdzone"], res)              # usunięcie się nie udało — liczę na wybranym
+        self.assertEqual(res["wariant"], 102)
+        self.assertTrue(any("nie usunąłem wariantu" in x for x in log))
 
     def test_dwie_kolumny_wybrana_pierwsza_szpital_okres_katalog_otwarty(self):
         w = self._w()
