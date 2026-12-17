@@ -15,6 +15,12 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.46.2 — Warta: sumy naprawdę ustawione
+
+- `test_kalkulacje.WartaScript.test_listy_rozwijane_z_number` — Śmierć i choroby jako listy „number:…” ustawiają się; suma spoza listy — jasny błąd.
+- `test_kalkulacje.WartaScript.test_warta_nie_przyjela_sum_blad_zamiast_skladki` — pole wraca do szablonu → błąd, nie składka.
+- `test_kalkulacje.WartaNiePrzyjela` — układ, którego Warta nie przyjęła, pominięty i opisany; gdy żaden — błąd portalu.
+
 ## 2.46.1 — port panelu klientów
 
 - `test_rekrutacja_klienci.Klienci.test_nie_nadpisuje_centrum_w_tailscale` — zajęty port (Centrum na 8443) wykryty, wolny/nasz — nie; port 10000.
