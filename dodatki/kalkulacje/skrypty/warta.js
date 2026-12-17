@@ -173,14 +173,19 @@ window.wmodalClear = async () => {
 // 2.46.5: sumy przez to samo zapytanie, które wysyła strona (saveRisk w widżecie porównywarki) — diagnoza z przeglądarki 17.12.
 // saveRisk po kolei dla wariantu z ostatniej kolumny; weryfikacja po przeładowaniu.
 const WVW = 'variantsComparisonWidget-1-INSURED';
-const wvids = () => [...new Set([...document.querySelectorAll('input[id$="-ZU-CHECKBOX"]')].map(i => i.id.split('-')[0]))];
+// 2.46.7: id pól to „{variantId}-{kod}-INPUT” / „…-CHECKBOX”; śmierć (ZU) jest obowiązkowa i nie ma checkboxa — szukam po obu
+const WID = /^(\d+)-([A-Z0-9_]+)-(INPUT|CHECKBOX)$/;
+const wids = el => [...(el || document).querySelectorAll('[id]')].map(e => e.id.match(WID)).filter(Boolean);
+const wvids = () => { const t = wtable(); return [...new Set(wids(t).map(m => m[1]))]; };
 // 2.46.6: bez usuwania kolumn (removeVariant dawał HTTP 500) — sumy idą do wariantu z OSTATNIEJ kolumny, tego, którego składkę czytamy.
 window.wvid = () => {
   const r = rowOf('Śmierć ubezpieczonego');
-  const cb = r && lastc(r).querySelector('input[id$="-ZU-CHECKBOX"]');
+  const own = r ? wids(lastc(r)) : [];
   const ids = wvids();
-  const vid = cb ? cb.id.split('-')[0] : ids[ids.length - 1];
-  if (!vid) throw new Error('Warta: nie widzę identyfikatora wariantu (brak pola „…-ZU-CHECKBOX”).');
+  const vid = own.length ? own[0][1] : ids[ids.length - 1];
+  if (!vid) { const t = wtable();
+    throw new Error('Warta: nie widzę identyfikatora wariantu. Id pól w tabeli: ' +
+      ([...(t || document).querySelectorAll('[id]')].map(e => e.id).filter(x => /\d{5}/.test(x)).slice(0, 12).join(', ') || 'brak')); }
   return {vid: vid, kolumny: ids.length};
 };
 // odpowiedź serwera przy błędzie — do dziennika
@@ -191,10 +196,11 @@ window.wact2 = async (widget, action, data) => {
 };
 window.wrisks = vid => { const t = wtable(); if (!t) return [];
   return [...t.rows].filter(r => r.cells.length >= 2).map(r => {
-    const cb = r.querySelector('input[id^="' + vid + '-"][id$="-CHECKBOX"]'); if (!cb) return null;
+    const m = wids(r).find(x => x[1] === String(vid)); if (!m) return null;
+    const cb = r.querySelector('input[id="' + vid + '-' + m[2] + '-CHECKBOX"]');
     const i = lastc(r).querySelector('input[type=text]');
-    return {nazwa: r.cells[0].innerText.split('\n')[0].trim(), kod: cb.id.slice(String(vid).length + 1, -'-CHECKBOX'.length),
-            wl: cb.checked, suma: digits(i && i.value)}; }).filter(Boolean); };
+    return {nazwa: r.cells[0].innerText.split('\n')[0].trim(), kod: m[2], wl: cb ? cb.checked : true, obowiazkowe: !cb,
+            suma: digits(i && i.value)}; }).filter(Boolean); };
 window.wconfAPI = async (c, vid) => {
   const OKRES = 'Okres ubezpieczenia umowy podstawowej';
   for (let n = 0; n < 60 && !rowOf(OKRES); n++) await sleep(500);
@@ -213,7 +219,7 @@ window.wconfAPI = async (c, vid) => {
     sent.push(k + (chosen ? '=' + sum : ' wył.') + (r.status >= 400 ? ' (HTTP ' + r.status + ')' : ''));
     if (r.status >= 400) throw new Error('Warta nie przyjęła zmiany ' + k + ' (HTTP ' + r.status + ': ' + r.text + '). Wysłane: ' + sent.join(', '));
   };
-  for (const r of rs) if (r.wl && !(r.kod in want) && !(c.szpital && /szpital/i.test(r.nazwa))) await save(r.kod, false, r.suma);
+  for (const r of rs) if (r.wl && !r.obowiazkowe && !(r.kod in want) && !(c.szpital && /szpital/i.test(r.nazwa))) await save(r.kod, false, r.suma);
   for (const k of ['ZU', 'PZR_A_UNI', 'NW1', 'NW']) if (k in want) await save(k, true, want[k]);
   return {vid: vid, wyslane: sent};
 };
