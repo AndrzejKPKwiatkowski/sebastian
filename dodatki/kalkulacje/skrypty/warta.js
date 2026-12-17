@@ -28,9 +28,23 @@ const wtable = () => [...document.querySelectorAll('table')].find(t => /Śmierć
 window.rowOf = l => { const t = wtable(); if (!t) return null;
   return [...t.rows].find(r => r.cells.length === 3 && r.cells[0].innerText.split('\n')[0].trim() === l); };
 const need = l => { const r = rowOf(l); if (!r) throw new Error('Warta: nie widzę wiersza „' + l + '” — czy otwarta jest strona Konfiguracja wariantu?'); return r; };
-window.wsetR = async (l, v) => { const c = need(l).cells[2]; const e = c.querySelector('select') || c.querySelector('input[type=text]');
-  if (e.tagName === 'SELECT') { e.value = v; e.dispatchEvent(new Event('change', {bubbles: true})); }
-  else { e.focus(); e.value = v; ['input', 'change', 'blur'].forEach(x => e.dispatchEvent(new Event(x, {bubbles: true}))); }
+// 2.46.2: listy rozwijane Warty mają wartości typu „number:20000” — szukam opcji po wartości albo cyfrach w tekście;
+// pole tekstowe ustawiam natywnym setterem (Angular), a gdy sumy nie ma na liście — błąd z listą dostępnych, nie cicha pomyłka.
+const digits = x => String(x == null ? '' : x).replace(/[^\d]/g, '');
+window.wsetR = async (l, v) => { const c = need(l).cells[2];
+  const e = c.querySelector('select') || c.querySelector('input[type=text]') || c.querySelector('input:not([type=checkbox])');
+  if (!e) throw new Error('Warta: w wierszu „' + l + '” nie ma pola do wpisania sumy.');
+  if (e.tagName === 'SELECT') {
+    const want = digits(String(v).replace(/^number:/, ''));
+    const o = [...e.options].find(o => o.value === String(v)) || [...e.options].find(o => digits(o.value) === want) ||
+              [...e.options].find(o => digits(o.text) === want);
+    if (!o) throw new Error('Warta: w wierszu „' + l + '” nie ma do wyboru ' + want + ' — dostępne: ' +
+                            [...e.options].map(o => o.text.trim()).filter(Boolean).slice(0, 30).join(', '));
+    e.value = o.value; ['input', 'change'].forEach(x => e.dispatchEvent(new Event(x, {bubbles: true})));
+  } else {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    e.focus(); set.call(e, String(v)); ['input', 'change', 'blur'].forEach(x => e.dispatchEvent(new Event(x, {bubbles: true})));
+  }
   await sleep(__wcfg.wait || 3500); };
 window.wcheck = l => [...need(l).querySelectorAll('checkbox input')].map(i => i.checked);
 window.wtoggle = async (l, col) => { need(l).querySelectorAll('checkbox label.checkradio-label')[col].click(); await sleep(__wcfg.wait || 3500); };
@@ -52,7 +66,23 @@ const TU_MAX = 100000;
 // 2.45.8: w eAgencie to „Powstanie znacznego trwałego uszczerbku na zdrowiu ubezpieczonego w wyniku wypadku” (dziennik 06.12)
 const POW = /(poważn|znaczn)\S*\s.*(uszczerb|uszkodz)|(uszczerb|uszkodz).*(poważn|znaczn)/i;
 const wlabels = () => { const t = wtable(); return t ? [...t.rows].filter(r => r.cells.length === 3).map(r => r.cells[0].innerText.split('\n')[0].trim()) : []; };
-window.wconf = async c => {
+// 2.46.2: czy w tabeli naprawdę stoją sumy, o które prosiłem (Warta potrafiła zostawić szablon i podać jego składkę).
+window.wverify = c => {
+  const got = {}; for (const r of rowsInfo()) got[r.nazwa] = r;
+  const pow = wlabels().find(l => POW.test(l) && l !== TU && !/dla aktywnych/i.test(l));
+  const want = [['Śmierć ubezpieczonego', c.life]];
+  if (c.pz > 0) want.push([PZR, c.pz]);
+  if (c.tu > 0) want.push([TU, Math.min(c.tu, TU_MAX)]);
+  if (c.tu > TU_MAX && pow) want.push([pow, c.tu - TU_MAX]);
+  const bad = [];
+  for (const [l, v] of want) {
+    const r = got[l.slice(0, 80)]; const d = digits(r && r.wartosc);
+    if (!r) bad.push(l.slice(0, 40) + ': wiersz wyłączony');
+    else if (d !== String(v) && d !== String(v / 100)) bad.push(l.slice(0, 40) + ': jest „' + (r.wartosc || '—') + '”, miało być ' + v);
+  }
+  return bad;
+};
+window.wconf1 = async c => {
   // 2.45.6: po przeładowaniu tabela wariantów dochodzi z opóźnieniem — czekam do 30 s; gdy jej brak, pokazuję, co widać
   const OKRES = 'Okres ubezpieczenia umowy podstawowej';
   for (let n = 0; n < 60 && !rowOf(OKRES); n++) await sleep(500);
@@ -79,6 +109,15 @@ window.wconf = async c => {
     if (!wcheck(pow)[1]) await wtoggle(pow, 1); await wsetR(pow, String(c.tu - TU_MAX));   // tylko nadwyżka ponad 100 000 (Andrzej, 04.12)
   }
   return {razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq()};
+};
+// 2.46.2: ustaw → sprawdź; gdy Warta nie przyjęła sum — jeszcze raz po chwili; dalej źle — błąd zamiast złej składki.
+window.wconf = async c => {
+  let res = await wconf1(c), bad = wverify(c);
+  if (bad.length) { await sleep(3000); res = await wconf1(c); bad = wverify(c); }
+  if (bad.length) throw new Error('Warta nie przyjęła sum (życie ' + c.life + ', choroby ' + c.pz + ', uszczerbek ' + c.tu + '): ' +
+                                  bad.join(' · ') + '. Nie podaję składki, żeby nie pokazać złej kwoty.');
+  res.sprawdzone = true;
+  return res;
 };
 window.wpdf = async () => {
   const r = await fetch('/life/api/rest/print/' + __wcfg.calc + '/calculation/PDF?aid=' + __wcfg.aid, {credentials: 'include',

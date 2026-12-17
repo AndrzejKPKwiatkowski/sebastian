@@ -816,3 +816,93 @@ class WartaScript(unittest.TestCase):
         finally:
             br.close()
             pw.stop()
+
+    def _page(self, html):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
+        try:
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        page = br.new_page()
+        page.set_content(html)
+        page.add_script_tag(content=PB.script("warta"))
+        page.evaluate("() => { window.__wcfg.wait = 5; }")
+        return pw, br, page
+
+    def test_listy_rozwijane_z_number(self):
+        """2.46.2: Śmierć i choroby jako listy z wartościami „number:…” — suma musi się ustawić (wcześniej zostawał szablon)."""
+        sel = lambda vals, cur: "<select>" + "".join(f'<option value="number:{v}" {"selected" if v == cur else ""}>{v:,} zł</option>'.replace(",", " ")
+                                                     for v in vals) + "</select>"
+        html = self.page_html().replace('<td><input type="text" value="100 000"></td>', "<td>" + sel([10000, 20000, 50000], 10000) + "</td>")
+        html = html.replace(f'<tr><td>{self.PZR}</td>', f'<tr><td>{self.PZR}</td>', 1)
+        pw, br, page = self._page(html)
+        try:
+            page.evaluate("""() => { const r = window.rowOf('%s'); const i = r.cells[2].querySelector('input[type=text]');
+                i.outerHTML = '%s'; }""" % (self.PZR, sel([60000, 180000, 300000], 60000)))
+            res = page.evaluate("async () => await window.wconf({years: 20, life: 20000, pz: 300000, tu: 50000, szpital: false})")
+            on = {r["nazwa"]: r["wartosc"] for r in res["wiersze"] if r["wl"] or r["nazwa"] == "Śmierć ubezpieczonego"}
+            self.assertEqual(on["Śmierć ubezpieczonego"], "number:20000")
+            self.assertEqual(on[self.PZR], "number:300000")
+            self.assertTrue(res["sprawdzone"])
+            with self.assertRaises(Exception) as e:                               # suma spoza listy — jasny błąd
+                page.evaluate("async () => await window.wconf({years: 20, life: 30000, pz: 300000, tu: 50000, szpital: false})")
+            self.assertIn("nie ma do wyboru 30000", str(e.exception))
+        finally:
+            br.close()
+            pw.stop()
+
+    def test_warta_nie_przyjela_sum_blad_zamiast_skladki(self):
+        """2.46.2: gdy pole wraca do wartości z szablonu (Warta nie przyjęła zmiany) — błąd, nie składka szablonu."""
+        pw, br, page = self._page(self.page_html())
+        try:
+            page.evaluate("""() => { const i = window.rowOf('Śmierć ubezpieczonego').cells[2].querySelector('input[type=text]');
+                i.addEventListener('blur', () => setTimeout(() => { i.value = '10 000'; }, 0)); }""")
+            with self.assertRaises(Exception) as e:
+                page.evaluate("async () => await window.wconf({years: 20, life: 20000, pz: 100000, tu: 50000, szpital: false})")
+            self.assertIn("Warta nie przyjęła sum", str(e.exception))
+            self.assertIn("Nie podaję składki", str(e.exception))
+        finally:
+            br.close()
+            pw.stop()
+
+
+class WartaNiePrzyjela(unittest.TestCase):
+    """2.46.2 — Warta nie przyjęła sum: układ pominięty (bez składki szablonu); gdy żaden — błąd portalu, nie zła kwota."""
+
+    def people(self):
+        f = dict(FORM, o0_cel_zycie="20000", o0_zawod="pracownik biurowy")
+        return [R.osoba({k[3:]: v for k, v in f.items() if k.startswith("o0_")}, dt.date(2026, 12, 17))]
+
+    def drv(self, bad):
+        d = FakeDriver()
+        d.captured = {"warta": {"calc": "1", "pageid": "2", "aid": "3"}}
+        orig = d.call
+
+        def call(fn, *a, pid=None):
+            if fn == "wconf" and bad(a[0]):
+                raise RuntimeError("Error: Warta nie przyjęła sum (życie …): Śmierć ubezpieczonego: jest „10 000”, miało być 20000. Nie podaję składki")
+            return orig(fn, *a, pid=pid)
+        d.call = call
+        return d
+
+    def test_pomija_zle_uklady(self):
+        st = dict(MANIFEST["ustawienia"])
+        logs = []
+        out = L.warta(self.drv(lambda c: c["life"] >= 20000), st, self.people(), logs.append)["0"]
+        self.assertTrue(out["opcje"])
+        self.assertTrue(all(o["zycie"] < 20000 for o in out["opcje"]))
+        self.assertIn("pominięte układy", out["info"])
+        self.assertTrue(any("nie przyjęła sum" in x for x in logs))
+
+    def test_zaden_uklad_blad(self):
+        st = dict(MANIFEST["ustawienia"])
+        with self.assertRaises(PB.PortalError) as e:
+            L.warta(self.drv(lambda c: True), st, self.people(), lambda m: None)
+        self.assertIn("żaden układ sum się nie ustawił", str(e.exception))

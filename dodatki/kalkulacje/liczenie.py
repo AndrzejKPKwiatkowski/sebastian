@@ -132,8 +132,16 @@ def warta(drv, st, people, log, only=None):
         cfg, note = _warta_person(drv, st, p, log)
         opts, pdfs = [], {}
         grid = only[i] if only is not None else grid_for(p, st)
+        bledy = []
         for life, pz, tu in grid:
-            res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))})
+            try:                                          # 2.46.2: Warta nie przyjęła sum → ten układ pomijam, nie zgaduję składki
+                res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))})
+            except Exception as e:
+                if "nie przyjęła sum" not in str(e) and "nie ma do wyboru" not in str(e):
+                    raise
+                bledy.append(str(e)[:300])
+                log(f"warta: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} — ⚠ {str(e)[:300]}")
+                continue
             price, by_rows, div = warta_price(res)
             opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": price,
                          "wiersze": (res or {}).get("wiersze", [])[:14], "kontrola": by_rows, "dzielnik": div,
@@ -143,7 +151,10 @@ def warta(drv, st, people, log, only=None):
                 + f" · porównywarka: „{str((res or {}).get('razem') or '')[:70]}” · suma wierszy: {R.money(by_rows)}")
             if only is not None:
                 pdfs[f"{life}_{pz}_{tu}"] = PB.pdf_bytes(drv.call("wpdf"))
-        out[str(i)] = {"opcje": opts, "info": note, "pdfy": pdfs}
+        if not opts and bledy:
+            raise PB.PortalError(f"Warta: dla {R.nazwa(p)} żaden układ sum się nie ustawił — {bledy[0]}")
+        out[str(i)] = {"opcje": opts, "info": note + (f" · pominięte układy: {len(bledy)} (Warta nie przyjęła sum)" if bledy else ""),
+                       "pdfy": pdfs}
     return out
 
 
