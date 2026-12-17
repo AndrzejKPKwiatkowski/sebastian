@@ -1007,8 +1007,11 @@ class WartaSaveRisk(WartaScript):
 
     def html(self, state, cols):
         def col(vid, code, on, val):
+            inp = f'<input type="text" id="{vid}-{code}-INPUT" value="{val}" {"" if on else "disabled"}>'
+            if code == "ZU":                                    # 2.46.7: śmierć obowiązkowa — bez checkboxa (jak w eAgencie)
+                return f"<td>{inp}</td>"
             return (f'<td><checkbox><input type="checkbox" id="{vid}-{code}-CHECKBOX" {"checked" if on else ""}>'
-                    f'<label class="checkradio-label"></label></checkbox><input type="text" value="{val}" {"" if on else "disabled"}></td>')
+                    f'<label class="checkradio-label"></label></checkbox>{inp}</td>')
         rows = "".join(f"<tr><td>{n}</td>" + "".join(col(v, k, *state[v][k]) for v in cols) + "</tr>" for n, k, _, _ in self.RISKS)
         x = '<span ng-click="ctrl.removeVariant(variant)" onclick="window.usun()">×</span>' if len(cols) > 1 else ""
         return (f"<html><body><div>Porównywarka Wariantów - Ubezpieczony {'1 185,02 zł 2 ' if len(cols) > 1 else '2 '}"
