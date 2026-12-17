@@ -144,21 +144,12 @@ def _okres_bad(res, years):
 
 def warta_api(drv, c, log=None):
     """2.46.5 (diagnoza z przeglądarki 17.12): w kalkulacji są dwie kolumny wariantów, a pole sumy jest zablokowane, dopóki ryzyko
-    nie jest zaznaczone. Zostawiam jedną kolumnę (usuwam warianty z krzyżykiem), sumy i zaznaczenia wysyłam tym samym zapytaniem
-    co strona (saveRisk), przeładowuję i sprawdzam tabelę. Nic poza stroną „Konfiguracja wariantu”."""
+    nie jest zaznaczone. Sumy i zaznaczenia wysyłam tym samym zapytaniem co strona (saveRisk) do wariantu z ostatniej kolumny
+    (2.46.6: bez usuwania kolumn — removeVariant dawał HTTP 500), przeładowuję i sprawdzam tabelę. Nic poza „Konfiguracją wariantu”."""
     cfg = drv.call("wcfgGet")
     try:
         warta_okienka(drv, log)
-        one = drv.call("wone")
-        for _ in range(4):
-            if not one.get("usuniete"):
-                break
-            if log:
-                log("warta: usunięty zbędny wariant — zostaje jedna kolumna")
-            _warta_fresh(drv, cfg)
-            one = drv.call("wone")
-        if one.get("usuniete"):
-            raise RuntimeError("Warta: wciąż jest więcej niż jedna kolumna wariantów.")
+        one = drv.call("wvid")
         sent = drv.call("wconfAPI", c, one["vid"])
     except Exception as e:
         if "nie przyjęła" in str(e) or "nie ma ryzyka" in str(e) or "okienko" in str(e):

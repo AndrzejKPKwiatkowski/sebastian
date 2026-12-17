@@ -999,7 +999,7 @@ class WartaOkienko(WartaKlawisze):
 
 
 class WartaSaveRisk(WartaScript):
-    """2.46.5 — dwie kolumny wariantów: zostaje jedna (krzyżyk), sumy idą zapytaniem saveRisk jak ze strony, potem weryfikacja."""
+    """2.46.5/2.46.6 — dwie kolumny wariantów: sumy idą zapytaniem saveRisk do wariantu z ostatniej kolumny, bez usuwania kolumn."""
 
     RISKS = [("Śmierć ubezpieczonego", "ZU", True, 10000), ("Śmierć ubezpieczonego w wyniku wypadku", "ZNW", True, 10000),
              (WartaScript.PZR, "PZR_A_UNI", True, 60000), (WartaScript.TU, "NW1", True, 50000),
@@ -1062,7 +1062,8 @@ class WartaSaveRisk(WartaScript):
             log = []
             res = L.warta_conf(Drv(), {"years": 15, "life": 20000, "pz": 180000, "tu": 150000, "szpital": False}, 5, log.append)
             self.assertTrue(res["sprawdzone"])
-            self.assertEqual(cols, ["222"])
+            self.assertEqual(cols, ["111", "222"])                                    # 2.46.6: szablon bez zmian
+            self.assertFalse([a for a, d in sent if a == "removeVariant"])
             saved = {d["riskCode"]: (d["chosen"], d["insuranceSum"]) for a, d in sent if a == "saveRisk"}
             self.assertEqual(saved, {"ZU": (True, "20000"), "PZR_A_UNI": (True, "180000"), "NW1": (True, "100000"),
                                      "NW": (True, "50000"), "ZNW": (False, "10000"), "LSP_UNI": (False, "10000")})
