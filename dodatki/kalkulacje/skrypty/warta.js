@@ -141,6 +141,32 @@ window.wconfA = async c => {
     e.setAttribute('data-seb', 'k' + i);
     return {label: l, v: v, tag: e.tagName, sel: '[data-seb="k' + i + '"]', html: cell.innerHTML.replace(/\s+/g, ' ').slice(0, 400)}; });
 };
+// 2.46.4: okienka (modal) eAgenta przykrywają pola sum. Zamykam tylko okienka informacyjne (×, OK, Zamknij, Rozumiem);
+// nigdy nic, co akceptuje, zatwierdza, wysyła albo zapisuje. Okienko „ładowania” bez przycisków — czekam, aż zniknie.
+const WM_BAD = /akcept|zgod|zgadzam|podp|wyślij|wysył|zatwierd|regulamin|oświadcz|zapłać|płat|zawrzyj|zawarc|wniosek|polis|zapisz|potwierd|dalej|kontynuuj|tak/i;
+const WM_OK = /^(×|x|ok|zamknij|rozumiem|anuluj|wróć|powrót)$/i;
+const wmodals = () => [...document.querySelectorAll('.modal.in, .modal.show, [role=dialog]')].filter(m => {
+  const r = m.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(m).visibility !== 'hidden' && getComputedStyle(m).display !== 'none'; });
+window.wmodalClear = async () => {
+  const seen = [];
+  for (let n = 0; n < 40; n++) {
+    const ms = wmodals();
+    if (!ms.length) return {ok: true, okienka: seen};
+    const m = ms[ms.length - 1];
+    const text = (m.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const btns = [...m.querySelectorAll('button, a.btn, [data-dismiss], .close')].filter(b => b.offsetParent !== null);
+    if (!btns.length) { if (n === 0) seen.push('(czekam) ' + text); await sleep(500); continue; }
+    const lbl = b => ((b.innerText || b.getAttribute('aria-label') || b.title || '').trim());
+    const close = btns.find(b => b.matches('.close, [data-dismiss=modal], [aria-label=Close], [aria-label=Zamknij]') && !WM_BAD.test(lbl(b)))
+               || btns.find(b => WM_OK.test(lbl(b)) && !WM_BAD.test(lbl(b)));
+    if (!close) return {ok: false, okienka: seen, tekst: text, przyciski: btns.map(lbl).filter(Boolean).slice(0, 8)};
+    seen.push(text + ' → „' + (lbl(close) || '×') + '”');
+    close.click();
+    await sleep(800);
+  }
+  const m = wmodals().pop();
+  return {ok: false, okienka: seen, tekst: m ? (m.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '', przyciski: []};
+};
 window.wselect = async (l, v) => wsetR(l, 'number:' + v);
 window.wresult = c => ({razem: wtot(), wiersze: rowsInfo(), czestotliwosc: wfreq(), bad: wverify(c)});
 // 2.46.2: ustaw → sprawdź; gdy Warta nie przyjęła sum — jeszcze raz po chwili; dalej źle — błąd zamiast złej składki.
