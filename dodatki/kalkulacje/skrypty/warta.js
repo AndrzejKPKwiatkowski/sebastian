@@ -171,24 +171,23 @@ window.wmodalClear = async () => {
   return {ok: false, okienka: seen, tekst: m ? (m.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '', przyciski: []};
 };
 // 2.46.5: sumy przez to samo zapytanie, które wysyła strona (saveRisk w widżecie porównywarki) — diagnoza z przeglądarki 17.12.
-// Najpierw zostaje JEDNA kolumna wariantu (usuwam warianty z krzyżykiem), potem saveRisk po kolei; weryfikacja po przeładowaniu.
+// saveRisk po kolei dla wariantu z ostatniej kolumny; weryfikacja po przeładowaniu.
 const WVW = 'variantsComparisonWidget-1-INSURED';
 const wvids = () => [...new Set([...document.querySelectorAll('input[id$="-ZU-CHECKBOX"]')].map(i => i.id.split('-')[0]))];
-window.wone = async () => {
-  for (let n = 0; n < 6; n++) {
-    const x = document.querySelector('[ng-click="ctrl.removeVariant(variant)"]');
-    if (!x) break;
-    let v = null; try { v = angular.element(x).scope().variant; } catch (e) {}
-    if (v && v.id != null) {
-      const st = await wact(WVW, 'removeVariant', {id: v.id, label: v.label, index: v.index});
-      if (st >= 400) throw new Error('Warta: nie udało się usunąć zbędnego wariantu (HTTP ' + st + ').');
-      return {usuniete: true};                       // strona przeładowuje Sebastian, potem wone jeszcze raz
-    }
-    x.click(); await sleep(__wcfg.wait || 3500);
-  }
+// 2.46.6: bez usuwania kolumn (removeVariant dawał HTTP 500) — sumy idą do wariantu z OSTATNIEJ kolumny, tego, którego składkę czytamy.
+window.wvid = () => {
+  const r = rowOf('Śmierć ubezpieczonego');
+  const cb = r && lastc(r).querySelector('input[id$="-ZU-CHECKBOX"]');
   const ids = wvids();
-  if (ids.length !== 1) throw new Error('Warta: po usuwaniu wariantów widzę ' + ids.length + ' kolumn (' + ids.join(', ') + ') — miała zostać jedna.');
-  return {usuniete: false, vid: ids[0]};
+  const vid = cb ? cb.id.split('-')[0] : ids[ids.length - 1];
+  if (!vid) throw new Error('Warta: nie widzę identyfikatora wariantu (brak pola „…-ZU-CHECKBOX”).');
+  return {vid: vid, kolumny: ids.length};
+};
+// odpowiedź serwera przy błędzie — do dziennika
+window.wact2 = async (widget, action, data) => {
+  const r = await fetch(__wcfg.page, {method: 'POST', credentials: 'include', headers: WH(),
+    body: JSON.stringify({widgetAction: {widgetIdentifier: widget, action, data: JSON.stringify(data)}, approvalFieldAction: null})});
+  return {status: r.status, text: r.status >= 400 ? (await r.text()).replace(/\s+/g, ' ').slice(0, 300) : ''};
 };
 window.wrisks = vid => { const t = wtable(); if (!t) return [];
   return [...t.rows].filter(r => r.cells.length >= 2).map(r => {
@@ -210,9 +209,9 @@ window.wconfAPI = async (c, vid) => {
     throw new Error('Warta: w wariancie ' + vid + ' nie ma ryzyka ' + k + ' — są: ' + kody.join(', '));
   const sent = [];
   const save = async (k, chosen, sum) => {
-    const st = await wact(WVW, 'saveRisk', {variantId: Number(vid), riskCode: k, chosen: chosen, insuranceSum: String(sum || '')});
-    sent.push(k + (chosen ? '=' + sum : ' wył.') + (st >= 400 ? ' (HTTP ' + st + ')' : ''));
-    if (st >= 400) throw new Error('Warta nie przyjęła zmiany ' + k + ' (HTTP ' + st + '). Wysłane: ' + sent.join(', '));
+    const r = await wact2(WVW, 'saveRisk', {variantId: Number(vid), riskCode: k, chosen: chosen, insuranceSum: String(sum || '')});
+    sent.push(k + (chosen ? '=' + sum : ' wył.') + (r.status >= 400 ? ' (HTTP ' + r.status + ')' : ''));
+    if (r.status >= 400) throw new Error('Warta nie przyjęła zmiany ' + k + ' (HTTP ' + r.status + ': ' + r.text + '). Wysłane: ' + sent.join(', '));
   };
   for (const r of rs) if (r.wl && !(r.kod in want) && !(c.szpital && /szpital/i.test(r.nazwa))) await save(r.kod, false, r.suma);
   for (const k of ['ZU', 'PZR_A_UNI', 'NW1', 'NW']) if (k in want) await save(k, true, want[k]);
