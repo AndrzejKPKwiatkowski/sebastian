@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.46.3 — Warta: wpisywanie klawiszami
+
+- `test_kalkulacje.WartaKlawisze.test_wpisywanie_klawiszami` — pola przyjmujące tylko prawdziwe klawisze: skrypt zawodzi, `warta_conf` ustawia wszystkie sumy.
+
 ## 2.46.2 — Warta: sumy naprawdę ustawione
 
 - `test_kalkulacje.WartaScript.test_listy_rozwijane_z_number` — Śmierć i choroby jako listy „number:…” ustawiają się; suma spoza listy — jasny błąd.

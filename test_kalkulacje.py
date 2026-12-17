@@ -906,3 +906,34 @@ class WartaNiePrzyjela(unittest.TestCase):
         with self.assertRaises(PB.PortalError) as e:
             L.warta(self.drv(lambda c: True), st, self.people(), lambda m: None)
         self.assertIn("żaden układ sum się nie ustawił", str(e.exception))
+
+
+class WartaKlawisze(WartaScript):
+    """2.46.3 — pola, które przyjmują tylko prawdziwe naciśnięcia klawiszy (jak eAgent): skrypt nie wystarcza, warta_conf tak."""
+
+    ANGULAR = """() => { document.querySelectorAll('td:nth-child(3) input[type=text]').forEach(i => {
+        let typed = false, old = i.value;
+        i.addEventListener('focus', () => { typed = false; old = i.value; });
+        i.addEventListener('keydown', () => { typed = true; });
+        i.addEventListener('blur', () => { if (!typed) i.value = old; }); }); }"""
+
+    def test_wpisywanie_klawiszami(self):
+        pw, br, page = self._page(self.page_html())
+        try:
+            page.evaluate(self.ANGULAR)
+            with self.assertRaises(Exception):                                     # sam skrypt — Warta „nie przyjmuje”
+                page.evaluate("async () => await window.wconf({years: 20, life: 20000, pz: 300000, tu: 150000, szpital: false})")
+
+            class Drv:
+                pages, pid = {"warta": page}, "warta"
+                type_text = PB.Driver.type_text
+
+                def call(self, fn, *a):
+                    return page.evaluate(f"async (a) => await window.{fn}(...a)", list(a))
+            res = L.warta_conf(Drv(), {"years": 20, "life": 20000, "pz": 300000, "tu": 150000, "szpital": False}, 5)
+            on = {r["nazwa"]: r["wartosc"] for r in res["wiersze"] if r["wl"] or r["nazwa"] == "Śmierć ubezpieczonego"}
+            self.assertEqual((on["Śmierć ubezpieczonego"], on[self.PZR], on[self.TU], on[self.POW[:80]]), ("20000", "300000", "100000", "50000"))
+            self.assertTrue(res["sprawdzone"])
+        finally:
+            br.close()
+            pw.stop()

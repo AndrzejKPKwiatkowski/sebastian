@@ -2,7 +2,7 @@
 
 `drv` to przeglądarka (przegladarka.Driver) albo atrapa w testach: open(pid), reload(), setvar(n, v), call(fn, *a), captured, screenshot(p).
 """
-import contextlib, difflib, json, re
+import contextlib, difflib, json, re, time
 from pathlib import Path
 
 from . import przegladarka as PB
@@ -123,6 +123,31 @@ def _warta_person(drv, st, p, log):
     return cfg, note
 
 
+def warta_conf(drv, c, wait_ms=3500, log=None):
+    """2.46.3: sumy w Warcie wpisywane prawdziwymi naciśnięciami klawiszy (skryptem Warta je ignorowała), potem kontrola tabeli.
+    Dwie próby; dalej źle — błąd z tym, co stoi w polach (i jak wygląda pole), zamiast składki z szablonu."""
+    if not hasattr(drv, "type_text"):                           # atrapy w testach — stara ścieżka w całości po stronie strony
+        return drv.call("wconf", c)
+    bad, targets = [], []
+    for _ in range(2):
+        targets = drv.call("wconfA", c)
+        for t in targets:
+            if t["tag"] == "SELECT":
+                drv.call("wselect", t["label"], t["v"])
+            else:
+                drv.type_text(t["sel"], t["v"], wait_ms)
+        res = drv.call("wresult", c)
+        bad = res.pop("bad", [])
+        if not bad:
+            res["sprawdzone"] = True
+            return res
+        time.sleep(3)
+    pole = next((t for t in targets if t["label"] == "Śmierć ubezpieczonego"), targets[0] if targets else {})
+    raise RuntimeError(f"Warta nie przyjęła sum (życie {c['life']}, choroby {c['pz']}, uszczerbek {c['tu']}): " + " · ".join(bad)
+                       + f". Nie podaję składki, żeby nie pokazać złej kwoty. [pole „{pole.get('label', '')[:30]}”: {pole.get('tag', '')} "
+                       + f"{pole.get('html', '')[:300]}]")
+
+
 def warta(drv, st, people, log, only=None):
     drv.open("warta")
     out = {}
@@ -135,7 +160,8 @@ def warta(drv, st, people, log, only=None):
         bledy = []
         for life, pz, tu in grid:
             try:                                          # 2.46.2: Warta nie przyjęła sum → ten układ pomijam, nie zgaduję składki
-                res = drv.call("wconf", {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))})
+                res = warta_conf(drv, {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))},
+                                 int(st.get("warta_czekaj_ms", 3500)), log)
             except Exception as e:
                 if "nie przyjęła sum" not in str(e) and "nie ma do wyboru" not in str(e):
                     raise

@@ -4,7 +4,7 @@ Sebastian otwiera stronę kalkulatora; gdy portal chce logowania — loguje się
 z WhatsAppa), a jeśli hasła nie ma albo się nie da — czeka, aż zalogujesz się w otwartym oknie (pisze o tym na WhatsAppie).
 Potem wstrzykuje skrypt kalkulatora (skrypty/*.js) i woła jego funkcje. Nic nie klika — tylko liczy i pobiera PDF-y.
 """
-import base64, contextlib, importlib, re, time
+import base64, contextlib, importlib, re, sys, time
 from pathlib import Path
 
 SKRYPTY = Path(__file__).parent / "skrypty"
@@ -285,6 +285,22 @@ class Driver:
         page = self.pages[pid or self.pid]
         page.set_default_timeout(timeout)
         return page.evaluate(f"async (a) => await window.{fn}(...a)", list(args))
+
+    def type_text(self, selector, text, wait_ms=3500, pid=None):
+        """2.46.3: wpisanie jak człowiek — kliknięcie, wyczyszczenie, prawdziwe naciśnięcia klawiszy i Tab (Warta ignoruje
+        wartości podstawiane skryptem). Zwraca, co stoi w polu po wyjściu z niego."""
+        page = self.pages[self.pid if pid is None else pid]
+        loc = page.locator(selector).first
+        loc.scroll_into_view_if_needed(timeout=10000)
+        loc.click(click_count=3, timeout=10000)
+        loc.press("Meta+A" if sys.platform == "darwin" else "Control+A")
+        loc.press("Backspace")
+        loc.press_sequentially(str(text), delay=60)
+        loc.press("Tab")
+        page.wait_for_timeout(wait_ms)
+        with contextlib.suppress(Exception):
+            return loc.input_value(timeout=3000)
+        return ""
 
     def screenshot(self, path, pid=None):
         with contextlib.suppress(Exception):
