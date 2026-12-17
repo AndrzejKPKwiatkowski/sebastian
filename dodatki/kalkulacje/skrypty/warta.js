@@ -194,6 +194,28 @@ window.wact2 = async (widget, action, data) => {
     body: JSON.stringify({widgetAction: {widgetIdentifier: widget, action, data: JSON.stringify(data)}, approvalFieldAction: null})});
   return {status: r.status, text: r.status >= 400 ? (await r.text()).replace(/\s+/g, ' ').slice(0, 300) : ''};
 };
+// 2.46.8: wysyłka jak strona — $http z AngularJS (sam dodaje XSRF), inaczej fetch; z odpowiedzi: komunikaty i czy jest w niej nasza suma
+const wng = () => { try { return window.angular && angular.element(document.body).injector() ? angular.element(document.body).injector() : null; } catch (e) { return null; } };
+const wmsgs = d => { const out = []; const walk = (x, depth) => { if (!x || typeof x !== 'object' || depth > 6 || out.length > 6) return;
+    if (Array.isArray(x.messages)) for (const m of x.messages) out.push([m.type || m.severity || m.level, m.text || m.message || m.code || m.key].filter(Boolean).join(' '));
+    for (const v of Object.values(x)) walk(v, depth + 1); };
+  walk(d, 0); return [...new Set(out)].join(' | ').replace(/\s+/g, ' ').slice(0, 300); };
+window.wpost = async (widget, action, data, sum) => {
+  const body = {widgetAction: {widgetIdentifier: widget, action, data: JSON.stringify(data)}, approvalFieldAction: null};
+  let status = 0, d = null, txt = '';
+  const inj = wng();
+  if (inj) {
+    try { const r = await inj.get('$http').post(__wcfg.page, body); status = r.status; d = r.data; }
+    catch (e) { status = (e && e.status) || 0; d = e && e.data; }
+    try { const sc = angular.element(document.body).scope(); sc && sc.$applyAsync && sc.$applyAsync(); } catch (e) {}
+  } else {
+    const r = await fetch(__wcfg.page, {method: 'POST', credentials: 'include', headers: WH(), body: JSON.stringify(body)});
+    status = r.status; txt = await r.text(); try { d = JSON.parse(txt); } catch (e) {}
+  }
+  if (!txt) { try { txt = JSON.stringify(d) || ''; } catch (e) { txt = ''; } }
+  const flat = txt.replace(/[\s\u00a0]/g, '');
+  return {status: status, msgs: wmsgs(d), echo: !!sum && flat.includes(sum), text: status >= 400 ? txt.replace(/\s+/g, ' ').slice(0, 300) : ''};
+};
 window.wrisks = vid => { const t = wtable(); if (!t) return [];
   return [...t.rows].filter(r => r.cells.length >= 2).map(r => {
     const m = wids(r).find(x => x[1] === String(vid)); if (!m) return null;
@@ -213,15 +235,16 @@ window.wconfAPI = async (c, vid) => {
   const rs = wrisks(vid), kody = rs.map(r => r.kod);
   for (const k of Object.keys(want)) if (!kody.includes(k))
     throw new Error('Warta: w wariancie ' + vid + ' nie ma ryzyka ' + k + ' — są: ' + kody.join(', '));
-  const sent = [];
+  const sent = [], odp = [];
   const save = async (k, chosen, sum) => {
-    const r = await wact2(WVW, 'saveRisk', {variantId: Number(vid), riskCode: k, chosen: chosen, insuranceSum: String(sum || '')});
+    const r = await wpost(WVW, 'saveRisk', {variantId: Number(vid), riskCode: k, chosen: chosen, insuranceSum: String(sum || '')}, chosen ? String(sum) : '');
+    odp.push(k + ': ' + r.status + (chosen ? (r.echo ? ', suma w odpowiedzi ✓' : ', sumy brak w odpowiedzi') : '') + (r.msgs ? ' — ' + r.msgs : ''));
     sent.push(k + (chosen ? '=' + sum : ' wył.') + (r.status >= 400 ? ' (HTTP ' + r.status + ')' : ''));
     if (r.status >= 400) throw new Error('Warta nie przyjęła zmiany ' + k + ' (HTTP ' + r.status + ': ' + r.text + '). Wysłane: ' + sent.join(', '));
   };
   for (const r of rs) if (r.wl && !r.obowiazkowe && !(r.kod in want) && !(c.szpital && /szpital/i.test(r.nazwa))) await save(r.kod, false, r.suma);
   for (const k of ['ZU', 'PZR_A_UNI', 'NW1', 'NW']) if (k in want) await save(k, true, want[k]);
-  return {vid: vid, wyslane: sent};
+  return {vid: vid, wyslane: sent, odpowiedzi: odp, adres: __wcfg.page, sposob: wng() ? 'angular' : 'fetch'};
 };
 window.wcfgGet = () => window.__wcfg;
 window.wselect = async (l, v) => wsetR(l, 'number:' + v);

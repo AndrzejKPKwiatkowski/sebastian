@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.46.8 — Warta: odpowiedzi saveRisk w dzienniku
+
+- `test_kalkulacje.WartaSaveRisk` — w dzienniku linia „odpowiedzi:” ze statusem każdego ryzyka i komunikatem WARN z odpowiedzi.
+
 ## 2.46.7 — Warta: id wariantu z pola sumy
 
 - `test_kalkulacje.WartaSaveRisk` — atrapa: śmierć (ZU) bez checkboxa, tylko pole `…-ZU-INPUT`; identyfikator wariantu i saveRisk ZU działają.

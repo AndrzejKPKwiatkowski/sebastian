@@ -157,12 +157,15 @@ def warta_api(drv, c, log=None):
         if log:
             log(f"warta: zapytanie saveRisk się nie udało ({str(e)[:200]}) — próbuję klawiaturą")
         raise _NoApi() from e
+    if log:                                                     # 2.46.8: co Warta odpowiedziała — do dziennika
+        log(f"warta: wariant {sent.get('vid')} ({sent.get('sposob')}, {str(sent.get('adres', ''))[:90]}) — odpowiedzi: "
+            + " · ".join(sent.get("odpowiedzi", []))[:900])
     _warta_fresh(drv, cfg)
     res = drv.call("wresult", c)
     bad = (res.pop("bad", None) or []) + _okres_bad(res, c["years"])
     if bad:
         raise RuntimeError(f"Warta nie przyjęła sum (życie {c['life']}, choroby {c['pz']}, uszczerbek {c['tu']}): " + " · ".join(bad)
-                           + f". Wysłane: {', '.join(sent.get('wyslane', []))}. Nie podaję składki, żeby nie pokazać złej kwoty.")
+                           + ". Nie podaję składki, żeby nie pokazać złej kwoty.")
     res["sprawdzone"] = True
     return res
 
