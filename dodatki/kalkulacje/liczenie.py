@@ -160,6 +160,18 @@ def warta_plan(c, log=None):
     return {"years": int(c["years"]), "risks": risks, "keepGroups": ["HOSPITAL_STAY"] if c.get("szpital") else []}
 
 
+ZU_MIN = 50000
+
+
+def warta_life(life, st):
+    """2.47.3 (Aga, 17.12): śmierć (ZU) w Warcie to 500 zł albo od 50 000 zł w górę — kwoty pomiędzy Warta oznacza
+    „Niepoprawna wartość”. Poniżej 50 000: domyślnie 50 000 (ustawienie warta_zycie_ponizej_min = "500" → 500 zł)."""
+    life = int(life)
+    if life <= 500 or ZU_MIN <= life:
+        return max(life, 500)
+    return 500 if str(st.get("warta_zycie_ponizej_min", "50000")).strip() == "500" else ZU_MIN
+
+
 def freq_div(text):
     """Dzielnik do składki miesięcznej z w.paymentFrequencyCode („miesięczna”, „kwartalna”, „półroczna”, „roczna”)."""
     t = str(text or "")
@@ -199,8 +211,15 @@ def warta(drv, st, people, log, only=None):
         cfg, note = _warta_person(drv, st, p, log)
         opts, pdfs = [], {}
         grid = only[i] if only is not None else grid_for(p, st)
-        bledy = []
-        for life, pz, tu in grid:
+        bledy, seen = [], set()
+        for life0, pz, tu in grid:
+            life = warta_life(life0, st)                  # 2.47.3: ZU tylko 500 albo ≥ 50 000
+            if life != life0 and ("zycie", life0) not in seen:
+                seen.add(("zycie", life0))
+                log(f"warta: {R.nazwa(p)} — życie {life0} zł: Warta przyjmuje 500 zł albo od 50 000 zł, liczę z życiem {life} zł")
+            if (life, pz, tu) in seen:                    # ten sam układ po zaokrągleniu życia — już policzony
+                continue
+            seen.add((life, pz, tu))
             try:                                          # 2.46.2: Warta nie przyjęła sum → ten układ pomijam, nie zgaduję składki
                 res = warta_conf(drv, {"years": p["lata_ochrony"], "life": life, "pz": pz, "tu": tu, "szpital": bool(R.szpital(p, st))},
                                  int(st.get("warta_czekaj_ms", 3500)), log)
