@@ -1,12 +1,12 @@
 {% extends "praca_base.html" %}
 {% block title %}Kurs{% endblock %}
 {% block body %}
-<h1>Prowadź mnie — kurs krok po kroku</h1>
+<h1>Prowadź mnie — kurs krok po kroku</h1>{% if ks %}<p class="small"><a href="/praca/ksiazka/{{ ks }}">← wróć do materiału</a></p>{% endif %}
 {% set done = course|selectattr('przeczytane')|list|length %}
 <p>Tematy w kolejności, w jakiej pojawiały się na szkoleniach. Przerobione: <b>{{ done }}</b> z {{ course|length }}.</p>
 <div class="bar" style="margin-bottom:18px"><i style="width:{{ (100*done/(course|length or 1))|int }}%"></i></div>
 {% if course and done == course|length %}<div class="card">🎉 Wszystko przerobione! Teraz powtórki: <a href="/praca/fiszki">fiszki</a> i <a href="/praca/losowa-scenka">losowe scenki</a>.</div>{% endif %}
-<table>{% for a in course %}<tr><td style="width:36px">{{ loop.index }}.</td><td><a href="/praca/wiki/{{ a.slug }}?kurs=1"><b>{{ a.tytul }}</b></a>
+<table>{% for a in course %}<tr><td style="width:36px">{{ loop.index }}.</td><td><a href="/praca/wiki/{{ a.slug }}?kurs=1{{ '&ks=' ~ ks if ks }}"><b>{{ a.tytul }}</b></a>
 <div class="small soft">{{ (a.streszczenie or '')[:200] }}</div></td>
 <td class="small" style="width:150px">{% if a.przeczytane %}<span class="ok">✓ przerobione</span>{% else %}—{% endif %}{% if a.quiz_razem %}<br>test {{ a.quiz_dobrze }}/{{ a.quiz_razem }}{% endif %}</td></tr>
 {% else %}<tr><td class="soft">Kurs pojawi się, gdy opracuję pierwsze nagranie.</td></tr>{% endfor %}</table>

@@ -1,0 +1,25 @@
+{% extends "praca_base.html" %}
+{% block title %}{{ f.nazwa }}{% endblock %}
+{% block body %}
+<p class="small"><a href="/praca/ksiazki">← Książki</a></p>
+<h1>📘 {{ f.nazwa }}</h1>
+<p class="soft small">{{ np_status(f) }}{% if f.strony %} · {{ f.strony }} {{ 'slajdów' if f.rodzaj=='prezentacja' else 'stron' if f.rodzaj=='dokument' else 'fragmentów' }}{% endif %}{% if f.jakosc %} · {{ f.jakosc }}{% endif %}</p>
+{% if f.status not in ('gotowe','blad') %}<div class="bar" style="margin-bottom:14px"><i style="width:{{ f.postep|int }}%"></i></div>{% endif %}
+{% if f.zajawka %}<div class="card"><b>O czym to jest</b><div style="white-space:pre-wrap" class="small">{{ f.zajawka }}</div></div>{% endif %}
+<div class="row" style="margin-bottom:16px">
+  {% if n_art %}<a class="btn" href="/praca/kurs?plik={{ f.id }}">▶ Prowadź mnie przez ten materiał ({{ done }}/{{ n_art }})</a>
+  <a class="btn alt" href="/praca/podrecznik.pdf?plik={{ f.id }}">Podręcznik PDF z tego materiału</a>{% endif %}
+  <a class="btn alt" href="/praca/plik/{{ f.id }}">Tekst {{ 'i oryginał' if pdf }}</a>
+  <a class="btn alt" href="/praca/plik/{{ f.id }}/oryginal" target="_blank">Otwórz oryginał</a>
+</div>
+<h2>Rozdziały</h2>
+{% for ch, d, arts in per %}<div class="card">
+  <div class="row" style="justify-content:space-between"><b>{{ ch.nr }}. {{ ch.tytul }}</b>
+  <a class="small" href="/praca/plik/{{ f.id }}?t={{ ch.od|int }}">{{ np_czas(ch.od, f.rodzaj) }}{% if ch.do_ != ch.od %}–{{ ch.do_|int }}{% endif %} →</a></div>
+  {% if d.streszczenie or ch.streszczenie %}<p style="margin:8px 0">{{ d.streszczenie or ch.streszczenie }}</p>
+  {% else %}<p class="small soft">Streszczenie pojawi się, gdy przeczytam ten rozdział.</p>{% endif %}
+  {% if d.najwazniejsze %}<b class="small">Najważniejsze</b><ul class="small">{% for x in d.najwazniejsze %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.w_rozmowie %}<b class="small">W rozmowie z klientem</b><ul class="small">{% for x in d.w_rozmowie %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if arts %}<p class="small"><b>Hasła w wiki:</b> {% for a in arts %}<a href="/praca/wiki/{{ a.artykul }}">{{ a.tytul }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</div>{% else %}<p class="soft">Rozdziały pojawią się, gdy przeczytam materiał.</p>{% endfor %}
+{% endblock %}

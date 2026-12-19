@@ -12,7 +12,7 @@
 .kurs{background:var(--goldsoft);border:1px solid #e6d4ad;border-radius:10px;padding:10px 14px;margin-bottom:14px}
 </style>{% endblock %}
 {% block body %}
-{% if kurs %}<div class="kurs small"><b>Prowadzę Cię:</b> lekcja {{ pos }} z {{ n_course }} <div class="bar" style="margin-top:6px"><i style="width:{{ (100*pos/(n_course or 1))|int }}%"></i></div></div>{% endif %}
+{% if kurs %}<div class="kurs small"><b>Prowadzę Cię{{ ' przez ten materiał' if ks }}:</b> lekcja {{ pos }} z {{ n_course }} <div class="bar" style="margin-top:6px"><i style="width:{{ (100*pos/(n_course or 1))|int }}%"></i></div></div>{% endif %}
 <div class="lay">
 <div>
   <p class="small"><a href="/praca/wiki">← Wiki</a></p>
@@ -25,15 +25,15 @@
 
   <div class="card"><h2 style="margin-top:0">Przećwicz</h2>
     <div class="row">
-      {% if n_quiz %}<a class="btn" href="/praca/quiz/{{ a.slug }}{{ '?kurs=1' if kurs }}">Sprawdź się ({{ n_quiz }} pytań)</a>{% endif %}
+      {% if n_quiz %}<a class="btn" href="/praca/quiz/{{ a.slug }}{{ '?kurs=1' if kurs }}{{ '&ks=' ~ ks if kurs and ks }}">Sprawdź się ({{ n_quiz }} pytań)</a>{% endif %}
       {% for sid, d in scenes %}<a class="btn alt" href="/praca/scenka/{{ sid }}">📞 {{ d.tytul or 'Scenka' }}</a>{% endfor %}
       <a class="btn alt" href="/praca/podrecznik.pdf?haslo={{ a.slug }}">PDF tego hasła</a>
     </div>
     {% if prog and prog.quiz_razem %}<p class="small soft" style="margin-top:8px">Ostatni test: {{ prog.quiz_dobrze }}/{{ prog.quiz_razem }}</p>{% endif %}
   </div>
   <form method="post" action="/praca/wiki/{{ a.slug }}/przeczytane" class="row">
-    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="kurs" value="{{ '1' if kurs }}">
-    {% if prv %}<a class="btn alt" href="/praca/wiki/{{ prv.slug }}{{ '?kurs=1' if kurs }}">← {{ prv.tytul }}</a>{% endif %}
+    <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="kurs" value="{{ '1' if kurs }}"><input type="hidden" name="ks" value="{{ ks or '' }}">
+    {% if prv %}<a class="btn alt" href="/praca/wiki/{{ prv.slug }}{{ '?kurs=1' if kurs }}{{ '&ks=' ~ ks if kurs and ks }}">← {{ prv.tytul }}</a>{% endif %}
     {% if n_quiz %}<button class="btn" name="dalej" value="quiz">Rozumiem → test</button>{% endif %}
     <button class="btn {{ 'alt' if n_quiz }}" name="dalej" value="kurs">Rozumiem → dalej</button>
   </form>

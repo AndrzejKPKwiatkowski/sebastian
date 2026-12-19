@@ -20,11 +20,17 @@
   <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="stary" value="{{ k }}"><span style="width:90px">{{ k }}</span>
   <input type="text" name="nowy" value="{{ v }}" style="max-width:260px"><button class="btn sm alt">Zapisz</button></form>{% endfor %}</div>{% endif %}
 
+{% if f.rodzaj!='nagranie' %}<div class="row" style="margin:8px 0 12px"><a class="btn alt sm" href="/praca/ksiazka/{{ f.id }}">← Rozdziały i streszczenia</a>
+<a class="btn alt sm" href="/praca/plik/{{ f.id }}/oryginal" target="_blank">Otwórz oryginał</a></div>
+{% if pdf %}<iframe id="pdfv" src="/praca/plik/{{ f.id }}/oryginal#page={{ (t or 1)|float|int }}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe>
+<p class="small soft">Po lewej oryginał, niżej tekst, który z niego odczytałem — kliknij numer strony, żeby ją otworzyć; tekst możesz poprawić (np. po OCR).</p>{% endif %}{% endif %}
 {% if f.rodzaj=='nagranie' and audio %}<div class="player"><audio id="au" controls preload="metadata" style="width:100%" src="/praca/plik/{{ f.id }}/odsluch"></audio>
 <p class="small soft" style="margin:4px 0 0">Kliknij czas, żeby odsłuchać. Kliknij tekst, żeby go poprawić (zapisuje się sam) — potem „Opracuj ponownie”.</p></div>{% endif %}
 
 <div class="card">
+{% set ns = namespace(p=None) %}
 {% for s in segs %}
+  {% if f.rodzaj!='nagranie' and s.od != ns.p %}{% set ns.p = s.od %}<h3 id="p{{ s.od|int }}" style="margin:14px 0 4px">{{ np_czas(s.od, f.rodzaj)|capitalize }}</h3>{% endif %}
   <div class="seg" id="s{{ s.nr }}" data-od="{{ s.od }}">
     <span class="t" onclick="play({{ s.od }})">{{ np_czas(s.od, f.rodzaj) }}</span>
     <div>{% if s.mowca %}<span class="m">{{ names.get(s.mowca, s.mowca) }}</span>{% endif %}<span class="x" contenteditable="true" data-nr="{{ s.nr }}">{{ s.tekst }}</span>
@@ -36,7 +42,7 @@
 <button class="btn alt">Opracuj ponownie wiki z poprawionej transkrypcji</button></form>{% endif %}
 <script>
 const au=document.getElementById('au');
-function play(t){if(au){au.currentTime=Math.max(0,t-1);au.play();}}
+function play(t){if(au){au.currentTime=Math.max(0,t-1);au.play();}const v=document.getElementById('pdfv');if(v){v.src='/praca/plik/{{ f.id }}/oryginal#page='+Math.round(t);v.scrollIntoView({block:'start'});}}
 if(au){au.addEventListener('timeupdate',()=>{let cur=null;document.querySelectorAll('.seg').forEach(s=>{if(+s.dataset.od<=au.currentTime)cur=s;});
   document.querySelectorAll('.seg.on').forEach(s=>s.classList.remove('on'));if(cur)cur.classList.add('on');});
   {% if t %}au.addEventListener('loadedmetadata',()=>play({{ t|float }}),{once:true});{% endif %}}

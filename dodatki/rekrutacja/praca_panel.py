@@ -72,7 +72,46 @@ def register(app, ctx):
                              "WHERE n.plik=? GROUP BY a.slug ORDER BY od", (fid,)).fetchall()
         play = NP.folder(ctx) / "pliki" / f"{fid:04d}_odsluch.m4a"
         names = json.loads(f["mowcy"] or "{}")
-        return page("praca_plik.html", f=f, segs=segs, arts=arts, audio=play.exists(), names=names, t=request.args.get("t", ""))
+        return page("praca_plik.html", f=f, segs=segs, arts=arts, audio=play.exists(), names=names, t=request.args.get("t", ""),
+                    pdf=str(f["sciezka"]).lower().endswith(".pdf"))
+
+    @app.route("/praca/plik/<int:fid>/oryginal")
+    def praca_oryginal(fid):
+        with contextlib.closing(NP.db(ctx)) as c:
+            f = c.execute("SELECT * FROM pliki WHERE id=?", (fid,)).fetchone()
+        if not f or not Path(f["sciezka"]).exists():
+            abort(404)
+        return send_file(f["sciezka"], as_attachment=bool(request.args.get("pobierz")), download_name=f["nazwa"], conditional=True)
+
+    # ---------------------------------------------------------------- książki i gotowe materiały (2.48.2)
+    @app.route("/praca/ksiazki")
+    def praca_ksiazki():
+        with contextlib.closing(NP.db(ctx)) as c:
+            docs = c.execute("SELECT p.*, (SELECT COUNT(*) FROM rozdzialy r WHERE r.plik=p.id) n_rozdz FROM pliki p "
+                             "WHERE rodzaj<>'nagranie' ORDER BY kolejnosc DESC").fetchall()
+        return page("praca_ksiazki.html", docs=docs, tab_np="ksiazki")
+
+    @app.route("/praca/ksiazka/<int:fid>")
+    def praca_ksiazka(fid):
+        with contextlib.closing(NP.db(ctx)) as c:
+            f = c.execute("SELECT * FROM pliki WHERE id=?", (fid,)).fetchone()
+            if not f:
+                abort(404)
+            chaps = c.execute("SELECT * FROM rozdzialy WHERE plik=? ORDER BY nr", (fid,)).fetchall()
+            notes = c.execute("SELECT n.artykul, n.od, a.tytul FROM notatki n JOIN artykuly a ON a.slug=n.artykul WHERE n.plik=? "
+                              "AND a.gotowy=1 ORDER BY n.od", (fid,)).fetchall()
+        per = []
+        for ch in chaps:
+            seen, arts = set(), []
+            for n in notes:
+                if ch["od"] <= n["od"] <= ch["do_"] and n["artykul"] not in seen:
+                    seen.add(n["artykul"])
+                    arts.append(n)
+            per.append((ch, json.loads(ch["dane"] or "{}"), arts))
+        book = NP.course(ctx, fid)
+        done = sum(1 for a in book if a["przeczytane"])
+        return page("praca_ksiazka.html", f=f, per=per, n_art=len(book), done=done, tab_np="ksiazki",
+                    pdf=str(f["sciezka"]).lower().endswith(".pdf"))
 
     @app.route("/praca/plik/<int:fid>/odsluch")
     def praca_odsluch(fid):
@@ -135,28 +174,31 @@ def register(app, ctx):
             if not a:
                 abort(404)
             src = c.execute("SELECT n.plik, MIN(n.od) od, p.nazwa, p.rodzaj FROM notatki n JOIN pliki p ON p.id=n.plik WHERE n.artykul=? "
-                            "GROUP BY n.plik, CAST(n.od/60 AS INT) ORDER BY p.kolejnosc, od", (slug,)).fetchall()
+                            "GROUP BY n.plik, CASE p.rodzaj WHEN 'nagranie' THEN CAST(n.od/60 AS INT) ELSE n.od END "
+                            "ORDER BY p.kolejnosc, od", (slug,)).fetchall()
             linked = c.execute("SELECT slug, tytul FROM fts_art WHERE tresc MATCH ? AND slug<>? LIMIT 8",
                                ('"' + a["tytul"].replace('"', "") + '"', slug)).fetchall()
             n_quiz = c.execute("SELECT COUNT(*) FROM pytania WHERE artykul=? AND rodzaj='quiz'", (slug,)).fetchone()[0]
             scenes = c.execute("SELECT id, dane FROM pytania WHERE artykul=? AND rodzaj='scenka'", (slug,)).fetchall()
             prog = c.execute("SELECT * FROM postep WHERE artykul=?", (slug,)).fetchone()
             chat = c.execute("SELECT * FROM czat WHERE watek=? ORDER BY id", (f"wiki:{slug}",)).fetchall()
-        course = NP.course(ctx)
+        ks = request.args.get("ks", type=int)
+        course = NP.course(ctx, ks)
         idx = next((i for i, x in enumerate(course) if x["slug"] == slug), None)
         nxt = course[idx + 1] if idx is not None and idx + 1 < len(course) else None
         prv = course[idx - 1] if idx else None
         return page("praca_haslo.html", a=a, body=Markup(NP.md_html(a["tresc"], titles())), src=src, linked=linked, n_quiz=n_quiz,
                     scenes=[(s["id"], json.loads(s["dane"])) for s in scenes], prog=prog, chat=chat, nxt=nxt, prv=prv,
-                    kurs=request.args.get("kurs") == "1", pos=(idx + 1 if idx is not None else 0), n_course=len(course),
+                    kurs=request.args.get("kurs") == "1", ks=ks, pos=(idx + 1 if idx is not None else 0), n_course=len(course),
                     loads=json.loads, tab_np="wiki")
 
     @app.route("/praca/wiki/<slug>/przeczytane", methods=["POST"])
     def praca_przeczytane(slug):
         NP.mark_read(ctx, slug)
+        ks = request.form.get("ks", type=int)
         if request.form.get("dalej") == "quiz":
-            return redirect(url_for("praca_quiz", slug=slug, kurs=request.form.get("kurs", "")))
-        return redirect(url_for("praca_kurs"))
+            return redirect(url_for("praca_quiz", slug=slug, kurs=request.form.get("kurs", ""), ks=ks or None))
+        return redirect(url_for("praca_kurs", plik=ks or None))
 
     @app.route("/praca/wiki/<slug>/odswiez", methods=["POST"])
     def praca_odswiez(slug):
@@ -165,11 +207,12 @@ def register(app, ctx):
 
     @app.route("/praca/kurs")
     def praca_kurs():
-        course = NP.course(ctx)
+        ks = request.args.get("plik", type=int)
+        course = NP.course(ctx, ks)
         nxt = next((a for a in course if not a["przeczytane"]), None)
         if nxt:
-            return redirect(url_for("praca_haslo", slug=nxt["slug"], kurs=1))
-        return page("praca_kurs.html", course=course, tab_np="kurs")
+            return redirect(url_for("praca_haslo", slug=nxt["slug"], kurs=1, ks=ks or None))
+        return page("praca_kurs.html", course=course, ks=ks, tab_np="kurs")
 
     @app.route("/praca/spis")
     def praca_spis():
@@ -202,7 +245,7 @@ def register(app, ctx):
             NP.quiz_result(ctx, slug, good, len(qs))
             result["_wynik"] = (good, len(qs))
         return page("praca_quiz.html", a=a, qs=qs, result=result, scene=scenes["id"] if scenes else None,
-                    kurs=request.values.get("kurs") == "1", tab_np="kurs")
+                    kurs=request.values.get("kurs") == "1", ks=request.values.get("ks", type=int), tab_np="kurs")
 
     @app.route("/praca/scenka/<int:sid>", methods=["GET", "POST"])
     def praca_scenka(sid):
@@ -280,11 +323,17 @@ def register(app, ctx):
     # ---------------------------------------------------------------- podręcznik PDF
     @app.route("/praca/podrecznik.pdf")
     def praca_pdf():
-        slugs = [request.args["haslo"]] if request.args.get("haslo") else None
-        dest = NP.folder(ctx) / "robocze" / ("podrecznik.pdf" if not slugs else f"haslo_{slugs[0]}.pdf")
+        slugs, title, sub = ([request.args["haslo"]] if request.args.get("haslo") else None), "Mój podręcznik", ""
+        ks = request.args.get("plik", type=int)
+        if ks:
+            with contextlib.closing(NP.db(ctx)) as c:
+                f = c.execute("SELECT nazwa FROM pliki WHERE id=?", (ks,)).fetchone()
+            slugs, title, sub = [a["slug"] for a in NP.course(ctx, ks)], "Podręcznik do materiału", (f["nazwa"] if f else "")
+        tag = f"plik{ks}" if ks else (f"haslo_{slugs[0]}" if slugs else "podrecznik")
+        dest = NP.folder(ctx) / "robocze" / f"{tag}.pdf"
         dest.parent.mkdir(exist_ok=True)
-        NP.handbook_pdf(ctx, dest, slugs)
-        name = "Podrecznik_nowa_praca.pdf" if not slugs else f"Haslo_{slugs[0]}.pdf"
+        NP.handbook_pdf(ctx, dest, slugs, title=title, subtitle=sub)
+        name = "Podrecznik_nowa_praca.pdf" if not slugs else f"Podrecznik_{tag}.pdf"
         return send_file(dest, mimetype="application/pdf", as_attachment=bool(request.args.get("pobierz")), download_name=name)
 
     return app

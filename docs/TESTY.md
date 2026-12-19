@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.48.2 — Książki i gotowe materiały
+
+- `test_nowa_praca.Ksiazki.test_pdf_strony_rozdzialy_ocr_i_panel` — PDF z zakładkami (2 rozdziały) i stroną-skanem: 4 strony, rozdziały z zakładek, OCR na 1 stronie (udawany Tesseract), streszczenia rozdziałów, tekst z OCR w wyszukiwarce ze stroną 4; strona książki, lista, podgląd oryginału na stronie 3, kurs przez materiał (ks=), źródło „s. 1” w haśle, podręcznik PDF z materiału.
+- `test_prezentacja_slajdy_i_word_z_naglowkami` — prezentacja → 2 slajdy, „slajd 2”; Word z nagłówkami → spis i rozdziały; bez spisu → „S. 21–25”.
+
 ## 2.48.1 — Bank Pekao S.A.
 
 - `test_nowa_praca.NowaPraca.test_bank_pekao_nie_pko` — w kodzie i na stronie startowej nie ma PKO (poza instrukcją korekty), słownik Whispera z Pekao; `redo_all` czyści wiki i zostawia transkrypcje, z `--transkrypcja` zeruje etap.

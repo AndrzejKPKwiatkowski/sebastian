@@ -42,6 +42,10 @@ def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="")
                 "scenki": [{"tytul": "Zablokowany dostęp", "klient": "właścicielka JDG", "sytuacja": "nie może zapłacić faktury",
                             "pierwsze_zdanie": "Dzień dobry, nie mogę się zalogować, a muszę zapłacić ZUS!", "dobre_kroki": ["Uspokój", "Sprawdź tożsamość"]}],
                 "fiszki": [{"przod": "Co to PekaoBiznes24?", "tyl": "Bankowość internetowa dla firm."}]}
+    if "Streść rozdział" in prompt:
+        return {"streszczenie": "Rozdział o logowaniu i uprawnieniach.", "najwazniejsze": ["login + hasło"], "w_rozmowie": ["klient zapomniał hasła"]}
+    if "wrzuciła materiał" in prompt:
+        return "To podręcznik do PekaoBiznes24."
     if "krótką zajawkę" in prompt:
         return "To nagranie jest o blokadach dostępu."
     if "Popraw TYLKO" in prompt:
@@ -258,6 +262,103 @@ class NowaPraca(RekrutacjaBase):
         self.assertIn("http://mac.tail.ts.net:8790/praca", m["html"])
         self.assertIn("wdrażamy się razem", m["body"])
         self.assertEqual(self.ctx.settings()["tryb"], "praca")
+
+
+class Ksiazki(NowaPraca):
+    """2.48.2 — gotowe PDF-y, prezentacje i dokumenty: strony, spis treści → rozdziały, OCR skanów, streszczenia, źródła ze stroną."""
+
+    def make_pdf(self, path):
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfgen import canvas
+        from PIL import Image
+        img = Path(self.ctx.folder()) / "skan.png"
+        Image.new("RGB", (200, 120), "white").save(img)
+        c = canvas.Canvas(str(path), pagesize=A4)
+        texts = ["Logowanie do PekaoBiznes24. Klient loguje się loginem i hasłem. " * 6,
+                 "Blokada po trzech błędnych próbach. Odblokowanie w systemie. " * 6,
+                 "Uprawnienia użytkowników w firmie. Pełnomocnik dostaje dostęp. " * 6, None]
+        for i, t in enumerate(texts, 1):
+            if i == 1:
+                c.bookmarkPage("r1"); c.addOutlineEntry("Logowanie do PekaoBiznes24", "r1", level=0)
+            if i == 3:
+                c.bookmarkPage("r2"); c.addOutlineEntry("Uprawnienia użytkowników", "r2", level=0)
+            if t:
+                y = 780
+                for k in range(0, len(t), 90):
+                    c.drawString(60, y, t[k:k + 90]); y -= 16
+            else:
+                c.drawImage(str(img), 60, 500, 200, 120)          # strona ze skanu — sam obrazek
+            c.showPage()
+        c.save()
+
+    def test_pdf_strony_rozdzialy_ocr_i_panel(self):
+        K = importlib.import_module(self.mod.__name__ + ".ksiazki")
+        fid = self.NP.add_file(self.ctx, "Podręcznik PekaoBiznes24.pdf", self.make_pdf)
+        with patch.object(K, "ocr_png", lambda png: "Tekst ze skanu: limity przelewów dla firm."):
+            self.NP.process(self.ctx, fid)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            f = c.execute("SELECT * FROM pliki WHERE id=?", (fid,)).fetchone()
+            ch = c.execute("SELECT * FROM rozdzialy WHERE plik=? ORDER BY nr", (fid,)).fetchall()
+            pages = sorted({r["od"] for r in c.execute("SELECT od FROM segmenty WHERE plik=?", (fid,))})
+        self.assertEqual(f["status"], "gotowe", f["info"])
+        self.assertEqual((f["rodzaj"], f["strony"]), ("dokument", 4))
+        self.assertIn("OCR (Tesseract) na 1", f["jakosc"])
+        self.assertIn("podręcznik", f["zajawka"])
+        self.assertEqual([(r["tytul"], r["od"], r["do_"]) for r in ch], [("Logowanie do PekaoBiznes24", 1, 2), ("Uprawnienia użytkowników", 3, 4)])
+        self.assertTrue(all("logowaniu" in r["streszczenie"] for r in ch))
+        self.assertEqual(pages, [1.0, 2.0, 3.0, 4.0])
+        self.assertEqual(self.NP.mmss(3, "dokument"), "s. 3")
+        arts, segs = self.NP.search(self.ctx, "limity przelewów")
+        self.assertTrue(segs and segs[0]["od"] == 4.0)                       # tekst z OCR w wyszukiwarce, ze stroną
+        cl = self.client()
+        book = cl.get(f"/praca/ksiazka/{fid}").get_data(as_text=True)
+        self.assertIn("Uprawnienia użytkowników", book)
+        self.assertIn("Rozdział o logowaniu", book)
+        self.assertIn("Prowadź mnie przez ten materiał", book)
+        self.assertIn("Podręcznik PekaoBiznes24.pdf", cl.get("/praca/ksiazki").get_data(as_text=True))
+        view = cl.get(f"/praca/plik/{fid}?t=3").get_data(as_text=True)
+        self.assertIn(f"/praca/plik/{fid}/oryginal#page=3", view)
+        self.assertIn('id="p3"', view)
+        self.assertTrue(cl.get(f"/praca/plik/{fid}/oryginal").data.startswith(b"%PDF"))
+        r = cl.get(f"/praca/kurs?plik={fid}")
+        self.assertIn(f"ks={fid}", r.headers["Location"])
+        self.assertIn("s. 1", cl.get("/praca/wiki/blokada-dostepu-do-pekaobiznes24").get_data(as_text=True))   # źródło ze stroną
+        self.assertTrue(cl.get(f"/praca/podrecznik.pdf?plik={fid}").data.startswith(b"%PDF"))
+
+    def test_prezentacja_slajdy_i_word_z_naglowkami(self):
+        from pptx import Presentation
+        import docx
+        K = importlib.import_module(self.mod.__name__ + ".ksiazki")
+
+        def pptx(path):
+            pr = Presentation()
+            for t in ("Logowanie", "Uprawnienia"):
+                sl = pr.slides.add_slide(pr.slide_layouts[1])
+                sl.shapes.title.text = t
+                sl.placeholders[1].text = f"{t}: szczegóły dla klientów firmowych w PekaoBiznes24."
+            pr.save(str(path))
+        fid = self.NP.add_file(self.ctx, "Szkolenie.pptx", pptx)
+        self.NP.process(self.ctx, fid)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            f = c.execute("SELECT * FROM pliki WHERE id=?", (fid,)).fetchone()
+        self.assertEqual((f["status"], f["rodzaj"], f["strony"]), ("gotowe", "prezentacja", 2))
+        self.assertEqual(self.NP.mmss(2, "prezentacja"), "slajd 2")
+
+        def word(path):
+            d = docx.Document()
+            for h in ("Rozdział A", "Rozdział B"):
+                d.add_heading(h, level=1)
+                for _ in range(3):
+                    d.add_paragraph(f"{h}: treść o obsłudze klienta firmowego. " * 20)
+            d.save(str(path))
+        p = Path(self.ctx.folder()) / "w.docx"
+        word(p)
+        pages, toc, _ = K.read_document(p)
+        self.assertEqual([t for _, t, _ in toc], ["Rozdział A", "Rozdział B"])
+        chaps = K.chapters(toc, pages, "tekst")
+        self.assertEqual([c[0] for c in chaps], ["Rozdział A", "Rozdział B"])
+        self.assertEqual(chaps[0][1], 1)
+        self.assertEqual(K.chapters([], [(i, "x") for i in range(1, 26)], "dokument")[-1], ("S. 21–25", 21, 25))
 
 
 if __name__ == "__main__":

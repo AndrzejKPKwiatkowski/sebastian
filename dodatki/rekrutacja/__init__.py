@@ -641,6 +641,9 @@ def cmd_praca(ctx, args):
                 ("token Hugging Face (do pobrania modelu mówców)", bool(R.secret(ctx, "huggingface")),
                  "python sebastian.py dodatek rekrutacja praca token"),
                 ("DeepFilterNet (odszumianie AI, opcjonalnie)", bool(NP.find_bin("deepFilter")), "python -m pip install deepfilternet"),
+                ("PyMuPDF (czytanie PDF-ów, spis treści)", importlib.util.find_spec("pymupdf") is not None or importlib.util.find_spec("fitz") is not None,
+                 "python -m pip install pymupdf"),
+                ("Tesseract (OCR skanów w PDF-ach)", bool(NP.find_bin("tesseract")), "brew install tesseract tesseract-lang"),
                 ("lokalny model Ollama", True, "")]
         try:
             m = NP.guard_model(NP.model_name(ctx))
@@ -651,7 +654,7 @@ def cmd_praca(ctx, args):
             print(("✅ " if ok else "⚠️  ") + name + ("" if ok else f"\n     → {fix}"))
         if len(args) > 1 and args[1] == "instaluj":
             import subprocess, sys
-            for pkg, ok in (("mlx-whisper", rows[1][1]), ("pyannote.audio", rows[2][1])):
+            for pkg, ok in (("mlx-whisper", rows[1][1]), ("pyannote.audio", rows[2][1]), ("pymupdf", rows[5][1])):
                 if not ok:
                     print(f"Instaluję {pkg}…")
                     subprocess.run([sys.executable, "-m", "pip", "install", pkg])

@@ -10,7 +10,8 @@ Wszystko prostym językiem — masz to rozumieć, nie wkuwać.</p>
 
 <div class="card">
   <h2 style="margin-top:0">Wrzuć nagranie albo materiały</h2>
-  <p class="small soft">Nagrania (mp3, m4a, mp4, mov, wav…) nawet wielogodzinne, dokumenty (pdf, docx, pptx, txt). Najpierw w kilka–kilkanaście minut
+  <p class="small soft">Nagrania (mp3, m4a, mp4, mov, wav…) nawet wielogodzinne, a także gotowe materiały i książki od banku (pdf, docx, pptx, txt) —
+  PDF-y czytam strona po stronie (skany też), dzielę na rozdziały, streszczam i dokładam do wiki ze wskazaniem strony. Przy nagraniach: Najpierw w kilka–kilkanaście minut
   dostaniesz <b>szybki podgląd</b> — o czym jest nagranie. Potem biorę się za ciężką robotę: czyszczę dźwięk, przepisuję najdokładniejszym modelem,
   rozpoznaję, kto mówi, i poprawiam błędy. To może potrwać kilka godzin — za to wynik będzie porządny.</p>
   <form id="up" method="post" action="/praca/wgraj" enctype="multipart/form-data">
@@ -23,6 +24,7 @@ Wszystko prostym językiem — masz to rozumieć, nie wkuwać.</p>
 
 <div class="grid">
   <a class="tile" href="/praca/kurs"><b>▶ Prowadź mnie</b><span class="soft small">{% if nxt %}Dalej: {{ nxt.tytul }}{% else %}Kurs krok po kroku{% endif %}</span></a>
+  <a class="tile" href="/praca/ksiazki"><b>📘 Książki</b><span class="soft small">materiały od banku, rozdział po rozdziale</span></a>
   <a class="tile" href="/praca/wiki"><b>📚 Wiki</b><span class="soft small">{{ np_stats.hasla }} haseł · wyszukiwanie</span></a>
   <a class="tile" href="/praca/losowa-scenka"><b>📞 Losowa scenka</b><span class="soft small">rozmowa z „klientem”</span></a>
   <a class="tile" href="/praca/fiszki"><b>🃏 Fiszki</b><span class="soft small">{{ np_stats.fiszki_dzis }} na dziś</span></a>
@@ -34,12 +36,12 @@ Wszystko prostym językiem — masz to rozumieć, nie wkuwać.</p>
 {% for f in files %}
 <div class="card" data-id="{{ f.id }}" data-st="{{ f.status }}" data-z="{{ 1 if f.zajawka else 0 }}">
   <div class="row" style="justify-content:space-between">
-    <div><b>{{ '🎙' if f.rodzaj=='nagranie' else '📄' }} <a href="/praca/plik/{{ f.id }}">{{ f.nazwa }}</a></b>
-      <span class="small soft">· {{ f.dodano[:16].replace('T',' ') }}{% if f.czas_s %} · {{ np_czas(f.czas_s) }}{% endif %}</span></div>
+    <div><b>{{ '🎙' if f.rodzaj=='nagranie' else '📘' }} <a href="{{ '/praca/plik/' ~ f.id if f.rodzaj=='nagranie' else '/praca/ksiazka/' ~ f.id }}">{{ f.nazwa }}</a></b>
+      <span class="small soft">· {{ f.dodano[:16].replace('T',' ') }}{% if f.czas_s %} · {{ np_czas(f.czas_s) }}{% endif %}{% if f.strony %} · {{ f.strony }} {{ 'slajdów' if f.rodzaj=='prezentacja' else 'stron' if f.rodzaj=='dokument' else 'fragmentów' }}{% endif %}</span></div>
     <span class="small st">{{ np_status(f) }}</span>
   </div>
   {% if f.status not in ('gotowe','blad') %}<div class="bar" style="margin-top:8px"><i style="width:{{ f.postep|int }}%"></i></div>{% endif %}
-  {% if f.zajawka %}<details {{ 'open' if f.status in ('dokladna','opracowanie') }} style="margin-top:10px"><summary><b>Szybki podgląd — o czym to jest</b></summary>
+  {% if f.zajawka %}<details {{ 'open' if f.status in ('dokladna','opracowanie') }} style="margin-top:10px"><summary><b>{{ 'Szybki podgląd' if f.rodzaj=='nagranie' else 'Pierwszy rzut oka' }} — o czym to jest</b></summary>
     <div class="small" style="white-space:pre-wrap;margin-top:6px">{{ f.zajawka }}</div></details>{% endif %}
   {% if f.status=='blad' %}<form method="post" action="/praca/plik/{{ f.id }}/ponow" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="btn sm alt">Spróbuj ponownie</button></form>{% endif %}
 </div>

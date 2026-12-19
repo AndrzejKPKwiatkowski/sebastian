@@ -52,13 +52,15 @@ CREATE TABLE IF NOT EXISTS fiszki(id INTEGER PRIMARY KEY, artykul TEXT, przod TE
 CREATE TABLE IF NOT EXISTS postep(artykul TEXT PRIMARY KEY, przeczytane TEXT DEFAULT '', quiz_dobrze INTEGER DEFAULT 0,
   quiz_razem INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS czat(id INTEGER PRIMARY KEY, watek TEXT, rola TEXT, tekst TEXT, zrodla TEXT DEFAULT '[]', czas TEXT);
+CREATE TABLE IF NOT EXISTS rozdzialy(id INTEGER PRIMARY KEY, plik INTEGER, nr INTEGER, tytul TEXT, od REAL, do_ REAL,
+  streszczenie TEXT DEFAULT '', dane TEXT DEFAULT '{}');
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_art USING fts5(slug UNINDEXED, tytul, tresc, tokenize='unicode61 remove_diacritics 2');
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_seg USING fts5(plik UNINDEXED, od UNINDEXED, tekst, tokenize='unicode61 remove_diacritics 2');
 """
 
 
 MIGRACJE = [("pliki", "zajawka", "TEXT DEFAULT ''"), ("pliki", "etap", "TEXT DEFAULT ''"), ("pliki", "mowcy", "TEXT DEFAULT '{}'"),
-            ("pliki", "jakosc", "TEXT DEFAULT ''"), ("segmenty", "mowca", "TEXT DEFAULT ''"), ("segmenty", "surowy", "TEXT DEFAULT ''")]
+            ("pliki", "jakosc", "TEXT DEFAULT ''"), ("segmenty", "mowca", "TEXT DEFAULT ''"), ("pliki", "strony", "INTEGER DEFAULT 0"), ("segmenty", "surowy", "TEXT DEFAULT ''")]
 
 
 def db(ctx):
@@ -79,8 +81,10 @@ def now(ctx):
 
 
 def kind_of(name):
+    """nagranie · dokument (PDF, ze stronami) · prezentacja (slajdy) · tekst (Word, txt — fragmenty)."""
+    from . import ksiazki as K
     ext = Path(name).suffix.lower()
-    return "nagranie" if ext in AUDIO else "dokument" if ext in DOCS else ""
+    return "nagranie" if ext in AUDIO else K.kind_of(ext) if ext in DOCS else ""
 
 
 def safe_name(name):
@@ -112,6 +116,8 @@ def status_text(r):
         return "w kolejce"
     if s == "transkrypcja":
         return f"przepisuję nagranie — {int(r['postep'] or 0)}%"
+    if s == "czytam":
+        return f"czytam strony — {int(r['postep'] or 0)}%"
     if s == "podglad":
         return f"szybki podgląd — {int(r['postep'] or 0)}%"
     if s == "dokladna":
@@ -454,7 +460,8 @@ def doc_segments(text):
 
 def mmss(sec, kind="nagranie"):
     if kind != "nagranie":
-        return f"akapit {int(sec) + 1}"
+        from . import ksiazki as K
+        return K.label(sec, kind)
     sec = int(sec or 0)
     h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
@@ -562,6 +569,9 @@ def _times(ts, kind):
     m = re.match(r"akapit (\d+)", ts)
     if m:
         return float(int(m.group(1)) - 1)
+    m = re.search(r"(?i)(?:s\.|str\.|strona|slajd|fragment)\s*(\d+)", ts)
+    if m:
+        return float(int(m.group(1)))
     parts = [int(x) for x in re.findall(r"\d+", ts)][:3]
     if not parts:
         return None
@@ -715,22 +725,42 @@ def process(ctx, fid):
                 notes.append(f"korekta: {fixed} poprawionych kawałków")
                 save_segments(ctx, fid, segs, total)
                 set_(etap="dokladna", mowcy=json.dumps(names, ensure_ascii=False), jakosc=" · ".join(n for n in notes if n), info="")
-        elif etap == "":
-            set_(status="transkrypcja", postep=50, info="")
-            segs = doc_segments(doc_text(row["sciezka"]))
+        elif etap == "":                               # 2.48.2: książki i gotowe materiały — strony, rozdziały, OCR
+            from . import ksiazki as K
+            set_(status="czytam", postep=0, info="")
+            pages, toc, notes = K.read_document(row["sciezka"], on_progress=lambda p: set_(postep=round(90 * p, 1)))
+            segs = K.page_segments(pages)
             if not segs:
-                raise RuntimeError("Nie ma w nim tekstu do opracowania (pusty plik?).")
+                raise RuntimeError("Nie ma w nim tekstu do opracowania (pusty plik albo skan bez OCR — zainstaluj Tesseract).")
             save_segments(ctx, fid, segs, 0)
-            set_(etap="dokladna")
+            chaps = K.chapters(toc, pages, row["rodzaj"])
+            with LOCK, contextlib.closing(db(ctx)) as c:
+                c.execute("DELETE FROM rozdzialy WHERE plik=?", (fid,))
+                for n, (t, a, b) in enumerate(chaps, 1):
+                    c.execute("INSERT INTO rozdzialy(plik, nr, tytul, od, do_) VALUES(?,?,?,?,?)", (fid, n, t[:160], a, b))
+                c.commit()
+            z = ""
+            with contextlib.suppress(Exception):
+                z = K.teaser(llm, ctx, STANOWISKO, row["nazwa"], row["rodzaj"], pages, chaps, segs)
+            notes.append(f"{len(chaps)} rozdziałów" + (" (ze spisu treści)" if toc else ""))
+            set_(etap="dokladna", strony=len(pages), zajawka=z, jakosc=" · ".join(notes), postep=100)
         set_(status="opracowanie", postep=0, info="")
         with contextlib.closing(db(ctx)) as c:
             segs = [dict(od=r["od"], do=r["do_"], tekst=r["tekst"]) for r in c.execute("SELECT * FROM segmenty WHERE plik=? ORDER BY nr", (fid,))]
             c.execute("DELETE FROM notatki WHERE plik=?", (fid,))
             c.commit()
-        parts = chunks(segs, row["rodzaj"])
+        doc = row["rodzaj"] != "nagranie"
+        if doc:
+            from . import ksiazki as K
+            with contextlib.closing(db(ctx)) as c:
+                chaps = [(r["tytul"], r["od"], r["do_"]) for r in c.execute("SELECT * FROM rozdzialy WHERE plik=? ORDER BY nr", (fid,))]
+            parts = K.chapter_chunks(segs, chaps, row["rodzaj"])
+        else:
+            parts = chunks(segs, row["rodzaj"])
+        share = 50.0 if doc else 60.0
         touched = []
         for i, ch in enumerate(parts):
-            res = llm(ctx, EXTRACT_PROMPT.format(stanowisko=STANOWISKO, co="nagrania" if row["rodzaj"] == "nagranie" else "materiałów",
+            res = llm(ctx, EXTRACT_PROMPT.format(stanowisko=STANOWISKO, co="nagrania" if not doc else "materiałów (książki/podręcznika)",
                                                  tekst=ch["tekst"]), as_json=True, max_tokens=3000)
             topics = [t for t in (res.get("tematy") or []) if isinstance(t, dict) and str(t.get("tytul", "")).strip()]
             with LOCK, contextlib.closing(db(ctx)) as c:
@@ -738,7 +768,8 @@ def process(ctx, fid):
                 for t in topics:
                     title = mapping.get(t["tytul"].strip(), t["tytul"].strip())
                     od = _times(t.get("od"), row["rodzaj"])
-                    od = ch["od"] if od is None else od
+                    if od is None or (doc and not (ch["od"] <= od <= (ch.get("do") or ch["od"]))):
+                        od = ch["od"]                       # znacznik spoza tego kawałka — biorę jego początek
                     slug = ensure_article(c, title, row["kolejnosc"] * 100000 + od, now(ctx))
                     c.execute("INSERT INTO notatki(artykul, plik, od, dane) VALUES(?,?,?,?)", (slug, fid, od, json.dumps(t, ensure_ascii=False)))
                     for p in t.get("pojecia") or []:
@@ -748,10 +779,25 @@ def process(ctx, fid):
                     if slug not in touched:
                         touched.append(slug)
                 c.commit()
-            set_(postep=round(60.0 * (i + 1) / len(parts), 1))
+            set_(postep=round(share * (i + 1) / len(parts), 1))
+        if doc:                                             # streszczenia rozdziałów
+            with contextlib.closing(db(ctx)) as c:
+                rows = c.execute("SELECT * FROM rozdzialy WHERE plik=? ORDER BY nr", (fid,)).fetchall()
+            for k, r in enumerate(rows):
+                set_(info=f"streszczam rozdział {k + 1}/{len(rows)}")
+                d = {}
+                with contextlib.suppress(Exception):
+                    d = K.summarize_chapter(llm, ctx, STANOWISKO, r["tytul"], r["od"], r["do_"], row["rodzaj"], segs) or {}
+                with LOCK, contextlib.closing(db(ctx)) as c:
+                    c.execute("UPDATE rozdzialy SET streszczenie=?, dane=? WHERE id=?",
+                              (str(d.get("streszczenie") or ""), json.dumps(d, ensure_ascii=False), r["id"]))
+                    c.commit()
+                set_(postep=round(50 + 15.0 * (k + 1) / max(1, len(rows)), 1))
+            set_(info="")
+        base = 65.0 if doc else 60.0
         for j, slug in enumerate(touched):
             write_article(ctx, slug)
-            set_(postep=round(60 + 40.0 * (j + 1) / len(touched), 1))
+            set_(postep=round(base + (100 - base) * (j + 1) / len(touched), 1))
         set_(status="gotowe", postep=100, info=f"{len(touched)} haseł w wiki")
     except Exception as e:
         ctx.log.exception(f"Nowa praca: plik {fid}")
@@ -760,7 +806,7 @@ def process(ctx, fid):
 
 def next_job(ctx):
     with contextlib.closing(db(ctx)) as c:
-        r = c.execute("SELECT id FROM pliki WHERE status IN ('czeka','podglad','dokladna','transkrypcja','opracowanie') "
+        r = c.execute("SELECT id FROM pliki WHERE status IN ('czeka','czytam','podglad','dokladna','transkrypcja','opracowanie') "
                       "ORDER BY kolejnosc LIMIT 1").fetchone()
         return r["id"] if r else None
 
@@ -782,7 +828,9 @@ def redo_all(ctx, transcription=False):
     with LOCK, contextlib.closing(db(ctx)) as c:
         if transcription:
             c.execute("UPDATE pliki SET etap='', zajawka='', status='czeka', postep=0, info='od nowa — z poprawionym słownikiem'")
+            c.execute("DELETE FROM rozdzialy")
         else:
+            c.execute("UPDATE rozdzialy SET streszczenie='', dane='{}'")
             c.execute("UPDATE pliki SET status='czeka', postep=0, info='opracowuję ponownie' WHERE etap<>''")
         c.execute("DELETE FROM notatki")
         c.execute("DELETE FROM artykuly")
@@ -839,8 +887,9 @@ def context_for(ctx, question, slug=None, budget=9000):
                     srcs.append({"typ": "wiki", "slug": a["slug"], "tytul": a["tytul"], "tekst": (a["tresc"] or "")[:2500]})
             for r in c.execute("SELECT plik, od FROM fts_seg WHERE fts_seg MATCH ? ORDER BY bm25(fts_seg) LIMIT 6", (fq,)):
                 p = c.execute("SELECT nazwa, rodzaj FROM pliki WHERE id=?", (r["plik"],)).fetchone()
+                lo, hi = (float(r["od"]) - 40, float(r["od"]) + 60) if p["rodzaj"] == "nagranie" else (float(r["od"]), float(r["od"]))
                 near = c.execute("SELECT od, tekst FROM segmenty WHERE plik=? AND od BETWEEN ? AND ? ORDER BY nr",
-                                 (r["plik"], float(r["od"]) - 40, float(r["od"]) + 60)).fetchall()
+                                 (r["plik"], lo, hi)).fetchall()
                 text = " ".join(x["tekst"] for x in near)[:1500]
                 srcs.append({"typ": "nagranie", "plik": r["plik"], "od": float(r["od"]), "tytul": f"{p['nazwa']} @ {mmss(r['od'], p['rodzaj'])}",
                              "tekst": text})
@@ -969,9 +1018,14 @@ def quiz_result(ctx, slug, good, total):
         c.commit()
 
 
-def course(ctx):
-    """Kolejność kursu: tak, jak tematy pojawiały się na szkoleniach."""
+def course(ctx, fid=None):
+    """Kolejność kursu: tak, jak tematy pojawiały się na szkoleniach. fid — tylko hasła z jednej książki/nagrania (w jej kolejności)."""
     with contextlib.closing(db(ctx)) as c:
+        if fid:
+            return [dict(r) for r in c.execute(
+                "SELECT a.slug, a.tytul, a.streszczenie, a.gotowy, p.przeczytane, p.quiz_dobrze, p.quiz_razem, MIN(n.od) od "
+                "FROM notatki n JOIN artykuly a ON a.slug=n.artykul LEFT JOIN postep p ON p.artykul=a.slug "
+                "WHERE n.plik=? AND a.gotowy=1 GROUP BY a.slug ORDER BY od", (fid,))]
         return [dict(r) for r in c.execute("SELECT a.slug, a.tytul, a.streszczenie, a.gotowy, p.przeczytane, p.quiz_dobrze, p.quiz_razem "
                                            "FROM artykuly a LEFT JOIN postep p ON p.artykul=a.slug WHERE a.gotowy=1 ORDER BY a.kolejnosc")]
 
@@ -1027,7 +1081,7 @@ def md_html(md, titles):
 
 # ================================================================ podręcznik PDF
 
-def handbook_pdf(ctx, dest, slugs=None):
+def handbook_pdf(ctx, dest, slugs=None, title="Mój podręcznik", subtitle=""):
     """PDF: strona tytułowa, spis treści, hasła w kolejności kursu, po każdym „Sprawdź się” i scenki, na końcu słowniczek
     i odpowiedzi. Montserrat z dodatku (polskie znaki)."""
     from reportlab.lib import colors
@@ -1072,8 +1126,9 @@ def handbook_pdf(ctx, dest, slugs=None):
         return out
     with contextlib.closing(db(ctx)) as c:
         arts = [dict(r) for r in c.execute("SELECT * FROM artykuly WHERE gotowy=1 ORDER BY kolejnosc")]
-        if slugs:
-            arts = [a for a in arts if a["slug"] in set(slugs)]
+        if slugs:                                       # 2.48.2: w podanej kolejności (np. kolejność książki)
+            pos = {sl: i for i, sl in enumerate(slugs)}
+            arts = sorted([a for a in arts if a["slug"] in pos], key=lambda a: pos[a["slug"]])
         qs = {}
         for r in c.execute("SELECT * FROM pytania"):
             qs.setdefault(r["artykul"], []).append(dict(r))
@@ -1088,7 +1143,7 @@ def handbook_pdf(ctx, dest, slugs=None):
         canv.setStrokeColor(gold)
         canv.line(18 * mm, A4[1] - 12 * mm, A4[0] - 18 * mm, A4[1] - 12 * mm)
         canv.restoreState()
-    story = [Spacer(1, 70 * mm), para("Mój podręcznik", "t"), Spacer(1, 6 * mm),
+    story = [Spacer(1, 70 * mm), para(title, "t"), Spacer(1, 6 * mm)] + ([para(subtitle, "st"), Spacer(1, 4 * mm)] if subtitle else []) + [
              para("Inspektor w contact center dla klientów firmowych · Bank Pekao S.A.", "st"), Spacer(1, 4 * mm),
              para(f"Opracowane przez Sebastiana z Twoich szkoleń · {dt.date.today():%d.%m.%Y}", "st"), Spacer(1, 30 * mm),
              para("Wszystko prostym językiem. Procedury — krok po kroku, tak jak na szkoleniu. "
