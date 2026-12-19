@@ -1,0 +1,14 @@
+{% extends "praca_base.html" %}
+{% block title %}Książki i materiały{% endblock %}
+{% block body %}
+<h1>Książki i materiały</h1>
+<p>Gotowe PDF-y, prezentacje i dokumenty od banku. Każdy czytam strona po stronie, dzielę na rozdziały, streszczam prostym językiem
+i dokładam wiedzę do wiki — zawsze z numerem strony, żebyś mogła sprawdzić w oryginale.</p>
+<p><a class="btn" href="/praca">Wrzuć materiał na stronie Start</a></p>
+{% for f in docs %}<div class="card"><div class="row" style="justify-content:space-between">
+  <div><b>📘 <a href="/praca/ksiazka/{{ f.id }}">{{ f.nazwa }}</a></b>
+  <span class="small soft">· {{ f.strony or '?' }} {{ 'slajdów' if f.rodzaj=='prezentacja' else 'stron' if f.rodzaj=='dokument' else 'fragmentów' }} · {{ f.n_rozdz }} rozdziałów</span></div>
+  <span class="small">{{ np_status(f) }}</span></div>
+  {% if f.status not in ('gotowe','blad') %}<div class="bar" style="margin-top:8px"><i style="width:{{ f.postep|int }}%"></i></div>{% endif %}
+</div>{% else %}<p class="soft">Jeszcze nic — wrzuć pierwszy PDF na stronie Start.</p>{% endfor %}
+{% endblock %}
