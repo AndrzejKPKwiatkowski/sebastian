@@ -1,0 +1,23 @@
+{% extends "praca_base.html" %}
+{% block title %}Zapytaj Sebastiana{% endblock %}
+{% block head %}<style>.msg{padding:9px 12px;border-radius:10px;margin:8px 0}.msg.aga{background:var(--brandsoft);margin-left:60px}.msg.seba{background:#fff;border:1px solid var(--line)}
+.zr{font-size:12px;margin-top:4px}</style>{% endblock %}
+{% block body %}
+<h1>Zapytaj Sebastiana</h1>
+<p class="soft">Odpowiadam na podstawie Twoich szkoleń (wiki i transkrypcji) i zawsze pokazuję, skąd to wiem — możesz kliknąć i odsłuchać.</p>
+<div id="msgs">{% for m in chat %}<div class="msg {{ m.rola }}">{% if m.rola=='aga' %}{{ m.tekst }}{% else %}<div style="white-space:pre-wrap">{{ m.tekst }}</div>
+{% set zz = loads(m.zrodla) %}{% if zz %}<div class="zr">{% for z in zz %}<a href="{{ '/praca/wiki/' ~ z.slug if z.typ=='wiki' else '/praca/plik/' ~ z.plik ~ '?t=' ~ z.od }}">[Ź{{ z.nr }}] {{ z.tytul }}</a> {% endfor %}</div>{% endif %}{% endif %}</div>{% endfor %}</div>
+<form id="ask" class="card"><textarea name="pytanie" rows="3" placeholder="Zadaj pytanie o pracę, procedurę, pojęcie…">{{ request.args.get('q','') }}</textarea>
+<div class="row" style="margin-top:8px"><button class="btn">Zapytaj</button><span id="wait" class="small soft"></span></div></form>
+<script>
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+const box=document.getElementById('msgs');
+document.getElementById('ask').addEventListener('submit',e=>{e.preventDefault();const t=e.target.pytanie.value.trim();if(!t)return;
+  box.insertAdjacentHTML('beforeend','<div class="msg aga">'+esc(t)+'</div>');e.target.pytanie.value='';document.getElementById('wait').textContent='Sebastian myśli… (lokalnie)';
+  const fd=new FormData();fd.append('csrf','{{ csrf() }}');fd.append('pytanie',t);
+  fetch('/praca/czat',{method:'POST',body:fd}).then(r=>r.json()).then(r=>{document.getElementById('wait').textContent='';
+    if(!r.ok){box.insertAdjacentHTML('beforeend','<div class="msg seba">⚠ '+esc(r.blad||'błąd')+'</div>');return;}
+    const zr=(r.zrodla||[]).map(z=>'<a href="'+(z.typ=='wiki'?'/praca/wiki/'+z.slug:'/praca/plik/'+z.plik+'?t='+z.od)+'">[Ź'+z.nr+'] '+esc(z.tytul)+'</a>').join(' ');
+    box.insertAdjacentHTML('beforeend','<div class="msg seba">'+r.html+(zr?'<div class="zr">'+zr+'</div>':'')+'</div>');window.scrollTo(0,document.body.scrollHeight);});});
+</script>
+{% endblock %}

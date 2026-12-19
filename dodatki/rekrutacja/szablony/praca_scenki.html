@@ -1,0 +1,10 @@
+{% extends "praca_base.html" %}
+{% block title %}Scenki{% endblock %}
+{% block body %}
+<h1>Scenki z klientem</h1>
+<p>Ćwicz prawdziwe rozmowy: Sebastian gra klienta firmowego, Ty prowadzisz go do rozwiązania, a na końcu dostajesz ocenę i wskazówki.</p>
+<p><a class="btn gold" href="/praca/losowa-scenka">🎲 Losowa scenka</a></p>
+{% for sid, d, tytul, slug in rows %}<div class="card"><b><a href="/praca/scenka/{{ sid }}">{{ d.tytul or 'Scenka' }}</a></b>
+<div class="small">{{ d.klient }} — {{ d.sytuacja }}</div><div class="small soft">temat: <a href="/praca/wiki/{{ slug }}">{{ tytul }}</a></div></div>
+{% else %}<p class="soft">Scenki pojawią się po opracowaniu nagrań.</p>{% endfor %}
+{% endblock %}

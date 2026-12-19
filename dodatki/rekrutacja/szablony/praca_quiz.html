@@ -1,0 +1,19 @@
+{% extends "praca_base.html" %}
+{% block title %}Sprawdź się — {{ a.tytul }}{% endblock %}
+{% block body %}
+<p class="small"><a href="/praca/wiki/{{ a.slug }}{{ '?kurs=1' if kurs }}">← {{ a.tytul }}</a></p>
+<h1>Sprawdź się: {{ a.tytul }}</h1>
+{% if result %}{% set w = result._wynik %}<div class="card"><b>Wynik: {{ w[0] }}/{{ w[1] }}</b> —
+  {% if w[0] == w[1] %}świetnie, rozumiesz to! 🎉{% elif w[0] >= w[1]*0.6 %}dobrze, przejrzyj wyjaśnienia przy błędach.{% else %}warto wrócić do hasła i spróbować jeszcze raz — bez stresu.{% endif %}
+  <div class="row" style="margin-top:10px">{% if scene %}<a class="btn" href="/praca/scenka/{{ scene }}">Teraz scenka z klientem 📞</a>{% endif %}
+  {% if kurs %}<a class="btn alt" href="/praca/kurs">Dalej w kursie →</a>{% endif %}</div></div>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="kurs" value="{{ '1' if kurs }}">
+{% for qid, q in qs %}<div class="card"><b>{{ loop.index }}. {{ q.pytanie }}</b>
+  {% for o in q.odpowiedzi %}{% set r = result[qid] if result else None %}
+  <label style="display:block;margin:6px 0;{% if r and loop.index0|string == q.dobra|string %}color:var(--green);font-weight:600{% elif r and r.wybrana == loop.index0|string %}color:var(--red){% endif %}">
+    <input type="radio" name="q{{ qid }}" value="{{ loop.index0 }}" {{ 'checked' if r and r.wybrana == loop.index0|string }} {{ 'disabled' if result }}> {{ o }}</label>{% endfor %}
+  {% if result %}<p class="small" style="margin:6px 0 0">{{ '✓' if result[qid].ok else '✗' }} {{ q.wyjasnienie }}</p>{% endif %}
+</div>{% else %}<p class="soft">Do tego hasła nie ma jeszcze pytań.</p>{% endfor %}
+{% if qs and not result %}<button class="btn">Sprawdź odpowiedzi</button>{% elif result %}<a class="btn alt" href="/praca/quiz/{{ a.slug }}{{ '?kurs=1' if kurs }}">Jeszcze raz</a>{% endif %}
+</form>
+{% endblock %}

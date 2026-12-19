@@ -1,0 +1,13 @@
+{% extends "praca_base.html" %}
+{% block title %}Fiszki{% endblock %}
+{% block body %}
+<h1>Fiszki</h1>
+<p class="soft">Na dziś: {{ left }} · wszystkich: {{ total }}. Znasz — fiszka wraca coraz rzadziej; nie znasz — wraca jeszcze dziś.</p>
+{% if card %}<div class="card" style="text-align:center;padding:34px 24px">
+  <div style="font-size:21px;font-weight:600">{{ card.przod }}</div>
+  <details style="margin-top:18px"><summary class="btn alt">Pokaż odpowiedź</summary><p style="margin-top:14px;font-size:17px">{{ card.tyl }}</p>
+  {% if a %}<p class="small"><a href="/praca/wiki/{{ a.slug }}">→ {{ a.tytul }}</a></p>{% endif %}
+  <form method="post" class="row" style="justify-content:center"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="id" value="{{ card.id }}">
+  <button class="btn" name="wiem" value="1">Wiedziałam ✓</button><button class="btn alt" name="wiem" value="0">Jeszcze nie</button></form></details></div>
+{% else %}<div class="card">🎉 Na dziś wszystko powtórzone{% if not total %} — fiszki pojawią się po opracowaniu nagrań{% endif %}.</div>{% endif %}
+{% endblock %}

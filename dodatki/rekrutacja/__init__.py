@@ -581,5 +581,104 @@ def _klient_internet(ctx, action):
     return 0
 
 
+def cmd_praca(ctx, args):
+    """2.48: „Nowa praca” — wdrożenie Agi w PKO BP (nagrania szkoleń → wiki, podręcznik, testy; wszystko lokalnie)."""
+    from . import nowa_praca as NP, panel
+    sub = (args[0] if args else "status").lower()
+    if sub == "wlacz":
+        ctx.set_setting("tryb", "praca")
+        print("Panel Agi otwiera się teraz na „Witaj w nowej pracy” (rekrutacja zostaje w archiwum: /aplikacje).")
+        return 0
+    if sub == "wylacz":
+        ctx.set_setting("tryb", "rekrutacja")
+        print("Panel Agi wraca do rekrutacji.")
+        return 0
+    if sub == "powitanie":
+        to = (args[1] if len(args) > 1 else str(ctx.settings().get("praca_email") or "")).strip().lower()
+        if "@" not in to:
+            print("Podaj adres: python sebastian.py dodatek rekrutacja praca powitanie adres@gmail.com")
+            return 1
+        ctx.set_setting("praca_email", to)
+        ctx.set_setting("tryb", "praca")
+        base = (panel.panel_url(ctx) or "").rstrip("/")
+        if not base:
+            print("Nie znam adresu panelu — uruchom usługę Rekrutacja (python sebastian.py dodatek rekrutacja usluga instaluj).")
+            return 1
+        link = base + "/praca"
+        text = ("Cześć Aga!\n\nTo fajnie, że masz teraz pracę — gratuluję jeszcze raz! 🎉 A skoro ją masz, to teraz wdrażamy się razem.\n\n"
+                "Przygotowałem dla Ciebie miejsce na naukę. Wrzucasz tam nagrania ze szkoleń (nawet kilkugodzinne) i materiały, a ja:\n"
+                "• robię dokładną transkrypcję — najpierw szybki podgląd, potem porządne przepisanie najcięższymi modelami, "
+                "z czyszczeniem dźwięku i rozpoznaniem, kto mówi,\n"
+                "• układam z tego Twoją prywatną wiki — prostym językiem, z procedurami krok po kroku i wyszukiwarką,\n"
+                "• robię podręcznik PDF, testy, scenki rozmów z klientami firmowymi i fiszki do powtórek,\n"
+                "• a obok każdego tematu możesz mnie dopytać albo sprawdzić, czy dobrze coś przepisałem.\n\n"
+                "Wszystko zostaje u mnie, na Macu — żadnej chmury, nic nie idzie do uczenia innych modeli. "
+                "Panel otwiera się tak jak dotąd (to samo hasło), tylko zamiast rekrutacji przywita Cię nowa praca.\n\n"
+                "Powodzenia na szkoleniach — dasz radę!")
+        try:
+            from . import poczta as P
+            import mail_szablon as MS
+            with R.db(ctx) as c:
+                me, seb = R.mailboxes(c)
+            sender, pwd = (seb, R.secret(ctx, "sebastian")) if seb and R.secret(ctx, "sebastian") else (me, R.secret(ctx, "aga"))
+            if not sender or not pwd:
+                print("Brak skrzynki do wysyłki (Sebastiana ani Agi) w pęku kluczy.")
+                return 1
+            html = MS.render("Cześć Aga, witaj w nowej pracy!", MS.text_to_html(text), buttons=[("Wejdź do nowej pracy", link)],
+                             outro=MS.text_to_html("— Sebastian"), preheader="Wdrażamy się razem — nagrania szkoleń zamienię w wiki i podręcznik")
+            P.send(sender, pwd, to, "🎉 Cześć Aga, witaj w nowej pracy!", text + f"\n\nWejdź tutaj: {link}\n\n— Sebastian",
+                   name="Sebastian", html=html)
+        except Exception as e:
+            print(f"Mail nie wyszedł: {type(e).__name__}: {e}")
+            return 1
+        print(f"Wysłane do {to} (link: {link}). Panel Agi jest w trybie „Nowa praca”.")
+        return 0
+    if sub == "narzedzia":
+        import importlib.util
+        rows = [("ffmpeg", bool(NP.find_bin("ffmpeg")), "brew install ffmpeg"),
+                ("mlx-whisper (transkrypcja)", importlib.util.find_spec("mlx_whisper") is not None, "python -m pip install mlx-whisper"),
+                ("pyannote.audio (kto mówi)", importlib.util.find_spec("pyannote") is not None, "python -m pip install pyannote.audio"),
+                ("token Hugging Face (do pobrania modelu mówców)", bool(R.secret(ctx, "huggingface")),
+                 "python sebastian.py dodatek rekrutacja praca token"),
+                ("DeepFilterNet (odszumianie AI, opcjonalnie)", bool(NP.find_bin("deepFilter")), "python -m pip install deepfilternet"),
+                ("lokalny model Ollama", True, "")]
+        try:
+            m = NP.guard_model(NP.model_name(ctx))
+            rows[-1] = (f"lokalny model Ollama: {m}", True, "")
+        except NP.Poufne as e:
+            rows[-1] = ("lokalny model Ollama", False, str(e))
+        for name, ok, fix in rows:
+            print(("✅ " if ok else "⚠️  ") + name + ("" if ok else f"\n     → {fix}"))
+        if len(args) > 1 and args[1] == "instaluj":
+            import subprocess, sys
+            for pkg, ok in (("mlx-whisper", rows[1][1]), ("pyannote.audio", rows[2][1])):
+                if not ok:
+                    print(f"Instaluję {pkg}…")
+                    subprocess.run([sys.executable, "-m", "pip", "install", pkg])
+        print("\nModele Whispera i mówców pobierają się raz z Hugging Face (tylko pobieranie — nagrania nie wychodzą z Maca).")
+        print("Model mówców wymaga jednorazowej zgody na stronie huggingface.co/pyannote/speaker-diarization-3.1 i "
+              "huggingface.co/pyannote/segmentation-3.0 (przycisk „Agree”), potem: praca token.")
+        return 0
+    if sub == "token":
+        import getpass
+        tok = getpass.getpass("Wklej token Hugging Face (hf_…, uprawnienie „read”), nie będzie widoczny: ").strip()
+        if not tok.startswith("hf_"):
+            print("To nie wygląda na token Hugging Face (zaczyna się od hf_).")
+            return 1
+        R.set_secret(ctx, "huggingface", tok)
+        print("Zapisane w pęku kluczy. Rozpoznawanie mówców włączy się przy następnym nagraniu.")
+        return 0
+    with __import__("contextlib").closing(NP.db(ctx)) as c:
+        rows = c.execute("SELECT * FROM pliki ORDER BY kolejnosc").fetchall()
+        n_art = c.execute("SELECT COUNT(*) FROM artykuly WHERE gotowy=1").fetchone()[0]
+    print(f"Tryb panelu: {ctx.settings().get('tryb', 'rekrutacja')} · haseł w wiki: {n_art}")
+    for r in rows:
+        print(f"  {r['id']:>3}. {r['nazwa'][:60]:<60} {NP.status_text(r)}")
+    if not rows:
+        print("  (jeszcze żadnych nagrań)")
+    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca wylacz")
+    return 0
+
+
 COMMANDS = {"sprawdz-linki": cmd_sprawdz_linki, "przepisz": cmd_przepisz, "uzupelnij": cmd_uzupelnij, "szukaj": cmd_szukaj, "skrzynka": cmd_skrzynka, "raport": cmd_raport, "start": cmd_start, "usluga": cmd_usluga, "adres": cmd_adres, "haslo": cmd_haslo, "status": cmd_status,
-            "ustawienia": cmd_ustawienia, "ustaw": cmd_ustaw, "klient": cmd_klient, "klienci": cmd_klient}
+            "ustawienia": cmd_ustawienia, "ustaw": cmd_ustaw, "klient": cmd_klient, "klienci": cmd_klient, "praca": cmd_praca}
