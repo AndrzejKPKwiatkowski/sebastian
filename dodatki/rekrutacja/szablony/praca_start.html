@@ -1,0 +1,60 @@
+{% extends "praca_base.html" %}
+{% block title %}Witaj w nowej pracy{% endblock %}
+{% block body %}
+<h1>Cześć Aga, witaj w nowej pracy! 🎉</h1>
+<p>Gratulacje — <b>inspektor w contact center dla klientów firmowych</b> w PKO Banku Polskim. Teraz wdrażamy się razem: wrzucaj tu
+nagrania szkoleń i materiały, a ja zrobię z nich dokładną transkrypcję, Twoją prywatną wiki, podręcznik, testy, scenki z klientami i fiszki.
+Wszystko prostym językiem — masz to rozumieć, nie wkuwać.</p>
+<p><span class="poufne">🔒 Wszystko zostaje na Macu — zero chmury</span></p>
+{% if model_ok %}<div class="alert">⚠ {{ model_ok }}</div>{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Wrzuć nagranie albo materiały</h2>
+  <p class="small soft">Nagrania (mp3, m4a, mp4, mov, wav…) nawet wielogodzinne, dokumenty (pdf, docx, pptx, txt). Najpierw w kilka–kilkanaście minut
+  dostaniesz <b>szybki podgląd</b> — o czym jest nagranie. Potem biorę się za ciężką robotę: czyszczę dźwięk, przepisuję najdokładniejszym modelem,
+  rozpoznaję, kto mówi, i poprawiam błędy. To może potrwać kilka godzin — za to wynik będzie porządny.</p>
+  <form id="up" method="post" action="/praca/wgraj" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="file" name="plik" multiple required>
+    <button class="btn">Wgraj</button>
+  </form>
+  <div id="upbar" style="display:none;margin-top:12px"><div class="bar"><i style="width:0"></i></div><p class="small soft" id="uptxt"></p></div>
+</div>
+
+<div class="grid">
+  <a class="tile" href="/praca/kurs"><b>▶ Prowadź mnie</b><span class="soft small">{% if nxt %}Dalej: {{ nxt.tytul }}{% else %}Kurs krok po kroku{% endif %}</span></a>
+  <a class="tile" href="/praca/wiki"><b>📚 Wiki</b><span class="soft small">{{ np_stats.hasla }} haseł · wyszukiwanie</span></a>
+  <a class="tile" href="/praca/losowa-scenka"><b>📞 Losowa scenka</b><span class="soft small">rozmowa z „klientem”</span></a>
+  <a class="tile" href="/praca/fiszki"><b>🃏 Fiszki</b><span class="soft small">{{ np_stats.fiszki_dzis }} na dziś</span></a>
+  <a class="tile" href="/praca/podrecznik.pdf"><b>📄 Podręcznik PDF</b><span class="soft small">całość z testami</span></a>
+</div>
+
+<h2>Twoje materiały</h2>
+{% if not files %}<p class="soft">Jeszcze nic tu nie ma — wrzuć pierwsze nagranie ze szkolenia.</p>{% endif %}
+{% for f in files %}
+<div class="card" data-id="{{ f.id }}" data-st="{{ f.status }}" data-z="{{ 1 if f.zajawka else 0 }}">
+  <div class="row" style="justify-content:space-between">
+    <div><b>{{ '🎙' if f.rodzaj=='nagranie' else '📄' }} <a href="/praca/plik/{{ f.id }}">{{ f.nazwa }}</a></b>
+      <span class="small soft">· {{ f.dodano[:16].replace('T',' ') }}{% if f.czas_s %} · {{ np_czas(f.czas_s) }}{% endif %}</span></div>
+    <span class="small st">{{ np_status(f) }}</span>
+  </div>
+  {% if f.status not in ('gotowe','blad') %}<div class="bar" style="margin-top:8px"><i style="width:{{ f.postep|int }}%"></i></div>{% endif %}
+  {% if f.zajawka %}<details {{ 'open' if f.status in ('dokladna','opracowanie') }} style="margin-top:10px"><summary><b>Szybki podgląd — o czym to jest</b></summary>
+    <div class="small" style="white-space:pre-wrap;margin-top:6px">{{ f.zajawka }}</div></details>{% endif %}
+  {% if f.status=='blad' %}<form method="post" action="/praca/plik/{{ f.id }}/ponow" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="btn sm alt">Spróbuj ponownie</button></form>{% endif %}
+</div>
+{% endfor %}
+<script>
+const f=document.getElementById('up');
+f.addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(f),x=new XMLHttpRequest(),bar=document.getElementById('upbar');
+  bar.style.display='block';x.upload.onprogress=ev=>{if(ev.lengthComputable){const p=Math.round(100*ev.loaded/ev.total);
+  bar.querySelector('i').style.width=p+'%';document.getElementById('uptxt').textContent='Wysyłam na Maca… '+p+'%';}};
+  x.onload=()=>{let r={};try{r=JSON.parse(x.responseText)}catch(e){}
+    document.getElementById('uptxt').textContent=x.status==200&&r.ok?'Gotowe — zaczynam pracę.':('Nie udało się: '+((r.bledy||[]).join(' ')||x.status));
+    if(r.ok)setTimeout(()=>location.reload(),900);};
+  x.open('POST',f.action);x.setRequestHeader('X-Requested-With','fetch');x.send(fd);});
+{% if np_stats.w_toku %}setInterval(()=>fetch('/praca/stan').then(r=>r.json()).then(a=>{let reload=false;a.forEach(s=>{const c=document.querySelector('[data-id="'+s.id+'"]');if(!c)return;
+  c.querySelector('.st').textContent=s.tekst;const b=c.querySelector('.bar i');if(b)b.style.width=s.postep+'%';
+  if((s.status=='gotowe'&&c.dataset.st!='gotowe')||(s.zajawka&&c.dataset.z=='0'))reload=true;});if(reload)location.reload();}),15000);{% endif %}
+</script>
+{% endblock %}

@@ -15,6 +15,13 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.48.0 — Nowa praca (nagrania szkoleń → wiki i nauka, lokalnie)
+
+- `test_nowa_praca.NowaPraca` (udawany model, Whisper i pyannote): dokument → hasła wiki, quizy, scenki, fiszki, pojęcia, wyszukiwanie, kolejność kursu, [[linki]]; ten sam temat z drugiego pliku → to samo hasło.
+- nagranie: najpierw szybki podgląd (+ zajawka), potem dokładny przebieg; mówcy przypisani po czasie; korekta przyjęta, „poprawka” zmieniająca sens odrzucona, oryginał zachowany; po restarcie — od przerwanego etapu.
+- poufność: modele „cloud” zablokowane (plik w błędzie, nic nie odczytane); w kodzie jedyny adres to 127.0.0.1:11434, bez Gemini/WhatsAppa/ctx.ask.
+- panel: start, transkrypcja z poprawką, hasło z czatem, wyszukiwarka, quiz, scenka z oceną, fiszki, słowniczek, czat (CSRF), PDF; wgrywanie (zły typ odrzucony); `tryb` = praca → „/” prowadzi do /praca; bez logowania → logowanie; w panelu klienta 404; mail powitalny z linkiem do /praca.
+
 ## 2.47.3 — Warta: życie 500 zł albo od 50 000 zł
 
 - `test_kalkulacje.WartaStan.test_zycie_500_albo_od_50000` — 10 000 / 20 000 / 49 999 → 50 000; ≤ 500 → 500; ustawienie „500” → 500.

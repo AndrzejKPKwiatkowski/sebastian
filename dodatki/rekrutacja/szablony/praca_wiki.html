@@ -1,0 +1,22 @@
+{% extends "praca_base.html" %}
+{% block title %}Wiki{% endblock %}
+{% block body %}
+<h1>Moja wiki</h1>
+<form action="/praca/wiki" class="row" style="margin:6px 0 18px"><input type="text" name="q" value="{{ q }}" placeholder="Szukaj: np. blokada tokena, pełnomocnik, limit przelewu…" style="max-width:520px">
+<button class="btn">Szukaj</button><a class="btn alt" href="/praca/spis">Spis w kolejności kursu</a><a class="btn alt" href="/praca/podrecznik.pdf">Podręcznik PDF</a></form>
+{% if q %}
+  <h2>Hasła</h2>
+  {% for a in arts %}<div class="card"><b><a href="/praca/wiki/{{ a.slug }}">{{ a.tytul }}</a></b><div class="small">{{ Markup(a.s) }}</div></div>
+  {% else %}<p class="soft">Brak haseł z tym słowem.</p>{% endfor %}
+  <h2>W nagraniach i materiałach</h2>
+  {% for s in segs %}<div class="card small"><a href="/praca/plik/{{ s.plik }}?t={{ s.od }}#s">{{ s.nazwa }} @ {{ np_czas(s.od, s.rodzaj) }}</a><div>{{ Markup(s.s) }}</div></div>
+  {% else %}<p class="soft">Nic w transkrypcjach.</p>{% endfor %}
+  <p><a class="btn gold" href="/praca/czat?q={{ q|urlencode }}">Zapytaj Sebastiana: „{{ q }}”</a></p>
+{% else %}
+  {% if not alla %}<p class="soft">Wiki rośnie z każdym opracowanym nagraniem. Wrzuć pierwsze na stronie Start.</p>{% endif %}
+  {% set ns = namespace(l='') %}
+  {% for a in alla %}{% set L = a.tytul[:1]|upper %}{% if L != ns.l %}{% set ns.l = L %}<h3>{{ L }}</h3>{% endif %}
+  <div style="margin:0 0 8px"><a href="/praca/wiki/{{ a.slug }}"><b>{{ a.tytul }}</b></a>{% if a.streszczenie %}<div class="small soft">{{ a.streszczenie[:220] }}</div>{% endif %}</div>
+  {% endfor %}
+{% endif %}
+{% endblock %}

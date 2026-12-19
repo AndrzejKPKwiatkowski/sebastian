@@ -1,0 +1,48 @@
+{% extends "praca_base.html" %}
+{% block title %}{{ f.nazwa }}{% endblock %}
+{% block head %}<style>
+.seg{display:grid;grid-template-columns:70px 1fr;gap:10px;padding:6px 4px;border-bottom:1px solid #f0e9dc}
+.seg .t{font-size:13px;color:var(--soft);cursor:pointer}.seg .t:hover{color:var(--brand)}
+.seg .x{outline:none;border-radius:6px;padding:0 4px}.seg .x:focus{background:#fff8e6;box-shadow:0 0 0 2px #ecd9a8}
+.seg.on{background:#fff6e0}.seg .m{font-size:12px;font-weight:700;color:var(--brand);margin-right:6px}
+.seg .sur{font-size:12px;color:var(--soft);margin-top:2px}.seg .fix{font-size:11px;color:var(--green)}
+.player{position:sticky;top:58px;z-index:3;background:var(--bg);padding:10px 0}
+</style>{% endblock %}
+{% block body %}
+<p class="small"><a href="/praca">← Start</a></p>
+<h1>{{ f.nazwa }}</h1>
+<p class="soft small">{{ np_status(f) }}{% if f.czas_s %} · długość {{ np_czas(f.czas_s) }}{% endif %}{% if f.jakosc %} · {{ f.jakosc }}{% endif %}</p>
+{% if f.zajawka %}<div class="card"><b>Szybki podgląd</b><div style="white-space:pre-wrap" class="small">{{ f.zajawka }}</div></div>{% endif %}
+{% if arts %}<div class="card"><b>Hasła w wiki z tego {{ 'nagrania' if f.rodzaj=='nagranie' else 'materiału' }}:</b>
+  {% for a in arts %}<a href="/praca/wiki/{{ a.slug }}">{{ a.tytul }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+{% if names %}<div class="card small"><b>Kto mówi</b> — nadaj imiona (np. „Trenerka Ania”):
+  {% for k, v in names.items() %}<form method="post" action="/praca/plik/{{ f.id }}/mowca" class="row" style="margin:6px 0">
+  <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="stary" value="{{ k }}"><span style="width:90px">{{ k }}</span>
+  <input type="text" name="nowy" value="{{ v }}" style="max-width:260px"><button class="btn sm alt">Zapisz</button></form>{% endfor %}</div>{% endif %}
+
+{% if f.rodzaj=='nagranie' and audio %}<div class="player"><audio id="au" controls preload="metadata" style="width:100%" src="/praca/plik/{{ f.id }}/odsluch"></audio>
+<p class="small soft" style="margin:4px 0 0">Kliknij czas, żeby odsłuchać. Kliknij tekst, żeby go poprawić (zapisuje się sam) — potem „Opracuj ponownie”.</p></div>{% endif %}
+
+<div class="card">
+{% for s in segs %}
+  <div class="seg" id="s{{ s.nr }}" data-od="{{ s.od }}">
+    <span class="t" onclick="play({{ s.od }})">{{ np_czas(s.od, f.rodzaj) }}</span>
+    <div>{% if s.mowca %}<span class="m">{{ names.get(s.mowca, s.mowca) }}</span>{% endif %}<span class="x" contenteditable="true" data-nr="{{ s.nr }}">{{ s.tekst }}</span>
+      {% if s.surowy and s.surowy != s.tekst %}<div class="sur">{{ 'Poprawiłaś' if s.poprawiony else 'Sebastian poprawił' }} — pierwotnie: „{{ s.surowy }}”</div>{% endif %}</div>
+  </div>
+{% else %}<p class="soft">Transkrypcja pojawi się tu, gdy skończę przepisywać.</p>{% endfor %}
+</div>
+{% if segs %}<form method="post" action="/praca/plik/{{ f.id }}/opracuj"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<button class="btn alt">Opracuj ponownie wiki z poprawionej transkrypcji</button></form>{% endif %}
+<script>
+const au=document.getElementById('au');
+function play(t){if(au){au.currentTime=Math.max(0,t-1);au.play();}}
+if(au){au.addEventListener('timeupdate',()=>{let cur=null;document.querySelectorAll('.seg').forEach(s=>{if(+s.dataset.od<=au.currentTime)cur=s;});
+  document.querySelectorAll('.seg.on').forEach(s=>s.classList.remove('on'));if(cur)cur.classList.add('on');});
+  {% if t %}au.addEventListener('loadedmetadata',()=>play({{ t|float }}),{once:true});{% endif %}}
+{% if t %}setTimeout(()=>{let best=null;document.querySelectorAll('.seg').forEach(s=>{if(+s.dataset.od<={{ t|float }}+0.5)best=s;});if(best){best.scrollIntoView({block:'center'});best.classList.add('on');}},300);{% endif %}
+document.querySelectorAll('.x').forEach(el=>{let old=el.textContent;el.addEventListener('blur',()=>{const t=el.textContent.trim();if(t&&t!==old.trim()){
+  const fd=new FormData();fd.append('csrf','{{ csrf() }}');fd.append('nr',el.dataset.nr);fd.append('tekst',t);
+  fetch('/praca/plik/{{ f.id }}/popraw',{method:'POST',body:fd}).then(r=>{if(r.ok){old=t;el.insertAdjacentHTML('afterend',' <span class="fix">✓ zapisane</span>');}});}});});
+</script>
+{% endblock %}

@@ -1102,6 +1102,8 @@ def make_app(ctx, hosts=None, client=False):
             abort(403)
         if request.endpoint == "pamiec_wgraj":                                # 2.30: duże eksporty czatów
             request.max_content_length = 4 * 1024 ** 3
+        if request.endpoint == "praca_wgraj":                                 # 2.48: wielogodzinne nagrania szkoleń
+            request.max_content_length = 40 * 1024 ** 3
         if request.method == "POST" and request.endpoint not in ("login", "first_run"):
             if not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "-")):
                 abort(400)
@@ -1115,7 +1117,7 @@ def make_app(ctx, hosts=None, client=False):
         R.migrate(g.db)
         step = onboarding_step(g.db)
         g.onboarding = step
-        if step and request.endpoint not in ("welcome", "preview_cv", "logout", "welcome_cv"):
+        if step and request.endpoint not in ("welcome", "preview_cv", "logout", "welcome_cv") and not str(request.endpoint).startswith("praca_"):
             return redirect(url_for("welcome", k=step))
 
     @app.teardown_request
@@ -1481,8 +1483,14 @@ def make_app(ctx, hosts=None, client=False):
         st = ctx.settings()
         return {"n": counts(g.db), "st": st, "okno": window(ctx, st), "problem_poczty": R.meta_get(g.db, "problem_poczty")}
 
+    if not client:                                                          # 2.48: „Nowa praca” — tylko panel Agi
+        from . import praca_panel
+        praca_panel.register(app, ctx)
+
     @app.route("/")
     def home():
+        if not client and str(ctx.settings().get("tryb", "rekrutacja")) == "praca":
+            return redirect(url_for("praca_start"))
         rows = g.db.execute("SELECT * FROM aplikacje WHERE status NOT IN ('duplikat') ORDER BY zmieniono DESC LIMIT 8").fetchall()
         day = ctx.now().date()
         goal_n, own = OW.goal(g.db, ctx, day)
@@ -2162,6 +2170,8 @@ def serve(ctx):
         R.meta_set(c, "adres_panelu", public)
     stop = threading.Event()
     threading.Thread(target=worker, args=(ctx, stop), daemon=True, name="rekrutacja-praca").start()
+    from . import nowa_praca                                  # 2.48: opracowanie nagrań szkoleń (lokalnie)
+    threading.Thread(target=nowa_praca.worker, args=(ctx, stop), daemon=True, name="rekrutacja-nowa-praca").start()
     servers = [make_server(b, port, app, threaded=True) for b in binds]
     for s in servers[1:]:
         threading.Thread(target=s.serve_forever, daemon=True).start()

@@ -1,0 +1,10 @@
+{% extends "praca_base.html" %}
+{% block title %}Słowniczek{% endblock %}
+{% block body %}
+<h1>Słowniczek</h1>
+<p class="soft">Fachowe słowa i skróty ze szkoleń — wyjaśnione po ludzku.</p>
+<input type="text" id="f" placeholder="Filtruj…" style="max-width:360px;margin-bottom:14px">
+<table id="t">{% for t in terms %}<tr><td style="width:28%"><b>{{ t.termin }}</b></td><td>{{ t.wyjasnienie }}{% if t.tytul %} <a class="small" href="/praca/wiki/{{ t.artykul }}">→ {{ t.tytul }}</a>{% endif %}</td></tr>
+{% else %}<tr><td class="soft">Pojęcia pojawią się po opracowaniu nagrań.</td></tr>{% endfor %}</table>
+<script>document.getElementById('f').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#t tr').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(q)?'':'none')});</script>
+{% endblock %}

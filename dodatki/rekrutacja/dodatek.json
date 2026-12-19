@@ -1,7 +1,7 @@
 {
   "id": "rekrutacja",
   "nazwa": "Rekrutacja — aplikacje o pracę dla Agi",
-  "wersja": "1.18.0",
+  "wersja": "1.19.0",
   "rdzen": "2.7",
   "opis": "Osobny panel dla Agi (przez Tailscale): szukanie ofert, dopasowane CV i list z kontrolą prawdy, wysyłka mailem i przez formularze Recruitee, czytanie odpowiedzi, podziękowania, przypomnienia, powiadomienia na WhatsAppie, raport wieczorny.",
   "domyslnie_wlaczony": true,
@@ -61,6 +61,10 @@
     {
       "nazwa": "uzupelnij",
       "opis": "Dopisuje do bazy faktów zatwierdzone uzupełnienia z pliku JSON (używa aktualizator)."
+    },
+    {
+      "nazwa": "praca",
+      "opis": "Nowa praca Agi (PKO BP): praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca (status). Nagrania szkoleń → transkrypcja, wiki, podręcznik, testy — lokalnie."
     }
   ],
   "ustawienia": {
@@ -110,6 +114,15 @@
     "gemini_model": "",
     "rozmowa": true,
     "edge": true,
-    "motyw": "bordo"
+    "motyw": "bordo",
+    "tryb": "rekrutacja",
+    "praca_email": "",
+    "praca_model": "",
+    "praca_whisper": "mlx-community/whisper-large-v3-mlx",
+    "praca_whisper_podglad": "mlx-community/whisper-large-v3-turbo",
+    "praca_dokladna": true,
+    "praca_mowcy": true,
+    "praca_korekta": true,
+    "praca_kontekst": 16384
   }
 }
