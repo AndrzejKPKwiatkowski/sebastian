@@ -25,9 +25,9 @@ Klient: Nie mogę się zalogować. Aga: Sprawdźmy to razem.
 def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system=""):
     if "Wypisz TEMATY" in prompt:
         return {"tematy": [
-            {"tytul": "Blokada dostępu do iPKO biz", "od": "0:05", "prosto": "Gdy klient 3 razy pomyli hasło, dostęp się blokuje.",
+            {"tytul": "Blokada dostępu do PekaoBiznes24", "od": "0:05", "prosto": "Gdy klient 3 razy pomyli hasło, dostęp się blokuje.",
              "punkty": ["blokada po 3 próbach"], "procedury": [{"nazwa": "Odblokowanie", "kroki": ["Sprawdź tożsamość", "Kliknij Odblokuj dostęp"]}],
-             "pojecia": [{"termin": "iPKO biz", "wyjasnienie": "bankowość internetowa dla firm"}], "klient": ["Nie mogę się zalogować"]},
+             "pojecia": [{"termin": "PekaoBiznes24", "wyjasnienie": "bankowość internetowa dla firm"}], "klient": ["Nie mogę się zalogować"]},
             {"tytul": "Pełnomocnik w firmie", "od": "1:10", "prosto": "Osoba, która może działać w imieniu firmy.",
              "pojecia": [{"termin": "Pełnomocnik", "wyjasnienie": "osoba upoważniona przez firmę"}]}]}
     if "Masz listę haseł" in prompt:
@@ -41,11 +41,11 @@ def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="")
                             {"pytanie": "Po ilu próbach blokuje się dostęp?", "odpowiedzi": ["1", "3", "10", "nigdy"], "dobra": 1, "wyjasnienie": "3."}],
                 "scenki": [{"tytul": "Zablokowany dostęp", "klient": "właścicielka JDG", "sytuacja": "nie może zapłacić faktury",
                             "pierwsze_zdanie": "Dzień dobry, nie mogę się zalogować, a muszę zapłacić ZUS!", "dobre_kroki": ["Uspokój", "Sprawdź tożsamość"]}],
-                "fiszki": [{"przod": "Co to iPKO biz?", "tyl": "Bankowość internetowa dla firm."}]}
+                "fiszki": [{"przod": "Co to PekaoBiznes24?", "tyl": "Bankowość internetowa dla firm."}]}
     if "krótką zajawkę" in prompt:
         return "To nagranie jest o blokadach dostępu."
     if "Popraw TYLKO" in prompt:
-        return {"poprawki": {"0": "Dzień dobry, dziś o iPKO biz.", "1": "zupełnie inne zdanie, które nie ma nic wspólnego z oryginałem xyz qq"}}
+        return {"poprawki": {"0": "Dzień dobry, dziś o PekaoBiznes24.", "1": "zupełnie inne zdanie, które nie ma nic wspólnego z oryginałem xyz qq"}}
     if "Oceń, jak Aga" in prompt:
         return {"ocena": 4, "dobrze": ["spokój"], "popraw": ["dopytać o NIP"], "wzorcowa_odpowiedz": "Rozumiem…", "do_powtorki": []}
     if system.startswith("Grasz KLIENTA"):
@@ -87,14 +87,14 @@ class NowaPraca(RekrutacjaBase):
             f = c.execute("SELECT * FROM pliki WHERE id=?", (fid,)).fetchone()
             arts = {r["slug"]: r for r in c.execute("SELECT * FROM artykuly")}
             self.assertEqual(f["status"], "gotowe", f["info"])
-            self.assertEqual(set(arts), {"blokada-dostepu-do-ipko-biz", "pelnomocnik-w-firmie"})
-            self.assertIn("Krok po kroku", arts["blokada-dostepu-do-ipko-biz"]["tresc"])
+            self.assertEqual(set(arts), {"blokada-dostepu-do-pekaobiznes24", "pelnomocnik-w-firmie"})
+            self.assertIn("Krok po kroku", arts["blokada-dostepu-do-pekaobiznes24"]["tresc"])
             self.assertEqual(c.execute("SELECT COUNT(*) FROM pytania WHERE rodzaj='quiz'").fetchone()[0], 4)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM pytania WHERE rodzaj='scenka'").fetchone()[0], 2)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM pojecia").fetchone()[0], 2)
         arts, segs = self.NP.search(self.ctx, "blokada")
         self.assertTrue(arts and segs)
-        self.assertEqual([a["slug"] for a in self.NP.course(self.ctx)], ["blokada-dostepu-do-ipko-biz", "pelnomocnik-w-firmie"])
+        self.assertEqual([a["slug"] for a in self.NP.course(self.ctx)], ["blokada-dostepu-do-pekaobiznes24", "pelnomocnik-w-firmie"])
         html = self.NP.md_html(ART_MD, {"pelnomocnik-w-firmie": "Pełnomocnik w firmie"})
         self.assertIn('href="/praca/wiki/pelnomocnik-w-firmie"', html)
         self.assertIn('class="wl-brak"', html)                         # link do nieistniejącego hasła — bez adresu
@@ -113,7 +113,7 @@ class NowaPraca(RekrutacjaBase):
             on_progress and on_progress(0.5)
             wav = Path(ctx.folder()) / f"t{len(calls)}.wav"
             wav.write_bytes(b"x")
-            segs = [{"od": 0.0, "do": 4.0, "tekst": "Dzień dobry, dziś o ipko bis."}, {"od": 4.0, "do": 9.0, "tekst": "Blokada po trzech próbach."},
+            segs = [{"od": 0.0, "do": 4.0, "tekst": "Dzień dobry, dziś o pekao biznes."}, {"od": 4.0, "do": 9.0, "tekst": "Blokada po trzech próbach."},
                     {"od": 70.0, "do": 75.0, "tekst": "Pełnomocnik w firmie."}]
             return segs, 75.0, ["Whisper"], wav
         turns = [{"od": 0, "do": 4.5, "mowca": "SPEAKER_01"}, {"od": 4.5, "do": 80, "mowca": "SPEAKER_00"}]
@@ -128,8 +128,8 @@ class NowaPraca(RekrutacjaBase):
         self.assertEqual(f["etap"], "dokladna")
         self.assertEqual(json.loads(f["mowcy"]), {"Mówca 1": "Mówca 1", "Mówca 2": "Mówca 2"})
         self.assertEqual([s["mowca"] for s in segs], ["Mówca 1", "Mówca 2", "Mówca 2"])
-        self.assertEqual(segs[0]["tekst"], "Dzień dobry, dziś o iPKO biz.")    # korekta przyjęta, oryginał zachowany
-        self.assertEqual(segs[0]["surowy"], "Dzień dobry, dziś o ipko bis.")
+        self.assertEqual(segs[0]["tekst"], "Dzień dobry, dziś o PekaoBiznes24.")    # korekta przyjęta, oryginał zachowany
+        self.assertEqual(segs[0]["surowy"], "Dzień dobry, dziś o pekao biznes.")
         self.assertEqual(segs[1]["tekst"], "Blokada po trzech próbach.")       # „poprawka” zmieniająca sens — odrzucona
         self.assertIn("korekta: 1", f["jakosc"])
 
@@ -151,6 +151,25 @@ class NowaPraca(RekrutacjaBase):
         self.assertEqual(heavy, [True])                                  # podgląd już był — tylko dokładny przebieg
 
     # ---------------------------------------------------------------- poufność
+    def test_bank_pekao_nie_pko(self):
+        for name in ("nowa_praca.py", "praca_panel.py", "szablony/praca_start.html"):
+            src = (HERE / "dodatki" / "rekrutacja" / name).read_text(encoding="utf-8")
+            self.assertNotRegex(re.sub(r"„PKO”, „iPKO”|NIE PKO BP", "", src), r"PKO")
+        self.assertIn("Pekao", self.NP.STANOWISKO)
+        self.assertIn("PekaoBiznes24", self.NP.SLOWNIK_PROMPT)
+        fid = self.add_doc()
+        self.NP.process(self.ctx, fid)
+        self.assertEqual(self.NP.redo_all(self.ctx), 1)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM artykuly").fetchone()[0], 0)
+            self.assertEqual(c.execute("SELECT status FROM pliki").fetchone()[0], "czeka")
+            self.assertGreater(c.execute("SELECT COUNT(*) FROM segmenty").fetchone()[0], 0)   # transkrypcja zostaje
+        self.NP.process(self.ctx, fid)
+        self.assertEqual(len(self.NP.course(self.ctx)), 2)
+        self.NP.redo_all(self.ctx, transcription=True)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            self.assertEqual(c.execute("SELECT etap FROM pliki").fetchone()[0], "")
+
     def test_model_chmurowy_zablokowany(self):
         for m in ("gpt-oss:120b-cloud", "deepseek-v3.1:671b-cloud", "qwen3-coder:480b-cloud", ""):
             with self.assertRaises(self.NP.Poufne):
@@ -180,12 +199,12 @@ class NowaPraca(RekrutacjaBase):
         r = cl.get("/praca")
         self.assertIn("Cześć Aga, witaj w nowej pracy", r.get_data(as_text=True))
         self.assertIn("Szkolenie: blokada", cl.get(f"/praca/plik/{fid}").get_data(as_text=True))
-        art = cl.get("/praca/wiki/blokada-dostepu-do-ipko-biz").get_data(as_text=True)
+        art = cl.get("/praca/wiki/blokada-dostepu-do-pekaobiznes24").get_data(as_text=True)
         self.assertIn("Odblokuj dostęp", art)
         self.assertIn('href="/praca/wiki/pelnomocnik-w-firmie"', art)
         self.assertIn("Zapytaj Sebastiana o to hasło", art)
         self.assertIn("blokada", cl.get("/praca/wiki?q=blokada").get_data(as_text=True).lower())
-        q = cl.post("/praca/quiz/blokada-dostepu-do-ipko-biz", data={"csrf": "t", "q1": "0", "q2": "2"}).get_data(as_text=True)
+        q = cl.post("/praca/quiz/blokada-dostepu-do-pekaobiznes24", data={"csrf": "t", "q1": "0", "q2": "2"}).get_data(as_text=True)
         self.assertIn("Wynik: 1/2", q)
         with contextlib.closing(self.NP.db(self.ctx)) as c:
             sid = c.execute("SELECT id FROM pytania WHERE rodzaj='scenka' LIMIT 1").fetchone()[0]
@@ -193,9 +212,9 @@ class NowaPraca(RekrutacjaBase):
         s2 = cl.post(f"/praca/scenka/{sid}", data={"csrf": "t", "tekst": "Spokojnie, sprawdzę to."}).get_data(as_text=True)
         self.assertIn("Dobrze, dziękuję.", s2)
         self.assertIn("Ocena: 4/5", cl.post(f"/praca/scenka/{sid}", data={"csrf": "t", "akcja": "ocen"}).get_data(as_text=True))
-        self.assertIn("Co to iPKO biz?", cl.get("/praca/fiszki").get_data(as_text=True))
+        self.assertIn("Co to PekaoBiznes24?", cl.get("/praca/fiszki").get_data(as_text=True))
         self.assertIn("Pełnomocnik", cl.get("/praca/slowniczek").get_data(as_text=True))
-        ans = cl.post("/praca/czat", data={"csrf": "t", "pytanie": "Co robię przy blokadzie?", "slug": "blokada-dostepu-do-ipko-biz"}).get_json()
+        ans = cl.post("/praca/czat", data={"csrf": "t", "pytanie": "Co robię przy blokadzie?", "slug": "blokada-dostepu-do-pekaobiznes24"}).get_json()
         self.assertTrue(ans["ok"])
         self.assertTrue(ans["zrodla"])
         self.assertEqual(cl.post("/praca/czat", data={"pytanie": "x"}).status_code, 400)     # bez CSRF

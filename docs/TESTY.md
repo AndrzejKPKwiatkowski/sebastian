@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.48.1 — Bank Pekao S.A.
+
+- `test_nowa_praca.NowaPraca.test_bank_pekao_nie_pko` — w kodzie i na stronie startowej nie ma PKO (poza instrukcją korekty), słownik Whispera z Pekao; `redo_all` czyści wiki i zostawia transkrypcje, z `--transkrypcja` zeruje etap.
+
 ## 2.48.0 — Nowa praca (nagrania szkoleń → wiki i nauka, lokalnie)
 
 - `test_nowa_praca.NowaPraca` (udawany model, Whisper i pyannote): dokument → hasła wiki, quizy, scenki, fiszki, pojęcia, wyszukiwanie, kolejność kursu, [[linki]]; ten sam temat z drugiego pliku → to samo hasło.

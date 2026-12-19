@@ -582,7 +582,7 @@ def _klient_internet(ctx, action):
 
 
 def cmd_praca(ctx, args):
-    """2.48: „Nowa praca” — wdrożenie Agi w PKO BP (nagrania szkoleń → wiki, podręcznik, testy; wszystko lokalnie)."""
+    """2.48: „Nowa praca” — wdrożenie Agi w Banku Pekao S.A. (nagrania szkoleń → wiki, podręcznik, testy; wszystko lokalnie)."""
     from . import nowa_praca as NP, panel
     sub = (args[0] if args else "status").lower()
     if sub == "wlacz":
@@ -659,6 +659,12 @@ def cmd_praca(ctx, args):
         print("Model mówców wymaga jednorazowej zgody na stronie huggingface.co/pyannote/speaker-diarization-3.1 i "
               "huggingface.co/pyannote/segmentation-3.0 (przycisk „Agree”), potem: praca token.")
         return 0
+    if sub == "od-nowa":                                   # 2.48.1
+        full = "--transkrypcja" in args
+        n = NP.redo_all(ctx, transcription=full)
+        print(f"{n} plików wraca do kolejki — " + ("transkrypcja i opracowanie od zera." if full else
+              "opracowanie wiki od nowa (transkrypcje zostają)."))
+        return 0
     if sub == "token":
         import getpass
         tok = getpass.getpass("Wklej token Hugging Face (hf_…, uprawnienie „read”), nie będzie widoczny: ").strip()
@@ -676,7 +682,7 @@ def cmd_praca(ctx, args):
         print(f"  {r['id']:>3}. {r['nazwa'][:60]:<60} {NP.status_text(r)}")
     if not rows:
         print("  (jeszcze żadnych nagrań)")
-    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca wylacz")
+    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--transkrypcja] · praca wylacz")
     return 0
 
 

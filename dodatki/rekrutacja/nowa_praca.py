@@ -1,4 +1,4 @@
-"""Nowa praca (2.48.0) — wdrożenie Agi w PKO BP: nagrania szkoleń → transkrypcja → wiki, podręcznik, testy, scenki, fiszki, czat.
+"""Nowa praca (2.48.0) — wdrożenie Agi w Banku Pekao S.A.: nagrania szkoleń → transkrypcja → wiki, podręcznik, testy, scenki, fiszki, czat.
 
 POUFNOŚĆ: wszystko zostaje na tym Macu.
 - transkrypcja: mlx-whisper (lokalnie, w osobnym procesie),
@@ -9,7 +9,8 @@ POUFNOŚĆ: wszystko zostaje na tym Macu.
 import contextlib, datetime as dt, difflib, html as H, json, re, shutil, sqlite3, subprocess, sys, threading, time, unicodedata
 from pathlib import Path
 
-STANOWISKO = ("inspektor w contact center dla klientów firmowych w PKO Banku Polskim (infolinia dla firm: dzwonią głównie "
+BANK = "Bank Pekao S.A."                                         # 2.48.1: Pekao (z żubrem), NIE PKO BP
+STANOWISKO = ("inspektor w contact center dla klientów firmowych w Banku Pekao S.A. (infolinia dla firm: dzwonią głównie "
               "właściciele jednoosobowych działalności i spółek, gdy mają problem techniczny albo czegoś nie rozumieją)")
 AUDIO = {".mp3", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".flac", ".wma", ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp"}
 DOCS = {".pdf", ".docx", ".pptx", ".txt", ".md", ".srt", ".vtt"}
@@ -18,8 +19,9 @@ WHISPER_DOMYSLNY = "mlx-community/whisper-large-v3-mlx"          # najcięższy,
 WHISPER_PODGLAD = "mlx-community/whisper-large-v3-turbo"          # szybki podgląd
 DIARYZACJA = "pyannote/speaker-diarization-3.1"
 FILTR_CZYSZCZENIA = "highpass=f=70,lowpass=f=7600,afftdn=nf=-25:tn=1,dynaudnorm=f=200:g=11:p=0.9"
-SLOWNIK_PROMPT = ("Szkolenie PKO Bank Polski, contact center dla klientów firmowych. iPKO biz, PKO Biznes, JDG, spółka z o.o., "
-                  "przelew, token, aplikacja IKO, uprawnienia użytkowników, limit, karta firmowa, rachunek firmowy, CEIDG, KRS, NIP, REGON.")
+SLOWNIK_PROMPT = ("Szkolenie Banku Pekao S.A., contact center dla klientów firmowych. Pekao, PekaoBiznes24, Pekao24, aplikacja PeoPay, "
+                  "Mobilny Autoryzator, JDG, spółka z o.o., przelew, BLIK, uprawnienia użytkowników, limit, karta firmowa, rachunek firmowy, "
+                  "CEIDG, KRS, NIP, REGON.")
 LOCK = threading.Lock()
 
 
@@ -341,7 +343,9 @@ def assign_speakers(segs, turns):
     return segs, {v: v for v in names.values()}
 
 
-KOREKTA_PROMPT = """Poniżej kawałki automatycznej transkrypcji szkolenia w PKO Banku Polskim (contact center dla firm).
+KOREKTA_PROMPT = """Poniżej kawałki automatycznej transkrypcji szkolenia w Banku Pekao S.A. (contact center dla firm).
+To jest bank Pekao — gdy w kontekście „naszego banku” pojawia się „PKO”, „iPKO” albo podobnie brzmiące słowo, to zwykle źle
+rozpoznane „Pekao” / „PekaoBiznes24” (ale nazw innych banków, o których mowa wprost jako o konkurencji, nie zmieniaj).
 Popraw TYLKO oczywiste błędy rozpoznawania mowy: przekręcone słowa i nazwy (np. bankowe nazwy systemów, produktów, skróty),
 interpunkcję i wielkie litery. NIE zmieniaj sensu, NIE dopisuj treści, NIE skracaj. Jeśli nie masz pewności — zostaw bez zmian.
 Zwróć JSON: {{"poprawki": {{"<nr>": "<poprawiony tekst>"}}}} — tylko kawałki, które naprawdę wymagają poprawy.
@@ -491,7 +495,7 @@ Poniżej fragment {co} ze szkolenia (w nawiasach kwadratowych czas w nagraniu al
 Nagranie mogło być słabej jakości — jeśli coś brzmi bez sensu, NIE zgaduj, oznacz to jako niepewne.
 
 Wypisz TEMATY omawiane w tym fragmencie (zwykle 1–4). Dla każdego tematu:
-- "tytul": krótki, rzeczowy tytuł hasła jak w encyklopedii (np. „Blokada dostępu do iPKO biz”),
+- "tytul": krótki, rzeczowy tytuł hasła jak w encyklopedii (np. „Blokada dostępu do PekaoBiznes24”),
 - "od": znacznik czasu z nawiasu, w którym temat się zaczyna (dokładnie tak, jak w tekście),
 - "prosto": 2–4 zdania prostym językiem — o co chodzi i po co to jest (Aga ma ROZUMIEĆ, nie wkuwać),
 - "punkty": najważniejsze informacje (lista krótkich zdań, fakty z nagrania, bez zmyślania),
@@ -773,6 +777,23 @@ def worker(ctx, stop):
             stop.wait(20)
 
 
+def redo_all(ctx, transcription=False):
+    """2.48.1: opracuj wszystko od nowa (np. po poprawce nazwy banku). transcription=True — także transkrypcję od zera."""
+    with LOCK, contextlib.closing(db(ctx)) as c:
+        if transcription:
+            c.execute("UPDATE pliki SET etap='', zajawka='', status='czeka', postep=0, info='od nowa — z poprawionym słownikiem'")
+        else:
+            c.execute("UPDATE pliki SET status='czeka', postep=0, info='opracowuję ponownie' WHERE etap<>''")
+        c.execute("DELETE FROM notatki")
+        c.execute("DELETE FROM artykuly")
+        c.execute("DELETE FROM fts_art")
+        c.execute("DELETE FROM pojecia")
+        c.execute("DELETE FROM pytania")
+        c.execute("DELETE FROM fiszki WHERE pudelko<=1")
+        c.commit()
+        return c.execute("SELECT COUNT(*) FROM pliki").fetchone()[0]
+
+
 def resegment_after_edit(ctx, fid):
     """Po ręcznych poprawkach transkrypcji: wiedzę z tego nagrania opracowuję od nowa (bez ponownej transkrypcji)."""
     with LOCK, contextlib.closing(db(ctx)) as c:
@@ -859,11 +880,11 @@ def answer(ctx, question, slug=None, thread="ogolny"):
 
 # ================================================================ scenki (rozmowa z „klientem”)
 
-SCENE_SYSTEM = ("Grasz KLIENTA FIRMOWEGO dzwoniącego na infolinię PKO BP dla firm. Rola: {klient}. Sytuacja: {sytuacja}. "
+SCENE_SYSTEM = ("Grasz KLIENTA FIRMOWEGO dzwoniącego na infolinię Banku Pekao S.A. dla firm. Rola: {klient}. Sytuacja: {sytuacja}. "
                 "Mów naturalnie, krótko (1–3 zdania), jak prawdziwy klient: czasem zdenerwowany, czasem niepewny, nie znasz "
                 "bankowych nazw. NIE podpowiadaj rozwiązania i nie wychodź z roli. Gdy konsultantka (Aga) rozwiąże problem — "
                 "podziękuj i zakończ.")
-SCENE_EVAL = """Oceń, jak Aga (konsultantka infolinii PKO BP dla firm) poprowadziła rozmowę. Scenka: {sytuacja}.
+SCENE_EVAL = """Oceń, jak Aga (konsultantka infolinii Banku Pekao S.A. dla firm) poprowadziła rozmowę. Scenka: {sytuacja}.
 Wzorcowe kroki (z materiałów szkoleniowych): {kroki}
 Wiedza z wiki: {wiki}
 Rozmowa:
@@ -1068,7 +1089,7 @@ def handbook_pdf(ctx, dest, slugs=None):
         canv.line(18 * mm, A4[1] - 12 * mm, A4[0] - 18 * mm, A4[1] - 12 * mm)
         canv.restoreState()
     story = [Spacer(1, 70 * mm), para("Mój podręcznik", "t"), Spacer(1, 6 * mm),
-             para("Inspektor w contact center dla klientów firmowych · PKO Bank Polski", "st"), Spacer(1, 4 * mm),
+             para("Inspektor w contact center dla klientów firmowych · Bank Pekao S.A.", "st"), Spacer(1, 4 * mm),
              para(f"Opracowane przez Sebastiana z Twoich szkoleń · {dt.date.today():%d.%m.%Y}", "st"), Spacer(1, 30 * mm),
              para("Wszystko prostym językiem. Procedury — krok po kroku, tak jak na szkoleniu. "
                   "Po każdym rozdziale: „Sprawdź się” i scenki z klientem do przećwiczenia.", "st"), PageBreak(),

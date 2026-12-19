@@ -1,6 +1,6 @@
 # Sebastian 2.48.0 — Nowa praca: nagrania szkoleń → wiki, podręcznik i nauka (lokalnie)
 
-Aga ma nową pracę: inspektor w contact center dla klientów firmowych w PKO BP. Panel, w którym była rekrutacja, wita ją teraz
+Aga ma nową pracę: inspektor w contact center dla klientów firmowych w Banku Pekao S.A.. Panel, w którym była rekrutacja, wita ją teraz
 „Cześć Aga, witaj w nowej pracy” (rekrutacja zostaje w archiwum).
 
 **Wgrywanie:** nagrania szkoleń (nawet kilkugodzinne: mp3, m4a, mp4, mov, wav…) i dokumenty (pdf, docx, pptx, txt).
