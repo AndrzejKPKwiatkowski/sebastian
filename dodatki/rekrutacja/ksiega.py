@@ -116,6 +116,8 @@ NASZ STYL:
 - każde fachowe słowo wyjaśnione przy pierwszym użyciu, krótkie akapity, przykłady z życia firm klientów (JDG, spółki),
 - procedury krok po kroku WIERNIE z materiału (dokładne nazwy przycisków, ekranów, kolejność) — ich nie upraszczaj,
 - nie zmyślaj niczego, czego nie ma w materiale; co niepewne — oznacz „(do potwierdzenia na szkoleniu)”,
+- znaczniki „[?N]” z materiału przepisz DOKŁADNIE przy tej samej informacji (na końcu zdania lub kroku) — to odnośniki
+  do miejsc, które Aga sprawdzi w nagraniu; nie wymyślaj własnych,
 - bez powtarzania tych samych informacji z różnych haseł — połącz je w jedną opowieść,
 - długość: wyczerpująco, typowo 2000–4000 słów.
 
@@ -336,6 +338,14 @@ def load_book(ctx):
                 src.append(f"{r['nazwa']} ({NP.mmss(r['od'], r['rodzaj'])})")
             ch["zrodla"] = list(dict.fromkeys(src))[:14]
         terms = [dict(r) for r in c.execute("SELECT termin, wyjasnienie FROM pojecia ORDER BY termin COLLATE NOCASE")]
+    global LINK_BASE
+    with contextlib.suppress(Exception):
+        from . import panel as PNL
+        LINK_BASE = (PNL.panel_url(ctx) or "").rstrip("/")
+    with contextlib.suppress(Exception):                # 2.50: wyjaśnione wątpliwości znikają, otwarte zostają jako odnośniki
+        from . import porzadki as PZ
+        for ch in chs:
+            ch["tresc"] = PZ.live_markers(ctx, ch["tresc"])
     return {"wstep": meta_get(ctx, "ksiega_wstep"), "rozdzialy": chs, "pojecia": terms,
             "data": dt.date.today().strftime("%d.%m.%Y"), "id": book_id(ctx)}
 
@@ -349,6 +359,16 @@ def book_id(ctx):
 
 
 # ================================================================ Markdown → bloki (wspólne dla PDF, EPUB i panelu)
+
+LINK_BASE = ""
+
+
+def _marker_link(m, pdf=False):
+    href = f"{LINK_BASE}/praca/watpliwosc/{m.group(1)}"
+    if pdf:
+        return f' <a href="{href}" color="#7b1e2e"><u>[do sprawdzenia]</u></a>' if LINK_BASE else " [do sprawdzenia]"
+    return f' <a class="watpl" href="{href}">[do sprawdzenia]</a>' if LINK_BASE else " [do sprawdzenia]"
+
 
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200d]")
 
@@ -405,6 +425,7 @@ def inline_html(t):
     t = H.escape(tidy(t), quote=False)
     t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
     t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)", r"<em>\1</em>", t)
+    t = NP.MARKER.sub(_marker_link, t)
     return re.sub(r"\[\[(.+?)\]\]", r"<em>\1</em>", t)
 
 
@@ -412,6 +433,7 @@ def inline_pdf(t):
     t = H.escape(tidy(t), quote=False)
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)", r"<i>\1</i>", t)
+    t = NP.MARKER.sub(lambda m: _marker_link(m, pdf=True), t)
     return re.sub(r"\[\[(.+?)\]\]", r"<i>\1</i>", t)
 
 

@@ -6,6 +6,9 @@
 .seg .x{outline:none;border-radius:6px;padding:0 4px}.seg .x:focus{background:#fff8e6;box-shadow:0 0 0 2px #ecd9a8}
 .seg.on{background:#fff6e0}.seg .m{font-size:12px;font-weight:700;color:var(--brand);margin-right:6px}
 .seg .sur{font-size:12px;color:var(--soft);margin-top:2px}.seg .fix{font-size:11px;color:var(--green)}
+.seg.cut{opacity:.55;background:repeating-linear-gradient(135deg,#faf7f1,#faf7f1 8px,#f3eee5 8px,#f3eee5 16px)}
+.seg .cutinfo{font-size:12px;color:var(--soft)}.seg .tools{font-size:12px;margin-top:2px}.seg .tools button{border:0;background:none;color:var(--soft);cursor:pointer;padding:0 6px 0 0;font:inherit}
+.seg.doubt{background:#fff8e6}
 .player{position:sticky;top:58px;z-index:3;background:var(--bg);padding:10px 0}
 </style>{% endblock %}
 {% block body %}
@@ -25,15 +28,18 @@
 {% if pdf %}<iframe id="pdfv" src="/praca/plik/{{ f.id }}/oryginal#page={{ (t or 1)|float|int }}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe>
 <p class="small soft">Po lewej oryginał, niżej tekst, który z niego odczytałem — kliknij numer strony, żeby ją otworzyć; tekst możesz poprawić (np. po OCR).</p>{% endif %}{% endif %}
 {% if f.rodzaj=='nagranie' and audio %}<div class="player"><audio id="au" controls preload="metadata" style="width:100%" src="/praca/plik/{{ f.id }}/odsluch"></audio>
-<p class="small soft" style="margin:4px 0 0">Kliknij czas, żeby odsłuchać. Kliknij tekst, żeby go poprawić (zapisuje się sam) — potem „Opracuj ponownie”.</p></div>{% endif %}
+<p class="small soft" style="margin:4px 0 0">Zakreskowane = wycięte gadanie (nie trafia do wiki). Kliknij czas, żeby odsłuchać. Kliknij tekst, żeby go poprawić (zapisuje się sam) — potem „Opracuj ponownie”.</p></div>{% endif %}
 
 <div class="card">
 {% set ns = namespace(p=None) %}
 {% for s in segs %}
   {% if f.rodzaj!='nagranie' and s.od != ns.p %}{% set ns.p = s.od %}<h3 id="p{{ s.od|int }}" style="margin:14px 0 4px">{{ np_czas(s.od, f.rodzaj)|capitalize }}</h3>{% endif %}
-  <div class="seg" id="s{{ s.nr }}" data-od="{{ s.od }}">
+  <div class="seg{{ ' cut' if s.zbedne }}{{ ' doubt' if s.nr in doubts }}" id="s{{ s.nr }}" data-od="{{ s.od }}">
     <span class="t" onclick="play({{ s.od }})">{{ np_czas(s.od, f.rodzaj) }}</span>
     <div>{% if s.mowca %}<span class="m">{{ names.get(s.mowca, s.mowca) }}</span>{% endif %}<span class="x" contenteditable="true" data-nr="{{ s.nr }}">{{ s.tekst }}</span>
+      {% if s.nr in doubts %} <a class="watpl" href="/praca/watpliwosc/{{ doubts[s.nr].id }}">⚠ do sprawdzenia{% if doubts[s.nr].fragment %}: „{{ doubts[s.nr].fragment }}”{% endif %}</a>{% endif %}
+      {% if s.zbedne %}<div class="cutinfo">✂ wycięte z wiedzy: {{ s.zbedne_powod }} · <button class="restore" data-nr="{{ s.nr }}" style="border:0;background:none;color:var(--brand);cursor:pointer;font:inherit;padding:0">Przywróć — to jednak wiedza</button></div>
+      {% else %}<div class="tools"><button class="cutbtn" data-nr="{{ s.nr }}" title="To tylko gadanie — nie wkładaj do wiedzy">✂ wytnij</button></div>{% endif %}
       {% if s.surowy and s.surowy != s.tekst %}<div class="sur">{{ 'Poprawiłaś' if s.poprawiony else 'Sebastian poprawił' }} — pierwotnie: „{{ s.surowy }}”</div>{% endif %}</div>
   </div>
 {% else %}<p class="soft">Transkrypcja pojawi się tu, gdy skończę przepisywać.</p>{% endfor %}
@@ -47,6 +53,10 @@ if(au){au.addEventListener('timeupdate',()=>{let cur=null;document.querySelector
   document.querySelectorAll('.seg.on').forEach(s=>s.classList.remove('on'));if(cur)cur.classList.add('on');});
   {% if t %}au.addEventListener('loadedmetadata',()=>play({{ t|float }}),{once:true});{% endif %}}
 {% if t %}setTimeout(()=>{let best=null;document.querySelectorAll('.seg').forEach(s=>{if(+s.dataset.od<={{ t|float }}+0.5)best=s;});if(best){best.scrollIntoView({block:'center'});best.classList.add('on');}},300);{% endif %}
+function cutReq(url,nr){const fd=new FormData();fd.append('csrf','{{ csrf() }}');fd.append('plik','{{ f.id }}');fd.append('od',nr);fd.append('do',nr);
+  return fetch(url,{method:'POST',body:fd,headers:{'X-Requested-With':'fetch'}});}
+document.querySelectorAll('.cutbtn').forEach(b=>b.onclick=()=>cutReq('/praca/plik/{{ f.id }}/wytnij',b.dataset.nr).then(r=>{if(r.ok){b.closest('.seg').classList.add('cut');b.textContent='✂ wycięte — wiedzę przebuduję za chwilę';b.disabled=true;}}));
+document.querySelectorAll('.restore').forEach(b=>b.onclick=()=>cutReq('/praca/wyciete/przywroc',b.dataset.nr).then(r=>{if(r.ok){b.closest('.seg').classList.remove('cut');b.parentNode.textContent='↺ przywrócone — wiedzę przebuduję za chwilę';}}));
 document.querySelectorAll('.x').forEach(el=>{let old=el.textContent;el.addEventListener('blur',()=>{const t=el.textContent.trim();if(t&&t!==old.trim()){
   const fd=new FormData();fd.append('csrf','{{ csrf() }}');fd.append('nr',el.dataset.nr);fd.append('tekst',t);
   fetch('/praca/plik/{{ f.id }}/popraw',{method:'POST',body:fd}).then(r=>{if(r.ok){old=t;el.insertAdjacentHTML('afterend',' <span class="fix">✓ zapisane</span>');}});}});});

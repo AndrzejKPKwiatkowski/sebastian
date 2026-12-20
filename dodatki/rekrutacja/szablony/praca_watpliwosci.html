@@ -1,0 +1,30 @@
+{% extends "praca_base.html" %}
+{% block title %}Do sprawdzenia{% endblock %}
+{% block body %}
+<h1>Do sprawdzenia</h1>
+{% if request.args.info %}<div class="card" style="border-color:#bcdcc8;background:#f1f8f3">✓ {{ request.args.info }}</div>{% endif %}
+<p>Tu są miejsca, w których Sebastian nie był pewny, co padło na szkoleniu albo co jest w materiale: źle usłyszane słowo,
+nieznana nazwa, urwane zdanie, podejrzana liczba. W wiki i w podręczniku są przy nich odnośniki <a class="watpl" href="#">⚠ do sprawdzenia</a>.
+Kliknij, odsłuchaj fragment i napisz albo podyktuj, co tam powinno być — Sebastian poprawi tekst, zapamięta nazwę na przyszłość
+i przebuduje wiedzę.</p>
+<div class="row" style="margin:0 0 16px">
+  {% if rows %}<a class="btn" href="/praca/watpliwosc/{{ rows[0].id }}">Sprawdzaj po kolei ({{ rows|length }}) →</a>{% endif %}
+  <a class="btn alt" href="/praca/wyciete">✂ Wycięte gadanie ({{ np_stats.wyciete }})</a>
+  {% if np_stats.do_odswiezenia %}<form method="post" action="/praca/poprawki/zastosuj"><input type="hidden" name="csrf" value="{{ csrf() }}">
+  <button class="btn gold" title="Normalnie robię to sam po kwadransie od ostatniej poprawki">Przebuduj wiedzę teraz ({{ np_stats.do_odswiezenia }} {{ 'plik' if np_stats.do_odswiezenia == 1 else 'pliki' }})</button></form>{% endif %}
+</div>
+{% set ns = namespace(f=None) %}
+{% for w in rows %}{% if w.plik != ns.f %}{% if ns.f %}</table></div>{% endif %}{% set ns.f = w.plik %}
+<div class="card"><h3 style="margin-top:0">{{ w.nazwa }}</h3><table>{% endif %}
+<tr><td style="width:90px"><a href="/praca/plik/{{ w.plik }}?t={{ w.od }}">{{ np_czas(w.od, w.rodzaj) }}</a></td>
+<td>{% if w.fragment %}<b>„{{ w.fragment }}”</b> — {% endif %}<span class="soft">{{ w.powod }}</span><div class="small">{{ w.tekst }}</div></td>
+<td style="width:120px"><a class="btn sm" href="/praca/watpliwosc/{{ w.id }}">Wyjaśnij</a></td></tr>
+{% if loop.last %}</table></div>{% endif %}
+{% else %}<div class="card soft">Nie ma nic do sprawdzenia. 🎉</div>{% endfor %}
+{% if done %}<h2>Ostatnio wyjaśnione</h2><div class="card small"><table>
+{% for w in done %}<tr><td style="width:200px">{{ w.nazwa }} · {{ np_czas(w.od, w.rodzaj) }}</td><td>{% if w.status=='pominieta' %}<span class="soft">pominięte</span>
+{% elif w.odpowiedz %}Aga: „{{ w.odpowiedz }}” → <i>{{ w.poprawka }}</i>{% else %}<span class="soft">bez zmian — było dobrze</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% if terms %}<h2>Nazwy, które Sebastian już zna</h2><p class="small">{% for t in terms %}<span class="poufne" style="margin:2px">{{ t.termin }}</span> {% endfor %}</p>
+<p class="small soft">Dopisuje je z Twoich wyjaśnień — przy następnych nagraniach słyszy je poprawnie.</p>{% endif %}
+{% endblock %}

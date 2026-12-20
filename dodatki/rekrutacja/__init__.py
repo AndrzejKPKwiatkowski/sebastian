@@ -664,9 +664,27 @@ def cmd_praca(ctx, args):
         return 0
     if sub == "od-nowa":                                   # 2.48.1
         full = "--transkrypcja" in args
-        n = NP.redo_all(ctx, transcription=full)
+        sift = "--odsiew" in args or full
+        n = NP.redo_all(ctx, transcription=full, sift=sift)
         print(f"{n} plików wraca do kolejki — " + ("transkrypcja i opracowanie od zera." if full else
+              "odsiew gadania, wątpliwe miejsca i wiki od nowa (transkrypcje zostają)." if sift else
               "opracowanie wiki od nowa (transkrypcje zostają)."))
+        return 0
+    if sub == "sprawdz":                                    # 2.50: niejasne miejsca i wycięte gadanie
+        from . import porzadki as PZ
+        if len(args) > 1 and args[1] == "zastosuj":
+            print(f"Przebudowuję wiedzę z {PZ.apply_due(ctx, force=True)} plików z poprawkami.")
+            return 0
+        with contextlib.closing(NP.db(ctx)) as c:
+            one = lambda q: c.execute(q).fetchone()[0]  # noqa: E731
+            n_open = one("SELECT COUNT(*) FROM watpliwosci WHERE status='otwarta'")
+            n_done = one("SELECT COUNT(*) FROM watpliwosci WHERE status<>'otwarta'")
+            n_cut, n_terms = one("SELECT COUNT(*) FROM segmenty WHERE zbedne=1"), one("SELECT COUNT(*) FROM slownik")
+            print(f"Do sprawdzenia: {n_open} · wyjaśnione: {n_done} · wycięte kawałki: {n_cut} · znane nazwy: {n_terms}")
+        from . import panel as PNL
+        url = (PNL.panel_url(ctx) or "").rstrip("/")
+        if url:
+            print(f"Panel: {url}/praca/watpliwosci")
         return 0
     if sub == "ksiega":                                     # 2.49: wspólny podręcznik (PDF + EPUB)
         from . import ksiega as KS
@@ -701,7 +719,7 @@ def cmd_praca(ctx, args):
         print(f"  {r['id']:>3}. {r['nazwa'][:60]:<60} {NP.status_text(r)}")
     if not rows:
         print("  (jeszcze żadnych nagrań)")
-    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--transkrypcja] · praca ksiega [od-nowa|teraz] · praca wylacz")
+    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--odsiew|--transkrypcja] · praca sprawdz [zastosuj] · praca ksiega [od-nowa|teraz] · praca wylacz")
     return 0
 
 
