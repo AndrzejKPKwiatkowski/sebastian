@@ -22,7 +22,10 @@ Klient: Nie mogę się zalogować. Aga: Sprawdźmy to razem.
 ⚠ do sprawdzenia w nagraniu"""
 
 
-def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system=""):
+CHAPTER_CALLS = []
+
+
+def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="", num_ctx=None):
     if "Wypisz TEMATY" in prompt:
         return {"tematy": [
             {"tytul": "Blokada dostępu do PekaoBiznes24", "od": "0:05", "prosto": "Gdy klient 3 razy pomyli hasło, dostęp się blokuje.",
@@ -42,6 +45,31 @@ def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="")
                 "scenki": [{"tytul": "Zablokowany dostęp", "klient": "właścicielka JDG", "sytuacja": "nie może zapłacić faktury",
                             "pierwsze_zdanie": "Dzień dobry, nie mogę się zalogować, a muszę zapłacić ZUS!", "dobre_kroki": ["Uspokój", "Sprawdź tożsamość"]}],
                 "fiszki": [{"przod": "Co to PekaoBiznes24?", "tyl": "Bankowość internetowa dla firm."}]}
+    if "Układasz JEDNĄ spójną książkę" in prompt:
+        slugs = re.findall(r"^- ([a-z0-9-]+):", prompt, re.M)
+        half = max(1, len(slugs) // 2)
+        return {"czesci": [{"tytul": "Pierwsze kroki", "rozdzialy": [{"tytul": "Kiedy klient nie może się zalogować", "cel": "Pomożesz się zalogować.",
+                                                                    "hasla": slugs[:half]}]},
+                           {"tytul": "Firma i ludzie", "rozdzialy": [{"tytul": "Kto może działać w imieniu firmy", "cel": "Rozpoznasz pełnomocnika.",
+                                                                     "hasla": slugs[half:]}]}] if slugs[half:] else
+                [{"tytul": "Nowe tematy", "rozdzialy": [{"tytul": "Nowy rozdział", "cel": "", "hasla": slugs}]}]}
+    if "Piszesz rozdział" in prompt:
+        CHAPTER_CALLS.append(prompt)
+        return """# Tytuł, który i tak usuwam
+Ten rozdział pomoże Ci w rozmowie z klientem. 😊
+## Jak to działa
+Klient loguje się do **PekaoBiznes24**.
+> ZAPAMIĘTAJ: blokada po trzech próbach.
+> Odblokowanie robisz po sprawdzeniu tożsamości.
+1. Sprawdź tożsamość.
+2. Kliknij Odblokuj dostęp.
+Klient: Nie mogę się zalogować!
+Aga: Spokojnie, sprawdzimy to razem.
+> UWAGA: nigdy nie pytaj o pełne hasło.
+## Podsumowanie
+- blokada po 3 próbach"""
+    if "Napisz wstęp do książki" in prompt:
+        return "## Witaj w nowej pracy\nTo Twoja książka.\n## Jak korzystać z tej książki\nCzytaj po kolei."
     if "Streść rozdział" in prompt:
         return {"streszczenie": "Rozdział o logowaniu i uprawnieniach.", "najwazniejsze": ["login + hasło"], "w_rozmowie": ["klient zapomniał hasła"]}
     if "wrzuciła materiał" in prompt:
@@ -359,6 +387,104 @@ class Ksiazki(NowaPraca):
         self.assertEqual([c[0] for c in chaps], ["Rozdział A", "Rozdział B"])
         self.assertEqual(chaps[0][1], 1)
         self.assertEqual(K.chapters([], [(i, "x") for i in range(1, 26)], "dokument")[-1], ("S. 21–25", 21, 25))
+
+
+class Ksiega(NowaPraca):
+    """2.49.0 — jedna wspólna książka (PDF + EPUB) ze wszystkich materiałów; nowa wiedza = nowe rozdziały."""
+
+    def setUp(self):
+        super().setUp()
+        self.KS = importlib.import_module(self.mod.__name__ + ".ksiega")
+        CHAPTER_CALLS.clear()
+
+    def test_ksiazka_pdf_epub(self):
+        import zipfile
+        import xml.etree.ElementTree as ET
+        from pypdf import PdfReader
+        self.NP.process(self.ctx, self.add_doc())
+        self.assertEqual(self.KS.meta_get(self.ctx, "ksiega_nieaktualna"), "1")       # po opracowaniu pliku — do złożenia
+        self.assertTrue(self.KS.build_if_needed(self.ctx))
+        st = self.KS.status(self.ctx)
+        self.assertEqual((st["etap"], st["rozdzialy"], st["czesci"]), ("gotowe", 2, 2))
+        rd = PdfReader(str(self.KS.pdf_path(self.ctx)))
+        flat = []
+
+        def walk(o):
+            for x in o:
+                walk(x) if isinstance(x, list) else flat.append(x.title)
+        walk(rd.outline)
+        for t in ("Spis treści", "Wstęp", "Pierwsze kroki", "1. Kiedy klient nie może się zalogować", "Jak to działa", "Słowniczek"):
+            self.assertIn(t, flat)
+        text = " ".join(p.extract_text() for p in rd.pages)
+        self.assertIn("Zapamiętaj", text)
+        self.assertIn("Sprawdź się", text)
+        self.assertNotIn("Tytuł, który i tak usuwam", text)
+        z = zipfile.ZipFile(self.KS.epub_path(self.ctx))
+        self.assertEqual(z.infolist()[0].filename, "mimetype")
+        self.assertEqual(z.infolist()[0].compress_type, zipfile.ZIP_STORED)
+        self.assertEqual(z.read("mimetype"), b"application/epub+zip")
+        for n in z.namelist():
+            if n.endswith((".xhtml", ".opf", ".ncx", ".xml")):
+                data = z.read(n).decode()
+                ET.fromstring(data.split("<!DOCTYPE html>")[-1] if "<!DOCTYPE" in data else data.split("?>", 1)[-1])   # poprawny XML
+                self.assertNotRegex(data, "[\U0001F000-\U0001FAFF]")                    # bez emoji (synteza mowy)
+        opf = z.read("OEBPS/content.opf").decode()
+        self.assertIn("<dc:language>pl</dc:language>", opf)
+        self.assertIn('properties="nav"', opf)
+        self.assertIn("schema:accessibilityFeature", opf)
+        nav = z.read("OEBPS/nav.xhtml").decode()
+        self.assertIn("Kiedy klient nie może się zalogować", nav)
+        ch1 = z.read("OEBPS/rozdzial-01.xhtml").decode()
+        self.assertIn('class="ramka zapamietaj', ch1)
+        self.assertIn('<p class="rozmowa"><strong>Klient:</strong>', ch1)
+        self.assertIn('xml:lang="pl"', ch1)
+        self.assertIn("OEBPS/okladka.png", z.namelist())
+
+    def test_nowa_wiedza_to_nowe_rozdzialy(self):
+        self.NP.process(self.ctx, self.add_doc())
+        self.KS.build(self.ctx)
+        with contextlib.closing(self.KS.db(self.ctx)) as c:
+            before = [(r["nr"], r["tytul"], r["hasla"]) for r in c.execute("SELECT * FROM ksiega ORDER BY nr")]
+            c.execute("INSERT INTO artykuly(slug, tytul, tresc, streszczenie, kolejnosc, gotowy) VALUES('karty-firmowe', 'Karty firmowe', "
+                      "'## W skrócie\nKarty dla firm.', 'Karty', 999999, 1)")
+            c.commit()
+        CHAPTER_CALLS.clear()
+        self.KS.mark_dirty(self.ctx)
+        self.assertTrue(self.KS.build_if_needed(self.ctx))
+        with contextlib.closing(self.KS.db(self.ctx)) as c:
+            after = [(r["nr"], r["tytul"], r["hasla"]) for r in c.execute("SELECT * FROM ksiega ORDER BY nr")]
+        self.assertEqual(after[:len(before)], before)                         # stary układ bez zmian
+        self.assertEqual(json.loads(after[-1][2]), ["karty-firmowe"])          # nowa wiedza — nowy rozdział na końcu
+        self.assertEqual(len(CHAPTER_CALLS), 1)                                # pisany tylko nowy rozdział
+        CHAPTER_CALLS.clear()
+        self.KS.mark_dirty(self.ctx, full=True)
+        self.KS.build(self.ctx)
+        with contextlib.closing(self.KS.db(self.ctx)) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM ksiega").fetchone()[0], 2)    # ułożona od nowa: 2 rozdziały na 3 hasła
+
+    def test_nowe_pliki_maja_pierwszenstwo(self):
+        self.NP.process(self.ctx, self.add_doc())
+        self.add_doc("Nowy plik w kolejce.")
+        self.assertFalse(self.KS.build(self.ctx))
+        self.assertEqual(self.KS.status(self.ctx)["etap"], "przerwa")
+        self.assertEqual(self.KS.meta_get(self.ctx, "ksiega_nieaktualna"), "1")
+
+    def test_panel_podrecznik(self):
+        self.NP.process(self.ctx, self.add_doc())
+        self.KS.build(self.ctx)
+        cl = self.client()
+        page = cl.get("/praca/ksiega").get_data(as_text=True)
+        self.assertIn("Książka gotowa", page)
+        self.assertIn("Rozdział 2. Kto może działać w imieniu firmy", page)
+        ch = cl.get("/praca/ksiega/1").get_data(as_text=True)
+        self.assertIn('class="ramka zapamietaj', ch)
+        self.assertIn("Spokojnie, sprawdzimy to razem.", ch)
+        self.assertIn("To Twoja książka.", cl.get("/praca/ksiega/wstep").get_data(as_text=True))
+        self.assertTrue(cl.get("/praca/ksiega/pobierz/pdf").data.startswith(b"%PDF"))
+        e = cl.get("/praca/ksiega/pobierz/epub")
+        self.assertEqual(e.mimetype, "application/epub+zip")
+        cl.post("/praca/ksiega/zloz", data={"csrf": "t", "tryb": "od_nowa"})
+        self.assertEqual(self.KS.meta_get(self.ctx, "ksiega_od_nowa"), "1")
 
 
 if __name__ == "__main__":

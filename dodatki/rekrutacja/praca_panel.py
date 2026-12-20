@@ -320,6 +320,50 @@ def register(app, ctx):
             return jsonify({"ok": False, "blad": str(e)})
         return jsonify({"ok": True, "html": NP.md_html(text, titles()), "zrodla": srcs})
 
+    # ---------------------------------------------------------------- wspólny podręcznik (2.49): jedna książka, PDF + EPUB
+    from . import ksiega as KS
+
+    @app.route("/praca/ksiega")
+    def praca_ksiega():
+        with contextlib.closing(KS.db(ctx)) as c:
+            chs = c.execute("SELECT nr, czesc, tytul, cel FROM ksiega ORDER BY nr").fetchall()
+        parts = []
+        for ch in chs:
+            if not parts or parts[-1][0] != ch["czesc"]:
+                parts.append((ch["czesc"], []))
+            parts[-1][1].append(ch)
+        return page("praca_ksiega.html", st=KS.status(ctx), parts=parts, dirty=KS.meta_get(ctx, "ksiega_nieaktualna") == "1",
+                    pdf=KS.pdf_path(ctx).exists(), epub=KS.epub_path(ctx).exists(), wstep=bool(KS.meta_get(ctx, "ksiega_wstep")),
+                    tab_np="ksiega")
+
+    @app.route("/praca/ksiega/zloz", methods=["POST"])
+    def praca_ksiega_zloz():
+        KS.mark_dirty(ctx, full=request.form.get("tryb") == "od_nowa")
+        return redirect(url_for("praca_ksiega"))
+
+    @app.route("/praca/ksiega/wstep")
+    def praca_ksiega_wstep():
+        return page("praca_ksiega_rozdzial.html", ch={"nr": 0, "tytul": "Wstęp", "czesc": "", "cel": "", "zrodla": []},
+                    body=Markup(KS.blocks_html(KS.meta_get(ctx, "ksiega_wstep"))), prv=None, nxt=1, tab_np="ksiega")
+
+    @app.route("/praca/ksiega/<int:nr>")
+    def praca_ksiega_rozdzial(nr):
+        book = KS.load_book(ctx)
+        chs = book["rozdzialy"]
+        ch = next((x for x in chs if x["nr"] == nr), None)
+        if not ch:
+            abort(404)
+        return page("praca_ksiega_rozdzial.html", ch=ch, body=Markup(KS.blocks_html(ch["tresc"])),
+                    prv=(nr - 1 if nr > 1 else "wstep"), nxt=(nr + 1 if nr < len(chs) else None), tab_np="ksiega")
+
+    @app.route("/praca/ksiega/pobierz/<fmt>")
+    def praca_ksiega_pobierz(fmt):
+        path, mime = {"pdf": (KS.pdf_path(ctx), "application/pdf"), "epub": (KS.epub_path(ctx), "application/epub+zip")}.get(fmt, (None, None))
+        if not path or not path.exists():
+            abort(404)
+        return send_file(path, mimetype=mime, as_attachment=fmt == "epub" or bool(request.args.get("pobierz")),
+                         download_name=path.name)
+
     # ---------------------------------------------------------------- podręcznik PDF
     @app.route("/praca/podrecznik.pdf")
     def praca_pdf():

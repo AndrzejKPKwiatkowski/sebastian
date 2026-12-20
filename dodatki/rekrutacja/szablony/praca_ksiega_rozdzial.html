@@ -1,0 +1,19 @@
+{% extends "praca_base.html" %}
+{% block title %}{{ ch.tytul }}{% endblock %}
+{% block head %}<style>
+.ks{max-width:780px;font-size:17px;line-height:1.75}.ks h3{color:var(--brand);font-size:21px;margin-top:28px}.ks h4{font-size:18px}
+.ramka{border-left:4px solid var(--gold);background:var(--goldsoft);padding:10px 16px;border-radius:0 10px 10px 0;margin:16px 0}
+.ramka.uwaga{border-color:var(--brand);background:var(--brandsoft)}.ramka.w-praktyce{border-color:#2e7d4f;background:#eaf3ee}
+.ramka p{margin:4px 0}.rozmowa{margin:4px 0 4px 18px}
+</style>{% endblock %}
+{% block body %}
+<p class="small"><a href="/praca/ksiega">← Spis treści</a></p>
+{% if ch.nr %}<p class="small soft" style="margin:0">Rozdział {{ ch.nr }} · {{ ch.czesc }}</p>{% endif %}
+<h1>{{ ch.tytul }}</h1>
+{% if ch.cel %}<p class="soft"><em>Po tym rozdziale: {{ ch.cel }}</em></p>{% endif %}
+<div class="card ks">{{ body }}</div>
+{% if ch.quiz %}<p><a class="btn alt" href="/praca/ksiega/pobierz/pdf" target="_blank">Ćwiczenia i scenki do tego rozdziału są w PDF</a></p>{% endif %}
+{% if ch.zrodla %}<p class="small soft">Na podstawie: {{ ch.zrodla|join('; ') }}</p>{% endif %}
+<div class="row">{% if prv %}<a class="btn alt" href="/praca/ksiega/{{ prv }}">← Poprzedni</a>{% endif %}
+{% if nxt %}<a class="btn" href="/praca/ksiega/{{ nxt }}">Następny rozdział →</a>{% endif %}</div>
+{% endblock %}
