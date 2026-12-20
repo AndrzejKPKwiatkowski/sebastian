@@ -148,13 +148,13 @@ def guard_model(m):
     return m
 
 
-def llm(ctx, prompt, as_json=False, max_tokens=2000, temperature=0.2, system=""):
+def llm(ctx, prompt, as_json=False, max_tokens=2000, temperature=0.2, system="", num_ctx=None):
     """Zapytanie WYŁĄCZNIE do lokalnej Ollamy (127.0.0.1). Brak modelu albo model chmurowy → Poufne."""
     import requests
     m = guard_model(model_name(ctx))
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     payload = {"model": m, "stream": False, "keep_alive": "30m", "messages": msgs,
-               "options": {"temperature": temperature, "num_ctx": int(ctx.settings().get("praca_kontekst", 16384) or 16384),
+               "options": {"temperature": temperature, "num_ctx": int(num_ctx or ctx.settings().get("praca_kontekst", 16384) or 16384),
                            "num_predict": max_tokens, "repeat_penalty": 1.1}}
     if re.search(r"qwen3|deepseek-r1|magistral|gpt-oss", m, re.I):
         payload["think"] = False
@@ -799,6 +799,9 @@ def process(ctx, fid):
             write_article(ctx, slug)
             set_(postep=round(base + (100 - base) * (j + 1) / len(touched), 1))
         set_(status="gotowe", postep=100, info=f"{len(touched)} haseł w wiki")
+        with contextlib.suppress(Exception):
+            from . import ksiega
+            ksiega.mark_dirty(ctx)                      # 2.49: wspólny podręcznik złoży się od nowa, gdy kolejka się opróżni
     except Exception as e:
         ctx.log.exception(f"Nowa praca: plik {fid}")
         set_(status="blad", info=f"{type(e).__name__}: {str(e)[:300]}")
@@ -819,8 +822,12 @@ def worker(ctx, stop):
             fid = next_job(ctx)
         if fid:
             process(ctx, fid)
-        else:
-            stop.wait(20)
+            continue
+        with contextlib.suppress(Exception):            # 2.49: kolejka pusta → ewentualnie składam wspólny podręcznik
+            from . import ksiega
+            if ksiega.build_if_needed(ctx, stop):
+                continue
+        stop.wait(20)
 
 
 def redo_all(ctx, transcription=False):
@@ -839,7 +846,11 @@ def redo_all(ctx, transcription=False):
         c.execute("DELETE FROM pytania")
         c.execute("DELETE FROM fiszki WHERE pudelko<=1")
         c.commit()
-        return c.execute("SELECT COUNT(*) FROM pliki").fetchone()[0]
+        n = c.execute("SELECT COUNT(*) FROM pliki").fetchone()[0]
+    with contextlib.suppress(Exception):
+        from . import ksiega
+        ksiega.mark_dirty(ctx, full=True)               # wiki od zera → książka też ułożona od nowa
+    return n
 
 
 def resegment_after_edit(ctx, fid):

@@ -668,6 +668,22 @@ def cmd_praca(ctx, args):
         print(f"{n} plików wraca do kolejki — " + ("transkrypcja i opracowanie od zera." if full else
               "opracowanie wiki od nowa (transkrypcje zostają)."))
         return 0
+    if sub == "ksiega":                                     # 2.49: wspólny podręcznik (PDF + EPUB)
+        from . import ksiega as KS
+        mode = (args[1] if len(args) > 1 else "").lower()
+        if mode == "teraz":
+            print("Składam podręcznik teraz (lokalny model — to może potrwać długo)…")
+            ok = KS.build(ctx)
+            print(("Gotowe: " + str(KS.pdf_path(ctx)) + " i .epub") if ok else ("Nie złożyłem: " + str(KS.status(ctx).get("info", ""))))
+            return 0 if ok else 1
+        KS.mark_dirty(ctx, full=(mode == "od-nowa"))
+        st = KS.status(ctx)
+        print(("Ułożę całą książkę od nowa" if mode == "od-nowa" else "Dołożę nową wiedzę jako nowe rozdziały")
+              + " — w tle, gdy skończę bieżące pliki.")
+        if st:
+            print(f"Ostatnio: {st.get('etap', '')} {st.get('info', '')} · złożona {str(st.get('zbudowano', '—'))[:16]} · "
+                  f"rozdziałów {st.get('rozdzialy', 0)}, słów {st.get('slowa', 0)}")
+        return 0
     if sub == "token":
         import getpass
         tok = getpass.getpass("Wklej token Hugging Face (hf_…, uprawnienie „read”), nie będzie widoczny: ").strip()
@@ -685,7 +701,7 @@ def cmd_praca(ctx, args):
         print(f"  {r['id']:>3}. {r['nazwa'][:60]:<60} {NP.status_text(r)}")
     if not rows:
         print("  (jeszcze żadnych nagrań)")
-    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--transkrypcja] · praca wylacz")
+    print("Polecenia: praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--transkrypcja] · praca ksiega [od-nowa|teraz] · praca wylacz")
     return 0
 
 

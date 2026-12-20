@@ -15,6 +15,14 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.49.0 — Jeden wspólny podręcznik (PDF + EPUB)
+
+- `test_nowa_praca.Ksiega.test_ksiazka_pdf_epub` — po opracowaniu pliku książka oznaczona do złożenia i złożona w tle: 2 części, 2 rozdziały; w PDF zakładki (spis, wstęp, część, rozdział, podrozdział, słowniczek), ramka i ćwiczenia, bez tytułu dopisanego przez model; EPUB: `mimetype` pierwszy i niekompresowany, każdy plik XML poprawny, bez emoji, `dc:language pl`, nav, metadane dostępności, ramki i rozmowy jako semantyczny HTML, okładka.
+- `test_nowa_wiedza_to_nowe_rozdzialy` — nowe hasło → stary układ bez zmian, nowy rozdział na końcu, pisany tylko on; „od nowa” → nowy plan.
+- `test_nowe_pliki_maja_pierwszenstwo` — plik w kolejce przerywa składanie (etap „przerwa”, książka nadal do złożenia).
+- `test_panel_podrecznik` — strona Podręcznik, rozdział online, wstęp, pobieranie PDF i EPUB, „Ułóż od nowa”.
+- Ręcznie: epubcheck 5 — 0 błędów, 0 ostrzeżeń; przegląd renderu stron PDF.
+
 ## 2.48.2 — Książki i gotowe materiały
 
 - `test_nowa_praca.Ksiazki.test_pdf_strony_rozdzialy_ocr_i_panel` — PDF z zakładkami (2 rozdziały) i stroną-skanem: 4 strony, rozdziały z zakładek, OCR na 1 stronie (udawany Tesseract), streszczenia rozdziałów, tekst z OCR w wyszukiwarce ze stroną 4; strona książki, lista, podgląd oryginału na stronie 3, kurs przez materiał (ks=), źródło „s. 1” w haśle, podręcznik PDF z materiału.

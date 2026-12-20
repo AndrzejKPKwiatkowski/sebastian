@@ -1,0 +1,30 @@
+{% extends "praca_base.html" %}
+{% block title %}Podręcznik nowej pracy{% endblock %}
+{% block body %}
+<h1>Podręcznik nowej pracy</h1>
+<p>Jedna książka ze wszystkiego, czego się uczysz — szkoleń, nagrań i materiałów banku — ułożona tematycznie i napisana od nowa
+naszym stylem: prosto, z procedurami krok po kroku, ramkami, przykładowymi rozmowami, ćwiczeniami i scenkami. Gdy dorzucasz nową wiedzę,
+<b>dochodzą nowe rozdziały</b>, a te, których temat się rozrósł, odświeżam w miejscu.</p>
+<div class="card">
+  {% if st.etap == 'gotowe' %}<p><b>✓ Książka gotowa</b> — złożona {{ (st.zbudowano or '')[:16].replace('T',' ') }} · {{ st.czesci }} części ·
+  {{ st.rozdzialy }} rozdziałów · ok. {{ st.slowa }} słów{% if dirty %} · <span class="soft">czeka nowa wiedza — dołożę ją, gdy skończę bieżące pliki</span>{% endif %}</p>
+  {% elif st.etap in ('plan','rozdzialy','wstep','sklad') %}<p><b>Składam książkę:</b> {{ st.info }}</p><div class="bar"><i style="width:{{ st.postep|int }}%"></i></div>
+  {% elif st.etap == 'przerwa' %}<p><b>Przerwa:</b> {{ st.info }}</p>
+  {% elif st.etap == 'blad' %}<div class="alert">⚠ Ostatnie składanie się nie udało: {{ st.info }}</div>
+  {% elif st.etap == 'pusto' %}<p class="soft">{{ st.info }}</p>
+  {% else %}<p class="soft">Książka złoży się sama, gdy opracuję materiały (albo kliknij „Złóż teraz”).</p>{% endif %}
+  <div class="row" style="margin-top:10px">
+    {% if pdf %}<a class="btn" href="/praca/ksiega/pobierz/pdf" target="_blank">📄 PDF</a>{% endif %}
+    {% if epub %}<a class="btn" href="/praca/ksiega/pobierz/epub">📚 EPUB (czytnik, słuchanie)</a>{% endif %}
+    <form method="post" action="/praca/ksiega/zloz" class="row"><input type="hidden" name="csrf" value="{{ csrf() }}">
+      <button class="btn alt" name="tryb" value="dolóż">Złóż teraz</button>
+      <button class="btn alt" name="tryb" value="od_nowa" title="Nowy plan całej książki — wszystkie rozdziały od zera">Ułóż od nowa</button></form>
+  </div>
+  <p class="small soft" style="margin:10px 0 0">EPUB otworzysz w Apple Books, Google Play Książki albo na czytniku (Kindle: wyślij przez „Send to Kindle”).
+  Do słuchania: w Apple Books lub Play Książki włącz czytanie na głos — książka ma polski język i czyste nagłówki, więc syntezator czyta ją płynnie.</p>
+</div>
+{% if parts %}<h2>Spis treści</h2>
+<div class="card">{% if wstep %}<p><a href="/praca/ksiega/wstep"><b>Wstęp</b></a></p>{% endif %}
+{% for part, chs in parts %}<h3>{{ loop.index }}. {{ part }}</h3><ul>{% for ch in chs %}<li><a href="/praca/ksiega/{{ ch.nr }}">Rozdział {{ ch.nr }}. {{ ch.tytul }}</a>
+{% if ch.cel %}<div class="small soft">{{ ch.cel }}</div>{% endif %}</li>{% endfor %}</ul>{% endfor %}</div>{% endif %}
+{% endblock %}
