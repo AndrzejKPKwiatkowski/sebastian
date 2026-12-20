@@ -4,6 +4,7 @@ import contextlib, json, random, threading
 from pathlib import Path
 
 from . import nowa_praca as NP
+from . import porzadki as PZ
 
 
 def register(app, ctx):
@@ -20,7 +21,10 @@ def register(app, ctx):
             return {"pliki": one("SELECT COUNT(*) FROM pliki"), "hasla": one("SELECT COUNT(*) FROM artykuly WHERE gotowy=1"),
                     "pojecia": one("SELECT COUNT(*) FROM pojecia"), "fiszki_dzis": len(NP.cards_due(ctx, 500)),
                     "przeczytane": one("SELECT COUNT(*) FROM postep WHERE przeczytane<>''"),
-                    "w_toku": one("SELECT COUNT(*) FROM pliki WHERE status NOT IN ('gotowe','blad')")}
+                    "w_toku": one("SELECT COUNT(*) FROM pliki WHERE status NOT IN ('gotowe','blad')"),
+                    "watpliwe": one("SELECT COUNT(*) FROM watpliwosci WHERE status='otwarta'"),
+                    "wyciete": one("SELECT COUNT(*) FROM segmenty WHERE zbedne=1"),
+                    "do_odswiezenia": one("SELECT COUNT(*) FROM pliki WHERE odswiez<>''")}
 
     app.jinja_env.globals["np_status"] = NP.status_text
     app.jinja_env.globals["np_czas"] = NP.mmss
@@ -72,7 +76,9 @@ def register(app, ctx):
                              "WHERE n.plik=? GROUP BY a.slug ORDER BY od", (fid,)).fetchall()
         play = NP.folder(ctx) / "pliki" / f"{fid:04d}_odsluch.m4a"
         names = json.loads(f["mowcy"] or "{}")
-        return page("praca_plik.html", f=f, segs=segs, arts=arts, audio=play.exists(), names=names, t=request.args.get("t", ""),
+        with contextlib.closing(NP.db(ctx)) as c:
+            doubts = {r["nr"]: dict(r) for r in c.execute("SELECT * FROM watpliwosci WHERE plik=? AND status='otwarta'", (fid,))}
+        return page("praca_plik.html", f=f, segs=segs, arts=arts, audio=play.exists(), names=names, t=request.args.get("t", ""), doubts=doubts,
                     pdf=str(f["sciezka"]).lower().endswith(".pdf"))
 
     @app.route("/praca/plik/<int:fid>/oryginal")
@@ -187,7 +193,7 @@ def register(app, ctx):
         idx = next((i for i, x in enumerate(course) if x["slug"] == slug), None)
         nxt = course[idx + 1] if idx is not None and idx + 1 < len(course) else None
         prv = course[idx - 1] if idx else None
-        return page("praca_haslo.html", a=a, body=Markup(NP.md_html(a["tresc"], titles())), src=src, linked=linked, n_quiz=n_quiz,
+        return page("praca_haslo.html", a=a, body=Markup(NP.md_html(PZ.live_markers(ctx, a["tresc"]), titles())), src=src, linked=linked, n_quiz=n_quiz,
                     scenes=[(s["id"], json.loads(s["dane"])) for s in scenes], prog=prog, chat=chat, nxt=nxt, prv=prv,
                     kurs=request.args.get("kurs") == "1", ks=ks, pos=(idx + 1 if idx is not None else 0), n_course=len(course),
                     loads=json.loads, tab_np="wiki")
@@ -319,6 +325,73 @@ def register(app, ctx):
         except (NP.Poufne, RuntimeError) as e:
             return jsonify({"ok": False, "blad": str(e)})
         return jsonify({"ok": True, "html": NP.md_html(text, titles()), "zrodla": srcs})
+
+    # ---------------------------------------------------------------- 2.50: miejsca do sprawdzenia i wycięte gadanie
+    @app.route("/praca/watpliwosci")
+    def praca_watpliwosci():
+        with contextlib.closing(NP.db(ctx)) as c:
+            rows = c.execute("SELECT w.*, p.nazwa, p.rodzaj, s.tekst FROM watpliwosci w JOIN pliki p ON p.id=w.plik "
+                             "LEFT JOIN segmenty s ON s.plik=w.plik AND s.nr=w.nr WHERE w.status='otwarta' ORDER BY p.kolejnosc, w.od").fetchall()
+            done = c.execute("SELECT w.*, p.nazwa, p.rodzaj FROM watpliwosci w JOIN pliki p ON p.id=w.plik WHERE w.status<>'otwarta' "
+                             "ORDER BY w.kiedy DESC LIMIT 30").fetchall()
+            terms = c.execute("SELECT termin FROM slownik ORDER BY termin COLLATE NOCASE").fetchall()
+        return page("praca_watpliwosci.html", rows=rows, done=done, terms=terms, tab_np="sprawdz")
+
+    @app.route("/praca/watpliwosc/<int:wid>", methods=["GET", "POST"])
+    def praca_watpliwosc(wid):
+        w = PZ.get(ctx, wid)
+        if not w:
+            abort(404)
+        msg = ""
+        if request.method == "POST":
+            action = request.form.get("akcja", "popraw")
+            try:
+                new = PZ.resolve(ctx, wid, request.form.get("tekst", ""), action)
+                nxt = PZ.next_open(ctx, wid)
+                note = {"popraw": f"Poprawione: „{new}”. Wiedzę z tego pliku przebuduję za chwilę (po kilku poprawkach naraz).",
+                        "dobrze": "Zostawiam tak, jak jest.", "pomin": "Pominięte — znacznik znika z wiki i podręcznika."}[action]
+                if nxt and request.form.get("dalej"):
+                    return redirect(url_for("praca_watpliwosc", wid=nxt, info=note))
+                return redirect(url_for("praca_watpliwosci", info=note))
+            except ValueError as e:
+                msg = str(e)
+        play = NP.folder(ctx) / "pliki" / f"{w['plik']:04d}_odsluch.m4a"
+        return page("praca_watpliwosc.html", w=w, audio=play.exists(), msg=msg, info=request.args.get("info", ""),
+                    pdf=str(w["sciezka"]).lower().endswith(".pdf"), n_open=PZ.count_open(ctx), tab_np="sprawdz")
+
+    @app.route("/praca/dyktuj", methods=["POST"])
+    def praca_dyktuj():
+        f = request.files.get("nagranie")
+        if not f:
+            abort(400)
+        try:
+            return jsonify({"ok": True, "tekst": PZ.dictate(ctx, f.save)})
+        except Exception as e:
+            ctx.log.exception("Nowa praca: dyktowanie")
+            return jsonify({"ok": False, "blad": f"{type(e).__name__}: {str(e)[:200]}"}), 500
+
+    @app.route("/praca/poprawki/zastosuj", methods=["POST"])
+    def praca_poprawki_zastosuj():
+        PZ.apply_due(ctx, force=True)
+        return redirect(request.referrer or url_for("praca_watpliwosci"))
+
+    @app.route("/praca/wyciete")
+    def praca_wyciete():
+        fid = request.args.get("plik", type=int)
+        return page("praca_wyciete.html", ranges=PZ.cut_ranges(ctx, fid), fid=fid, tab_np="sprawdz")
+
+    @app.route("/praca/wyciete/przywroc", methods=["POST"])
+    def praca_przywroc():
+        PZ.restore(ctx, int(request.form["plik"]), int(request.form["od"]), int(request.form["do"]))
+        if request.headers.get("X-Requested-With") == "fetch":
+            return jsonify({"ok": True})
+        return redirect(request.referrer or url_for("praca_wyciete"))
+
+    @app.route("/praca/plik/<int:fid>/wytnij", methods=["POST"])
+    def praca_wytnij(fid):
+        a = int(request.form["od"])
+        PZ.cut(ctx, fid, a, int(request.form.get("do", a)), "wycięte ręcznie przez Agę")
+        return jsonify({"ok": True})
 
     # ---------------------------------------------------------------- wspólny podręcznik (2.49): jedna książka, PDF + EPUB
     from . import ksiega as KS

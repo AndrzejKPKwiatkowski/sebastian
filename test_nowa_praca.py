@@ -1,6 +1,6 @@
 """Testy „Nowej pracy” (2.48.0): nagrania szkoleń → transkrypcja → wiki, nauka, czat. Bez Ollamy, Whispera i sieci — udawane.
 Najważniejsze: nic nie idzie poza Maca (blokada modeli chmurowych, brak zewnętrznych adresów w kodzie)."""
-import contextlib, importlib, json, os, re, unittest
+import contextlib, io, importlib, json, os, re, unittest
 os.environ["SEBASTIAN_TESTY"] = "1"
 from pathlib import Path
 from unittest.mock import patch
@@ -25,8 +25,24 @@ Klient: Nie mogę się zalogować. Aga: Sprawdźmy to razem.
 CHAPTER_CALLS = []
 
 
+ODSIEW_CALLS, EXTRACT_CALLS = [], []
+
+
 def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="", num_ctx=None):
+    if "ZADANIE 1 — ZBĘDNE" in prompt:
+        ODSIEW_CALLS.append(prompt)
+        lines = dict(re.findall(r"^(\d+): \[[^\]]*\] (.*)$", prompt, re.M))
+        cut = [int(n) for n, t in lines.items() if re.search(r"słychać|kawa|weekend|WSZYSTKO", t)]
+        dark = [{"nr": int(n), "fragment": "mobilny autoryzować", "dlaczego": "przekręcona nazwa"} for n, t in lines.items() if "autoryzować" in t]
+        return {"zbedne": [{"od": n, "do": n, "powod": "powitanie i pogaduszki"} for n in cut], "niejasne": dark}
+    if "Aga je sprawdziła i wyjaśniła" in prompt:
+        return {"tekst": "Potwierdzasz przelew w aplikacji Mobilny Autoryzator.", "termin": "Mobilny Autoryzator"}
     if "Wypisz TEMATY" in prompt:
+        EXTRACT_CALLS.append(prompt)
+        marks = re.findall(r"\[\?\d+\]", prompt.split("FRAGMENT:")[-1])
+        if marks:
+            return {"tematy": [{"tytul": "Autoryzacja przelewów", "od": "0:20", "prosto": "Przelew trzeba potwierdzić.",
+                                "punkty": [f"Potwierdzasz w aplikacji {m}" for m in marks]}]}
         return {"tematy": [
             {"tytul": "Blokada dostępu do PekaoBiznes24", "od": "0:05", "prosto": "Gdy klient 3 razy pomyli hasło, dostęp się blokuje.",
              "punkty": ["blokada po 3 próbach"], "procedury": [{"nazwa": "Odblokowanie", "kroki": ["Sprawdź tożsamość", "Kliknij Odblokuj dostęp"]}],
@@ -36,7 +52,8 @@ def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="",
     if "Masz listę haseł" in prompt:
         return {"dopasowania": {}}
     if "Napisz hasło do prywatnej wiki" in prompt:
-        return ART_MD
+        marks = re.findall(r"\[\?\d+\]", prompt.split("NOTATKI:")[-1])
+        return ART_MD + "".join(f"\n- Przelew potwierdzasz w aplikacji {m}" for m in dict.fromkeys(marks))
     if "przygotuj materiały do nauki" in prompt:
         return {"pytania": [{"pytanie": "Klient mówi, że nie może się zalogować. Co robisz najpierw?",
                              "odpowiedzi": ["Sprawdzam tożsamość", "Rozłączam się", "Każę czekać", "Zakładam nowe konto"], "dobra": 0,
@@ -157,7 +174,7 @@ class NowaPraca(RekrutacjaBase):
             segs = c.execute("SELECT * FROM segmenty WHERE plik=? ORDER BY nr", (fid,)).fetchall()
         self.assertEqual(f["status"], "gotowe", f["info"])
         self.assertIn("blokadach", f["zajawka"])
-        self.assertEqual(f["etap"], "dokladna")
+        self.assertEqual(f["etap"], "odsiew")                            # 2.50: po dokładnej — odsiew, potem opracowanie
         self.assertEqual(json.loads(f["mowcy"]), {"Mówca 1": "Mówca 1", "Mówca 2": "Mówca 2"})
         self.assertEqual([s["mowca"] for s in segs], ["Mówca 1", "Mówca 2", "Mówca 2"])
         self.assertEqual(segs[0]["tekst"], "Dzień dobry, dziś o PekaoBiznes24.")    # korekta przyjęta, oryginał zachowany
@@ -387,6 +404,145 @@ class Ksiazki(NowaPraca):
         self.assertEqual([c[0] for c in chaps], ["Rozdział A", "Rozdział B"])
         self.assertEqual(chaps[0][1], 1)
         self.assertEqual(K.chapters([], [(i, "x") for i in range(1, 26)], "dokument")[-1], ("S. 21–25", 21, 25))
+
+
+class Porzadki(NowaPraca):
+    """2.50.0 — odsiew zbędnego gadania i niejasne miejsca do sprawdzenia (klik w wiki/PDF → odsłuch → poprawka)."""
+
+    def setUp(self):
+        super().setUp()
+        self.PZ = importlib.import_module(self.mod.__name__ + ".porzadki")
+        self.KS = importlib.import_module(self.mod.__name__ + ".ksiega")
+        ODSIEW_CALLS.clear()
+        EXTRACT_CALLS.clear()
+
+    def recording(self, segs):
+        fid = self.NP.add_file(self.ctx, "szkolenie dzień 2.m4a", lambda p: Path(p).write_bytes(b"audio"))
+
+        def tr(ctx, f, src, on_progress=None, heavy=False):
+            w = Path(ctx.folder()) / f"w{heavy}.wav"
+            w.write_bytes(b"x")
+            return [dict(x) for x in segs], 120.0, [], w
+        with patch.object(self.NP, "transcribe", tr), patch.object(self.NP, "diarize", lambda ctx, wav: ([], "brak")):
+            self.NP.process(self.ctx, fid)
+        return fid
+
+    SEGS = [{"od": 0.0, "do": 5.0, "tekst": "Dzień dobry wszystkim, czy mnie słychać? Jak minął weekend?"},
+            {"od": 5.0, "do": 9.0, "tekst": "Zanim zaczniemy — kawa jest w kuchni."},
+            {"od": 20.0, "do": 26.0, "tekst": "Przelew potwierdzasz w aplikacji mobilny autoryzować i gotowe."},
+            {"od": 30.0, "do": 36.0, "tekst": "Blokada dostępu następuje po trzech nieudanych próbach logowania.", "pewnosc": -1.4},
+            {"od": 40.0, "do": 46.0, "tekst": "Pełnomocnik może działać w imieniu firmy."}]
+
+    def test_odsiew_watpliwosci_wiki_i_poprawka(self):
+        fid = self.recording(self.SEGS)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            f = c.execute("SELECT * FROM pliki WHERE id=?", (fid,)).fetchone()
+            segs = c.execute("SELECT * FROM segmenty WHERE plik=? ORDER BY nr", (fid,)).fetchall()
+            ws = c.execute("SELECT * FROM watpliwosci ORDER BY nr").fetchall()
+        self.assertEqual(f["status"], "gotowe", f["info"])
+        self.assertEqual([s["zbedne"] for s in segs], [1, 1, 0, 0, 0])              # powitanie i kawa wycięte
+        self.assertEqual(segs[0]["zbedne_powod"], "powitanie i pogaduszki")
+        self.assertIn("wycięte zbędne gadanie: 2", f["jakosc"])
+        self.assertEqual([(w["nr"], bool(w["fragment"])) for w in ws], [(2, True), (3, False)])   # model + niska pewność Whispera
+        fragment = "\n".join(EXTRACT_CALLS)
+        self.assertNotIn("słychać", fragment)                                       # gadanie nie idzie do wiedzy
+        self.assertNotIn("kawa", fragment)
+        self.assertIn(f"[?{ws[0]['id']}]", fragment)
+        (self.NP.folder(self.ctx) / "pliki" / f"{fid:04d}_odsluch.m4a").write_bytes(b"m4a")
+        cl = self.client()
+        page = cl.get("/praca/wiki/autoryzacja-przelewow").get_data(as_text=True)
+        self.assertIn(f'href="/praca/watpliwosc/{ws[0]["id"]}"', page)
+        self.assertIn("Do sprawdzenia (2)", page)
+        w = cl.get(f"/praca/watpliwosc/{ws[0]['id']}").get_data(as_text=True)
+        self.assertIn("mobilny autoryzować", w)
+        self.assertIn(f"/praca/plik/{fid}/odsluch", w)
+        self.assertIn("Autoryzacja przelewów", w)                                  # które hasła to dotyczy
+        r = cl.post(f"/praca/watpliwosc/{ws[0]['id']}", data={"csrf": "t", "akcja": "popraw", "tekst": "to jest Mobilny Autoryzator",
+                                                              "dalej": "1"})
+        self.assertIn(f"/praca/watpliwosc/{ws[1]['id']}", r.headers["Location"])     # od razu następne miejsce
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            seg = c.execute("SELECT * FROM segmenty WHERE plik=? AND nr=2", (fid,)).fetchone()
+            self.assertEqual(seg["tekst"], "Potwierdzasz przelew w aplikacji Mobilny Autoryzator.")
+            self.assertIn("autoryzować", seg["surowy"])
+            self.assertEqual([r[0] for r in c.execute("SELECT termin FROM slownik")], ["Mobilny Autoryzator"])
+            self.assertNotEqual(c.execute("SELECT odswiez FROM pliki WHERE id=?", (fid,)).fetchone()[0], "")
+        self.assertIn("Mobilny Autoryzator", self.NP.own_terms(self.ctx))
+        page = cl.get("/praca/wiki/autoryzacja-przelewow").get_data(as_text=True)
+        self.assertNotIn(f'/praca/watpliwosc/{ws[0]["id"]}"', page)                  # wyjaśnione — znacznik znika
+        cl.post(f"/praca/watpliwosc/{ws[1]['id']}", data={"csrf": "t", "akcja": "pomin"})
+        self.assertEqual(self.PZ.count_open(self.ctx), 0)
+        self.assertEqual(self.PZ.apply_due(self.ctx), 0)                             # czeka kwadrans na kolejne poprawki
+        self.assertEqual(self.PZ.apply_due(self.ctx, force=True), 1)
+        self.assertEqual(self.NP.next_job(self.ctx), fid)
+        self.NP.process(self.ctx, fid)                                                # przebudowa bez ponownego odsiewu
+        self.assertEqual(len(ODSIEW_CALLS), 1)
+        self.assertIn("Mobilny Autoryzator", EXTRACT_CALLS[-1])
+        self.assertIn("Do sprawdzenia", cl.get("/praca/watpliwosci").get_data(as_text=True))
+
+    def test_wyciete_lista_przywroc_i_wytnij(self):
+        fid = self.recording(self.SEGS)
+        cl = self.client()
+        page = cl.get("/praca/wyciete").get_data(as_text=True)
+        self.assertIn("powitanie i pogaduszki", page)
+        self.assertIn("czy mnie słychać", page)
+        self.assertEqual(len(self.PZ.cut_ranges(self.ctx)), 1)                       # dwa sąsiednie kawałki = jeden odcinek
+        plik = cl.get(f"/praca/plik/{fid}").get_data(as_text=True)
+        self.assertIn('class="seg cut"', plik)
+        self.assertIn("⚠ do sprawdzenia", plik)
+        cl.post("/praca/wyciete/przywroc", data={"csrf": "t", "plik": fid, "od": 0, "do": 1})
+        cl.post(f"/praca/plik/{fid}/wytnij", data={"csrf": "t", "od": 4})
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            self.assertEqual([r[0] for r in c.execute("SELECT zbedne FROM segmenty WHERE plik=? ORDER BY nr", (fid,))], [0, 0, 0, 0, 1])
+        self.assertEqual(self.PZ.apply_due(self.ctx, force=True), 1)
+        self.NP.process(self.ctx, fid)
+        self.assertIn("słychać", EXTRACT_CALLS[-1])                                  # przywrócone wraca do wiedzy
+        self.assertNotIn("Pełnomocnik może", EXTRACT_CALLS[-1])
+
+    def test_bezpiecznik_nie_wycina_wszystkiego(self):
+        fid = self.recording([{"od": float(i), "do": i + 1.0, "tekst": f"WSZYSTKO zbędne {i}"} for i in range(5)])
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            self.assertEqual(c.execute("SELECT SUM(zbedne) FROM segmenty WHERE plik=?", (fid,)).fetchone()[0], 0)
+            self.assertIn("odsiew wstrzymany", c.execute("SELECT jakosc FROM pliki WHERE id=?", (fid,)).fetchone()[0])
+
+    def test_od_nowa_z_odsiewem(self):
+        self.recording(self.SEGS)
+        self.NP.redo_all(self.ctx, sift=True)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            self.assertEqual(c.execute("SELECT etap FROM pliki").fetchone()[0], "dokladna")
+            self.assertEqual(c.execute("SELECT SUM(zbedne) FROM segmenty").fetchone()[0], 0)
+        self.NP.process(self.ctx, self.NP.next_job(self.ctx))
+        self.assertEqual(len(ODSIEW_CALLS), 2)
+
+    def test_odnosnik_w_podreczniku_pdf_i_epub(self):
+        import zipfile
+        from pypdf import PdfReader
+        self.recording(self.SEGS)
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            wid = c.execute("SELECT id FROM watpliwosci WHERE fragment<>''").fetchone()[0]
+        panel = importlib.import_module(self.mod.__name__ + ".panel")
+        with patch.object(panel, "panel_url", lambda ctx: "http://mac.tailnet:8790"):
+            with patch.dict(globals(), {}):
+                book = self.KS.load_book(self.ctx)
+                book["rozdzialy"] = [{"nr": 1, "czesc": "A", "tytul": "R", "cel": "", "quiz": [], "scenki": [], "zrodla": [],
+                                      "tresc": f"Potwierdzasz w aplikacji [?{wid}].\nInne zdanie [?999999]."}]
+                for ch in book["rozdzialy"]:
+                    ch["tresc"] = self.PZ.live_markers(self.ctx, ch["tresc"])
+                self.KS.render_pdf(self.ctx, book, Path(self.ctx.folder()) / "k.pdf")
+                self.KS.render_epub(self.ctx, book, Path(self.ctx.folder()) / "k.epub")
+        rd = PdfReader(str(Path(self.ctx.folder()) / "k.pdf"))
+        uris = [a.get_object()["/A"].get("/URI") for p in rd.pages for a in p.get("/Annots", []) or [] if "/A" in a.get_object()]
+        self.assertIn(f"http://mac.tailnet:8790/praca/watpliwosc/{wid}", uris)
+        self.assertNotIn("http://mac.tailnet:8790/praca/watpliwosc/999999", uris)  # nieznane / wyjaśnione — bez odnośnika
+        ch = zipfile.ZipFile(Path(self.ctx.folder()) / "k.epub").read("OEBPS/rozdzial-01.xhtml").decode()
+        self.assertIn(f'href="http://mac.tailnet:8790/praca/watpliwosc/{wid}"', ch)
+
+    def test_dyktowanie_lokalnie(self):
+        with patch.object(self.PZ.subprocess, "run", lambda cmd, **kw: Path(cmd[-1]).write_bytes(b"wav")), \
+                patch.object(self.NP, "duration", lambda p: 3.0), \
+                patch.object(self.NP, "run_whisper", lambda wav, model, total, on_progress=None, extra_terms="": [{"tekst": "Mobilny Autoryzator"}]):
+            r = self.client().post("/praca/dyktuj", data={"csrf": "t", "nagranie": (io.BytesIO(b"webm"), "d.webm")},
+                                   content_type="multipart/form-data")
+        self.assertEqual(r.get_json(), {"ok": True, "tekst": "Mobilny Autoryzator"})
 
 
 class Ksiega(NowaPraca):

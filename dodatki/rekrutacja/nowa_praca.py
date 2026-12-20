@@ -54,13 +54,19 @@ CREATE TABLE IF NOT EXISTS postep(artykul TEXT PRIMARY KEY, przeczytane TEXT DEF
 CREATE TABLE IF NOT EXISTS czat(id INTEGER PRIMARY KEY, watek TEXT, rola TEXT, tekst TEXT, zrodla TEXT DEFAULT '[]', czas TEXT);
 CREATE TABLE IF NOT EXISTS rozdzialy(id INTEGER PRIMARY KEY, plik INTEGER, nr INTEGER, tytul TEXT, od REAL, do_ REAL,
   streszczenie TEXT DEFAULT '', dane TEXT DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS watpliwosci(id INTEGER PRIMARY KEY, plik INTEGER, nr INTEGER, od REAL, fragment TEXT,
+  powod TEXT, status TEXT DEFAULT 'otwarta', odpowiedz TEXT DEFAULT '', poprawka TEXT DEFAULT '', kiedy TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS slownik(termin TEXT PRIMARY KEY, dodano TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_art USING fts5(slug UNINDEXED, tytul, tresc, tokenize='unicode61 remove_diacritics 2');
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_seg USING fts5(plik UNINDEXED, od UNINDEXED, tekst, tokenize='unicode61 remove_diacritics 2');
 """
 
 
 MIGRACJE = [("pliki", "zajawka", "TEXT DEFAULT ''"), ("pliki", "etap", "TEXT DEFAULT ''"), ("pliki", "mowcy", "TEXT DEFAULT '{}'"),
-            ("pliki", "jakosc", "TEXT DEFAULT ''"), ("segmenty", "mowca", "TEXT DEFAULT ''"), ("pliki", "strony", "INTEGER DEFAULT 0"), ("segmenty", "surowy", "TEXT DEFAULT ''")]
+            ("pliki", "jakosc", "TEXT DEFAULT ''"), ("segmenty", "mowca", "TEXT DEFAULT ''"), ("pliki", "strony", "INTEGER DEFAULT 0"), ("segmenty", "surowy", "TEXT DEFAULT ''"),
+            # 2.50: pewność Whispera, odsiew zbędnego gadania, poprawki do zastosowania
+            ("segmenty", "pewnosc", "REAL DEFAULT 0"), ("segmenty", "zbedne", "INTEGER DEFAULT 0"),
+            ("segmenty", "zbedne_powod", "TEXT DEFAULT ''"), ("pliki", "odswiez", "TEXT DEFAULT ''")]
 
 
 def db(ctx):
@@ -122,6 +128,8 @@ def status_text(r):
         return f"szybki podgląd — {int(r['postep'] or 0)}%"
     if s == "dokladna":
         return f"dokładna transkrypcja ({r['info'] or 'najcięższy model'}) — {int(r['postep'] or 0)}%"
+    if s == "odsiew":
+        return f"odsiewam zbędne gadanie i szukam niejasnych miejsc — {int(r['postep'] or 0)}%"
     if s == "opracowanie":
         return f"opracowuję wiedzę — {int(r['postep'] or 0)}%"
     if s == "gotowe":
@@ -212,7 +220,8 @@ src, out, model, prompt = sys.argv[1:5]
 r = mlx_whisper.transcribe(src, path_or_hf_repo=model, language="pl", verbose=True, condition_on_previous_text=False,
                            initial_prompt=prompt, word_timestamps=False, no_speech_threshold=0.6,
                            compression_ratio_threshold=2.4, logprob_threshold=-1.0)
-json.dump([{"od": s["start"], "do": s["end"], "tekst": s["text"].strip()} for s in r.get("segments", [])],
+json.dump([{"od": s["start"], "do": s["end"], "tekst": s["text"].strip(), "pewnosc": s.get("avg_logprob", 0) or 0,
+            "kompresja": s.get("compression_ratio", 0) or 0} for s in r.get("segments", [])],
           open(out, "w", encoding="utf-8"), ensure_ascii=False)
 """
 TS_LINE = re.compile(r"\[(\d+):(\d+)(?::(\d+))?\.\d+\s*-->")
@@ -261,9 +270,16 @@ def playback_copy(ctx, fid, wav):
     return play
 
 
-def run_whisper(wav, model, total, on_progress=None):
+def own_terms(ctx, limit=40):
+    """2.50: nazwy i terminy, które Aga poprawiła w wątpliwych miejscach — Whisper i korekta znają je przy kolejnych plikach."""
+    with contextlib.suppress(Exception), contextlib.closing(db(ctx)) as c:
+        return [r["termin"] for r in c.execute("SELECT termin FROM slownik ORDER BY dodano DESC LIMIT ?", (limit,))]
+    return []
+
+
+def run_whisper(wav, model, total, on_progress=None, extra_terms=""):
     out = Path(str(wav) + ".json")
-    proc = subprocess.Popen([sys.executable, "-c", WHISPER_SCRIPT, str(wav), str(out), model, SLOWNIK_PROMPT],
+    proc = subprocess.Popen([sys.executable, "-c", WHISPER_SCRIPT, str(wav), str(out), model, SLOWNIK_PROMPT + extra_terms],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     tail = []
     for line in proc.stdout:
@@ -288,7 +304,8 @@ def transcribe(ctx, fid, src, on_progress=None, heavy=False):
     total = duration(wav) or 1
     st = ctx.settings()
     model = str(st.get("praca_whisper") or WHISPER_DOMYSLNY) if heavy else str(st.get("praca_whisper_podglad") or WHISPER_PODGLAD)
-    segs = run_whisper(wav, model, total, on_progress)
+    terms = own_terms(ctx, 25)
+    segs = run_whisper(wav, model, total, on_progress, extra_terms=(" " + ", ".join(terms) + ".") if terms else "")
     notes.append(f"Whisper {model.split('/')[-1]}")
     return segs, total, notes, wav
 
@@ -369,7 +386,9 @@ def correct_segments(ctx, segs, on_progress=None, batch=40):
         part = segs[i:i + batch]
         text = "\n".join(f"{i + k}: {s['tekst']}" for k, s in enumerate(part))
         with contextlib.suppress(Exception):
-            res = llm(ctx, KOREKTA_PROMPT.format(kawalki=text), as_json=True, max_tokens=3000, temperature=0.1)
+            terms = own_terms(ctx)
+            extra = ("\nPOPRAWNE NAZWY I TERMINY (potwierdzone przez Agę): " + ", ".join(terms) + "\n") if terms else ""
+            res = llm(ctx, KOREKTA_PROMPT.format(kawalki=extra + text), as_json=True, max_tokens=3000, temperature=0.1)
             for nr, t in (res.get("poprawki") or {}).items():
                 with contextlib.suppress(Exception):
                     n = int(nr)
@@ -416,7 +435,14 @@ def clean_segments(segs):
         prev = t
         if rep >= 2:
             continue
-        out.append({"od": float(s.get("od", 0)), "do": float(s.get("do", 0)), "tekst": t})
+        d = {"od": float(s.get("od", 0)), "do": float(s.get("do", 0)), "tekst": t}
+        with contextlib.suppress(Exception):
+            p = float(s.get("pewnosc") or 0)
+            if float(s.get("kompresja") or 0) > 2.4:     # powtarzanie się / bełkot
+                p = min(p, -1.5)
+            if p:
+                d["pewnosc"] = round(p, 3)
+        out.append(d)
     return out
 
 
@@ -511,6 +537,8 @@ Wypisz TEMATY omawiane w tym fragmencie (zwykle 1–4). Dla każdego tematu:
 - "pojecia": lista {{"termin", "wyjasnienie"}} — fachowe słowa i skróty z wyjaśnieniem jak dla laika,
 - "klient": typowe sytuacje lub pytania klientów firmowych związane z tematem (jeśli wynikają z nagrania),
 - "niepewne": zdania, które w transkrypcji brzmią podejrzanie albo niezrozumiale.
+Linie oznaczone „[?N]” (N to liczba) zawierają miejsce do sprawdzenia przez Agę. Jeśli bierzesz informację z takiej linii
+(punkt, krok procedury, wyjaśnienie), dopisz na końcu tej informacji ten sam znacznik, np. „Kliknij Odblokuj [?12]”.
 
 Zwróć JSON: {{"tematy": [ ... ]}}
 
@@ -529,6 +557,8 @@ ARTICLE_PROMPT = """Napisz hasło do prywatnej wiki Agi o tytule „{tytul}”. 
 Materiał to notatki z jej szkoleń (z oznaczeniem nagrania i czasu). Pisz po polsku, PROSTYM językiem — jak mądra koleżanka,
 która tłumaczy sens, a nie jak regulamin. Każde fachowe słowo wyjaśnij przy pierwszym użyciu.
 Nie zmyślaj niczego, czego nie ma w notatkach. Gdy coś jest niepewne, dopisz „⚠ do sprawdzenia w nagraniu”.
+Znaczniki „[?N]” z notatek przepisz DOKŁADNIE przy tej samej informacji (na końcu zdania lub kroku) — to linki do miejsc,
+które Aga sprawdzi i wyjaśni. Nie wymyślaj własnych znaczników.
 
 Układ (Markdown, nagłówki ##):
 ## W skrócie
@@ -632,6 +662,13 @@ def article_notes(c, slug, limit_chars=14000):
     return "\n\n".join(out)
 
 
+MARKER = re.compile(r"\s?\[\?(\d+)\]")
+
+
+def strip_markers(t):
+    return MARKER.sub("", str(t or ""))
+
+
 def write_article(ctx, slug):
     with contextlib.closing(db(ctx)) as c:
         art = c.execute("SELECT * FROM artykuly WHERE slug=?", (slug,)).fetchone()
@@ -645,15 +682,15 @@ def write_article(ctx, slug):
     summary = ""
     m = re.search(r"(?s)##\s*W skrócie\s*\n(.+?)(\n##|\Z)", md)
     if m:
-        summary = re.sub(r"\s+", " ", m.group(1)).strip()[:400]
+        summary = re.sub(r"\s+", " ", strip_markers(m.group(1))).strip()[:400]
     practice = {}
     with contextlib.suppress(Exception):
-        practice = llm(ctx, PRACTICE_PROMPT.format(stanowisko=STANOWISKO, tytul=art["tytul"], tresc=md[:9000]),
+        practice = llm(ctx, PRACTICE_PROMPT.format(stanowisko=STANOWISKO, tytul=art["tytul"], tresc=strip_markers(md)[:9000]),
                        as_json=True, max_tokens=3500, temperature=0.3)
     with LOCK, contextlib.closing(db(ctx)) as c:
         c.execute("UPDATE artykuly SET tresc=?, streszczenie=?, zmieniono=?, gotowy=1 WHERE slug=?", (md, summary, now(ctx), slug))
         c.execute("DELETE FROM fts_art WHERE slug=?", (slug,))
-        c.execute("INSERT INTO fts_art(slug, tytul, tresc) VALUES(?,?,?)", (slug, art["tytul"], md))
+        c.execute("INSERT INTO fts_art(slug, tytul, tresc) VALUES(?,?,?)", (slug, art["tytul"], strip_markers(md)))
         if practice:
             c.execute("DELETE FROM pytania WHERE artykul=?", (slug,))
             for q in practice.get("pytania") or []:
@@ -673,9 +710,10 @@ def save_segments(ctx, fid, segs, total=None):
     with LOCK, contextlib.closing(db(ctx)) as c:
         c.execute("DELETE FROM segmenty WHERE plik=?", (fid,))
         c.execute("DELETE FROM fts_seg WHERE plik=?", (fid,))
+        c.execute("DELETE FROM watpliwosci WHERE plik=?", (fid,))      # nowa transkrypcja → wątpliwości szukam od nowa
         for i, s in enumerate(segs):
-            c.execute("INSERT INTO segmenty(plik, nr, od, do_, tekst, mowca, surowy) VALUES(?,?,?,?,?,?,?)",
-                      (fid, i, s["od"], s["do"], s["tekst"], s.get("mowca", ""), s.get("surowy", "")))
+            c.execute("INSERT INTO segmenty(plik, nr, od, do_, tekst, mowca, surowy, pewnosc) VALUES(?,?,?,?,?,?,?,?)",
+                      (fid, i, s["od"], s["do"], s["tekst"], s.get("mowca", ""), s.get("surowy", ""), float(s.get("pewnosc") or 0)))
             c.execute("INSERT INTO fts_seg(plik, od, tekst) VALUES(?,?,?)", (fid, s["od"], s["tekst"]))
         if total is not None:
             c.execute("UPDATE pliki SET czas_s=? WHERE id=?", (total, fid))
@@ -744,19 +782,33 @@ def process(ctx, fid):
                 z = K.teaser(llm, ctx, STANOWISKO, row["nazwa"], row["rodzaj"], pages, chaps, segs)
             notes.append(f"{len(chaps)} rozdziałów" + (" (ze spisu treści)" if toc else ""))
             set_(etap="dokladna", strony=len(pages), zajawka=z, jakosc=" · ".join(notes), postep=100)
+        from . import porzadki as PZ                    # 2.50: odsiew zbędnego gadania + niejasne miejsca
+        with contextlib.closing(db(ctx)) as c:
+            etap = c.execute("SELECT etap FROM pliki WHERE id=?", (fid,)).fetchone()["etap"] or ""
+        if etap == "dokladna" or (etap == "podglad" and not st.get("praca_dokladna", True)):
+            if st.get("praca_odsiew", True):
+                set_(status="odsiew", postep=0, info="odsiewam powitania i pogadanki, szukam niejasnych miejsc")
+                note = PZ.odsiew(ctx, fid, row["rodzaj"], on_progress=lambda p: set_(postep=round(100 * p, 1)))
+                with contextlib.closing(db(ctx)) as c:
+                    q = c.execute("SELECT jakosc FROM pliki WHERE id=?", (fid,)).fetchone()["jakosc"] or ""
+                set_(jakosc=" · ".join(x for x in (q, note) if x))
+            set_(etap="odsiew")
         set_(status="opracowanie", postep=0, info="")
         with contextlib.closing(db(ctx)) as c:
-            segs = [dict(od=r["od"], do=r["do_"], tekst=r["tekst"]) for r in c.execute("SELECT * FROM segmenty WHERE plik=? ORDER BY nr", (fid,))]
             c.execute("DELETE FROM notatki WHERE plik=?", (fid,))
             c.commit()
+        segs = PZ.knowledge_segments(ctx, fid)                  # bez wyciętych; bez znaczników — do streszczeń
+        marked = PZ.knowledge_segments(ctx, fid, markers=True)  # ze znacznikami [?N] — do wypisywania tematów
+        if not segs:
+            raise RuntimeError("Po odsianiu nie zostało nic z wiedzą — sprawdź listę „Wycięte” i przywróć potrzebne fragmenty.")
         doc = row["rodzaj"] != "nagranie"
         if doc:
             from . import ksiazki as K
             with contextlib.closing(db(ctx)) as c:
                 chaps = [(r["tytul"], r["od"], r["do_"]) for r in c.execute("SELECT * FROM rozdzialy WHERE plik=? ORDER BY nr", (fid,))]
-            parts = K.chapter_chunks(segs, chaps, row["rodzaj"])
+            parts = K.chapter_chunks(marked, chaps, row["rodzaj"])
         else:
-            parts = chunks(segs, row["rodzaj"])
+            parts = chunks(marked, row["rodzaj"])
         share = 50.0 if doc else 60.0
         touched = []
         for i, ch in enumerate(parts):
@@ -809,7 +861,7 @@ def process(ctx, fid):
 
 def next_job(ctx):
     with contextlib.closing(db(ctx)) as c:
-        r = c.execute("SELECT id FROM pliki WHERE status IN ('czeka','czytam','podglad','dokladna','transkrypcja','opracowanie') "
+        r = c.execute("SELECT id FROM pliki WHERE status IN ('czeka','czytam','podglad','dokladna','transkrypcja','odsiew','opracowanie') "
                       "ORDER BY kolejnosc LIMIT 1").fetchone()
         return r["id"] if r else None
 
@@ -823,6 +875,10 @@ def worker(ctx, stop):
         if fid:
             process(ctx, fid)
             continue
+        with contextlib.suppress(Exception):            # 2.50: poprawki z wątpliwych miejsc / przywrócone fragmenty
+            from . import porzadki as PZ
+            if PZ.apply_due(ctx):
+                continue
         with contextlib.suppress(Exception):            # 2.49: kolejka pusta → ewentualnie składam wspólny podręcznik
             from . import ksiega
             if ksiega.build_if_needed(ctx, stop):
@@ -830,13 +886,17 @@ def worker(ctx, stop):
         stop.wait(20)
 
 
-def redo_all(ctx, transcription=False):
+def redo_all(ctx, transcription=False, sift=False):
     """2.48.1: opracuj wszystko od nowa (np. po poprawce nazwy banku). transcription=True — także transkrypcję od zera."""
     with LOCK, contextlib.closing(db(ctx)) as c:
         if transcription:
             c.execute("UPDATE pliki SET etap='', zajawka='', status='czeka', postep=0, info='od nowa — z poprawionym słownikiem'")
             c.execute("DELETE FROM rozdzialy")
         else:
+            if sift:                                    # 2.50: odsiew i wątpliwości też od nowa (bez ponownej transkrypcji)
+                c.execute("UPDATE pliki SET etap='dokladna' WHERE etap='odsiew'")
+                c.execute("UPDATE segmenty SET zbedne=0, zbedne_powod=''")
+                c.execute("DELETE FROM watpliwosci WHERE status='otwarta'")
             c.execute("UPDATE rozdzialy SET streszczenie='', dane='{}'")
             c.execute("UPDATE pliki SET status='czeka', postep=0, info='opracowuję ponownie' WHERE etap<>''")
         c.execute("DELETE FROM notatki")
@@ -889,17 +949,17 @@ def context_for(ctx, question, slug=None, budget=9000):
         if slug:
             a = c.execute("SELECT * FROM artykuly WHERE slug=?", (slug,)).fetchone()
             if a and a["tresc"]:
-                srcs.append({"typ": "wiki", "slug": a["slug"], "tytul": a["tytul"], "tekst": a["tresc"][:4000]})
+                srcs.append({"typ": "wiki", "slug": a["slug"], "tytul": a["tytul"], "tekst": strip_markers(a["tresc"])[:4000]})
         fq = fts_query(question)
         if fq:
             for r in c.execute("SELECT slug FROM fts_art WHERE fts_art MATCH ? ORDER BY bm25(fts_art, 0, 6.0, 1.0) LIMIT 3", (fq,)):
                 if not any(s.get("slug") == r["slug"] for s in srcs):
                     a = c.execute("SELECT * FROM artykuly WHERE slug=?", (r["slug"],)).fetchone()
-                    srcs.append({"typ": "wiki", "slug": a["slug"], "tytul": a["tytul"], "tekst": (a["tresc"] or "")[:2500]})
+                    srcs.append({"typ": "wiki", "slug": a["slug"], "tytul": a["tytul"], "tekst": strip_markers(a["tresc"])[:2500]})
             for r in c.execute("SELECT plik, od FROM fts_seg WHERE fts_seg MATCH ? ORDER BY bm25(fts_seg) LIMIT 6", (fq,)):
                 p = c.execute("SELECT nazwa, rodzaj FROM pliki WHERE id=?", (r["plik"],)).fetchone()
                 lo, hi = (float(r["od"]) - 40, float(r["od"]) + 60) if p["rodzaj"] == "nagranie" else (float(r["od"]), float(r["od"]))
-                near = c.execute("SELECT od, tekst FROM segmenty WHERE plik=? AND od BETWEEN ? AND ? ORDER BY nr",
+                near = c.execute("SELECT od, tekst FROM segmenty WHERE plik=? AND od BETWEEN ? AND ? AND zbedne=0 ORDER BY nr",
                                  (r["plik"], lo, hi)).fetchall()
                 text = " ".join(x["tekst"] for x in near)[:1500]
                 srcs.append({"typ": "nagranie", "plik": r["plik"], "od": float(r["od"]), "tytul": f"{p['nazwa']} @ {mmss(r['od'], p['rodzaj'])}",
@@ -1060,6 +1120,8 @@ def md_html(md, titles):
             return f'<span class="wl-brak" title="Takiego hasła jeszcze nie ma">{H.escape(name)}</span>'
         t = re.sub(r"\[\[(.+?)\]\]", link, t)
         t = t.replace("⚠ do sprawdzenia w nagraniu", '<span class="niepewne">⚠ do sprawdzenia w nagraniu</span>')
+        t = MARKER.sub(lambda m: f' <a class="watpl" href="/praca/watpliwosc/{m.group(1)}" title="Niepewne miejsce w źródle — '
+                       f'kliknij, odsłuchaj i wyjaśnij">⚠ do sprawdzenia</a>', t)
         return t
     out, lst = [], None
     for line in str(md or "").splitlines():
@@ -1166,7 +1228,7 @@ def handbook_pdf(ctx, dest, slugs=None, title="Mój podręcznik", subtitle=""):
     answers = []
     for i, a in enumerate(arts, 1):
         story.append(para(f"{i}. {a['tytul']}", "h1"))
-        story += md_flow(a["tresc"])
+        story += md_flow(strip_markers(a["tresc"]))
         quiz = [json.loads(q["dane"]) for q in qs.get(a["slug"], []) if q["rodzaj"] == "quiz"]
         scenes = [json.loads(q["dane"]) for q in qs.get(a["slug"], []) if q["rodzaj"] == "scenka"]
         if quiz:

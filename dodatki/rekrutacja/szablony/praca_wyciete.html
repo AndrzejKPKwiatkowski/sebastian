@@ -1,0 +1,21 @@
+{% extends "praca_base.html" %}
+{% block title %}Wycięte gadanie{% endblock %}
+{% block body %}
+<p class="small"><a href="/praca/watpliwosci">← Do sprawdzenia</a></p>
+<h1>Wycięte gadanie</h1>
+<p>To fragmenty, które Sebastian uznał za zbędne: powitania, rozgrzewkę i pogaduszki przed szkoleniem, żarty, sprawy organizacyjne,
+puste strony i okładki. <b>Nie ma ich w wiki, podręczniku, fiszkach ani ćwiczeniach</b> — ale nic nie zostało skasowane.
+Jeśli coś jednak jest wiedzą, kliknij „Przywróć” — po chwili wiedza z tego pliku przebuduje się sama.</p>
+{% set ns = namespace(f=None) %}
+{% for r in ranges %}{% if r.plik != ns.f %}{% if ns.f %}</div>{% endif %}{% set ns.f = r.plik %}<div class="card"><h3 style="margin-top:0">{{ r.nazwa }}</h3>{% endif %}
+<div style="border-top:1px solid var(--line);padding:10px 0">
+  <div class="row small"><a href="/praca/plik/{{ r.plik }}?t={{ r.od }}">{{ np_czas(r.od, r.rodzaj) }}{% if r.do_nr != r.od_nr %} – {{ np_czas(r.do, r.rodzaj) }}{% endif %}</a>
+  <span class="soft">✂ {{ r.powod }}</span>
+  <form method="post" action="/praca/wyciete/przywroc" style="margin-left:auto"><input type="hidden" name="csrf" value="{{ csrf() }}">
+  <input type="hidden" name="plik" value="{{ r.plik }}"><input type="hidden" name="od" value="{{ r.od_nr }}"><input type="hidden" name="do" value="{{ r.do_nr }}">
+  <button class="btn sm alt">Przywróć — to jednak wiedza</button></form></div>
+  <details><summary class="small soft">{{ (r.tekst|join(' '))[:160] }}{% if (r.tekst|join(' '))|length > 160 %}…{% endif %}</summary><p class="small">{{ r.tekst|join(' ') }}</p></details>
+</div>
+{% if loop.last %}</div>{% endif %}
+{% else %}<div class="card soft">Nic nie zostało wycięte.</div>{% endfor %}
+{% endblock %}

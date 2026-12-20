@@ -31,6 +31,8 @@ nav.top form{margin-left:auto;display:flex}nav.top input{border:0;border-radius:
 .bar{height:8px;background:#eee6d9;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--gold)}
 table{width:100%;border-collapse:collapse}td,th{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 mark{background:#fbe7a6;padding:0 2px;border-radius:3px}
+a.watpl{font-size:13px;background:#fdf1d8;border:1px solid #ecd9a8;color:#7a5a17;border-radius:999px;padding:0 8px;white-space:nowrap}
+a.watpl:hover{background:#f8e3b4;text-decoration:none}
 .alert{background:var(--brandsoft);border:1px solid #e8c9cf;border-radius:10px;padding:12px 14px;margin:0 0 14px}
 .ok{color:var(--green)}.zle{color:var(--red)}
 textarea,input[type=text]{width:100%;font:inherit;border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:#fff}
@@ -50,6 +52,7 @@ textarea,input[type=text]{width:100%;font:inherit;border:1px solid var(--line);b
   <a href="/praca/fiszki" class="{{ 'on' if tab_np=='fiszki' }}">Fiszki{% if np_stats.fiszki_dzis %} ({{ np_stats.fiszki_dzis }}){% endif %}</a>
   <a href="/praca/slowniczek" class="{{ 'on' if tab_np=='slowniczek' }}">Słowniczek</a>
   <a href="/praca/czat" class="{{ 'on' if tab_np=='czat' }}">Zapytaj Sebastiana</a>
+  <a href="/praca/watpliwosci" class="{{ 'on' if tab_np=='sprawdz' }}">Do sprawdzenia{% if np_stats.watpliwe %} ({{ np_stats.watpliwe }}){% endif %}</a>
   <form action="/praca/wiki"><input name="q" placeholder="Szukaj w wiki i nagraniach…" value="{{ q or '' }}"></form>
 </div></nav>
 <div class="wrap">

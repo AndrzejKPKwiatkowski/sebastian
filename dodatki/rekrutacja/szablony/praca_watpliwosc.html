@@ -1,0 +1,67 @@
+{% extends "praca_base.html" %}
+{% block title %}Do sprawdzenia{% endblock %}
+{% block head %}<style>
+.ctx{color:var(--soft);font-size:15px}.linia{font-size:19px;line-height:1.6;background:#fff8e6;border:1px solid #ecd9a8;border-radius:10px;padding:12px 14px;margin:8px 0}
+.mic.rec{background:var(--red)}
+</style>{% endblock %}
+{% block body %}
+<p class="small"><a href="/praca/watpliwosci">← Do sprawdzenia ({{ n_open }})</a></p>
+{% if info %}<div class="card" style="border-color:#bcdcc8;background:#f1f8f3">✓ {{ info }}</div>{% endif %}
+<h1>{% if w.fragment %}Co tu jest: „{{ w.fragment }}”?{% else %}Co tu zostało powiedziane?{% endif %}</h1>
+<p class="soft">{{ w.nazwa }} · {{ np_czas(w.od, w.rodzaj) }} · {{ w.powod }}{% if w.status != 'otwarta' %} · <b>już {{ 'pominięte' if w.status=='pominieta' else 'wyjaśnione' }}</b>{% endif %}</p>
+{% if msg %}<div class="alert">{{ msg }}</div>{% endif %}
+
+<div class="card">
+{% if w.rodzaj=='nagranie' and audio %}
+  <audio id="au" controls preload="auto" style="width:100%" src="/praca/plik/{{ w.plik }}/odsluch"></audio>
+  <div class="row" style="margin:8px 0 4px">
+    <button class="btn" type="button" onclick="frag(1)">▶ Odsłuchaj fragment</button>
+    <button class="btn alt" type="button" onclick="frag(.75)">🐢 Wolniej</button>
+    <button class="btn alt" type="button" onclick="szerzej()">⟲ Szerszy kontekst</button>
+  </div>
+{% elif w.rodzaj!='nagranie' and pdf %}
+  <iframe src="/praca/plik/{{ w.plik }}/oryginal#page={{ w.od|int }}" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe>
+{% endif %}
+  {% for r in w.przed %}<div class="ctx">{{ r.tekst }}</div>{% endfor %}
+  <div class="linia">{{ w.segment.tekst }}</div>
+  {% for r in w.po %}<div class="ctx">{{ r.tekst }}</div>{% endfor %}
+  {% if w.hasla %}<p class="small soft" style="margin-bottom:0">Wpływa na hasła: {% for a in w.hasla %}<a href="/praca/wiki/{{ a.slug }}">{{ a.tytul }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</div>
+
+<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="dalej" value="1">
+  <label><b>Co tam powinno być?</b> <span class="soft small">Wystarczy poprawne słowo, całe zdanie albo opis własnymi słowami.</span></label>
+  <textarea name="tekst" id="txt" rows="3" style="margin:8px 0" placeholder="np. „to jest Mobilny Autoryzator, nie mobilny autoryzować”">{{ w.odpowiedz }}</textarea>
+  <div class="row">
+    <button class="btn mic" type="button" id="mic">🎙 Dyktuj</button>
+    <input type="file" id="micfile" accept="audio/*" capture style="display:none">
+    <span id="micinfo" class="small soft"></span>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button class="btn" name="akcja" value="popraw">Popraw i dalej →</button>
+    <button class="btn alt" name="akcja" value="dobrze">Jest dobrze tak, jak jest</button>
+    <button class="btn alt" name="akcja" value="pomin">Nieważne — pomiń</button>
+  </div>
+  <p class="small soft" style="margin:10px 0 0">🔒 Dyktowanie przepisuje Whisper na Macu z Sebastianem — nagranie nie wychodzi nigdzie dalej.</p>
+</form>
+<script>
+const au=document.getElementById('au'), A={{ w.segment.od|float }}, B={{ (w.segment.do_ or w.segment.od)|float }};
+let stopAt=null;
+function frag(rate,pre=2.5,post=1.5){if(!au)return;au.playbackRate=rate;au.currentTime=Math.max(0,A-pre);stopAt=B+post;au.play();}
+function szerzej(){frag(1,12,8);}
+if(au)au.addEventListener('timeupdate',()=>{if(stopAt!==null&&au.currentTime>=stopAt){au.pause();stopAt=null;}});
+const mic=document.getElementById('mic'),info=document.getElementById('micinfo'),txt=document.getElementById('txt'),mf=document.getElementById('micfile');
+function send(blob,name){info.textContent='przepisuję lokalnie…';const fd=new FormData();fd.append('csrf','{{ csrf() }}');fd.append('nagranie',blob,name);
+  fetch('/praca/dyktuj',{method:'POST',body:fd}).then(r=>r.json()).then(j=>{if(j.ok){txt.value=(txt.value?txt.value+' ':'')+j.tekst;info.textContent='✓ gotowe — sprawdź i popraw, jeśli trzeba';}
+  else info.textContent='Nie udało się: '+j.blad;}).catch(()=>info.textContent='Nie udało się przesłać nagrania.');}
+let rec=null,chunks=[];
+mic.onclick=async()=>{
+  if(rec&&rec.state==='recording'){rec.stop();return;}
+  if(!(navigator.mediaDevices&&window.MediaRecorder)){mf.click();return;}      // bez HTTPS przeglądarka nie da mikrofonu — wtedy dyktafon telefonu
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];rec=new MediaRecorder(st);
+    rec.ondataavailable=e=>chunks.push(e.data);rec.onstop=()=>{st.getTracks().forEach(t=>t.stop());mic.classList.remove('rec');mic.textContent='🎙 Dyktuj';
+      send(new Blob(chunks,{type:rec.mimeType||'audio/webm'}),'dyktando.webm');};
+    rec.start();mic.classList.add('rec');mic.textContent='■ Zakończ dyktowanie';info.textContent='nagrywam… mów spokojnie';}
+  catch(e){mf.click();}};
+mf.onchange=()=>{if(mf.files[0])send(mf.files[0],mf.files[0].name);};
+</script>
+{% endblock %}

@@ -15,6 +15,15 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.50.0 — Odsiew gadania i miejsca do sprawdzenia
+
+- `test_nowa_praca.Porzadki.test_odsiew_watpliwosci_wiki_i_poprawka` — nagranie: powitanie i „kawa” wycięte (z powodem), do wiedzy idą tylko kawałki z treścią; 2 wątpliwości (model + niska pewność Whispera); znacznik [?N] w tekście dla modelu → link w haśle wiki; strona wyjaśniania z odsłuchem i hasłami; poprawka przez model (oryginał w „surowy”), termin w słowniku, przejście do następnego miejsca, znacznik znika z wiki; „pomiń”; przebudowa po zwłoce / na żądanie bez ponownego odsiewu, z poprawionym tekstem.
+- `test_wyciete_lista_przywroc_i_wytnij` — lista wyciętych (sąsiednie kawałki w jednym odcinku), zakreskowanie na stronie pliku, przywrócenie i ręczne wycięcie zmieniają to, co trafia do wiedzy.
+- `test_bezpiecznik_nie_wycina_wszystkiego` — gdy model chce wyciąć > 60%, nic nie jest wycinane, notka w jakości.
+- `test_od_nowa_z_odsiewem` — `redo_all(sift=True)` cofa etap do „dokladna” i odsiew idzie od nowa.
+- `test_odnosnik_w_podreczniku_pdf_i_epub` — otwarta wątpliwość = klikalny odnośnik do panelu w PDF i EPUB; nieznana/wyjaśniona — bez odnośnika.
+- `test_dyktowanie_lokalnie` — `/praca/dyktuj`: ffmpeg + lokalny Whisper → tekst.
+
 ## 2.49.0 — Jeden wspólny podręcznik (PDF + EPUB)
 
 - `test_nowa_praca.Ksiega.test_ksiazka_pdf_epub` — po opracowaniu pliku książka oznaczona do złożenia i złożona w tle: 2 części, 2 rozdziały; w PDF zakładki (spis, wstęp, część, rozdział, podrozdział, słowniczek), ramka i ćwiczenia, bez tytułu dopisanego przez model; EPUB: `mimetype` pierwszy i niekompresowany, każdy plik XML poprawny, bez emoji, `dc:language pl`, nav, metadane dostępności, ramki i rozmowy jako semantyczny HTML, okładka.
