@@ -53,7 +53,24 @@ def kalkulator():
     return _KALK["x"]
 
 
-def make_app(ctx, kalk=None):
+_PLANY = {}
+
+
+def plany_mod():
+    """(moduł, ctx) dodatku Plany finansowe (2.52) — dla adeptów z uprawnieniem „plany”. None, gdy go nie ma."""
+    if "x" not in _PLANY:
+        _PLANY["x"] = None
+        if os.environ.get("SEBASTIAN_TESTY") == "1":
+            return None
+        with contextlib.suppress(Exception):
+            import dodatki_host as DH
+            info = DH.discover().get("plany")
+            if info:
+                _PLANY["x"] = DH.load(info)
+    return _PLANY["x"]
+
+
+def make_app(ctx, kalk=None, plany=None):
     from flask import Flask, abort, g, redirect, render_template, request, session, url_for
 
     app = Flask(__name__, template_folder=str(HERE / "szablony"), static_folder=None)
@@ -91,6 +108,8 @@ def make_app(ctx, kalk=None):
             return redirect(url_for("wejscie"))
         if (request.endpoint or "").startswith("kalkulacje_") and not R.can_calc(g.me):
             abort(403)
+        if (request.endpoint or "").startswith("plany_") and not R.can_plan(g.me):
+            abort(403)
         if not g.me.get("email") and request.endpoint not in ("dane", "wyloguj"):
             return redirect(url_for("dane"))
 
@@ -111,6 +130,7 @@ def make_app(ctx, kalk=None):
         me = g.me
         is_g = bool(me and R.can_guarantee(me))
         return render_template(tpl, me=me, is_g=is_g, is_admin=bool(me and me.get("admin")), ppl=ppl, is_calc=bool(me and R.can_calc(me) and k),
+                               is_plan=bool(me and R.can_plan(me) and pl),
                                struct=lambda pid: R.structure_of(ppl, pid), **kw)
 
     def msg(title, text, button=None, code=200):
@@ -125,11 +145,16 @@ def make_app(ctx, kalk=None):
         importlib.import_module(k[0].__name__ + ".web").register(
             app, k[1], prefix="/kalkulator", back=("/", "← Centrum"), admin=False,
             owner=lambda: (g.me["id"], g.me["imie_nazwisko"]))
+    pl = plany or plany_mod()
+    if pl:                                                     # 2.52: Plany finansowe dla adeptów (tylko ich plany)
+        importlib.import_module(pl[0].__name__ + ".web").register(
+            app, pl[1], prefix="/plany", back=("/", "← Centrum"), admin=False,
+            owner=lambda: (g.me["id"], g.me["imie_nazwisko"]))
 
     @app.route("/")
     def home():
         gw = R.guarantor(g.db, g.me["id"])
-        if k and R.can_calc(g.me):                             # asystent: centrum z dwoma panelami
+        if (k and R.can_calc(g.me)) or (pl and R.can_plan(g.me)):   # asystent / adept: centrum z panelami
             return page("centrum.html", onboarding=R.can_guarantee(g.me) and not (gw and gw["gotowe"]))
         if R.can_guarantee(g.me) and not (gw and gw["gotowe"]):
             return redirect(url_for("onboarding"))
@@ -592,6 +617,11 @@ def make_app(ctx, kalk=None):
                     R.set_permission(g.db, request.form["osoba"], "kalkulator", on)
                     p = R.person(g.db, request.form["osoba"])
                     note = f"{p['imie_nazwisko']}: Kalkulator ubezpieczeń {'włączony' if on else 'wyłączony'}."
+                elif act == "plany":                                # 2.52: dostęp adepta do Planów finansowych
+                    on = request.form.get("wl") == "1"
+                    R.set_permission(g.db, request.form["osoba"], "plany", on)
+                    p = R.person(g.db, request.form["osoba"])
+                    note = f"{p['imie_nazwisko']}: Plany finansowe {'włączone' if on else 'wyłączone'}."
                 elif act in ("nie_dla", "nie_dla_usun"):              # 2.45.20: kto nie może zapisywać się do kogo
                     gid, aid = request.form.get("gwarant", ""), request.form.get("adept", "")
                     gp, ap = R.person(g.db, gid), R.person(g.db, aid)

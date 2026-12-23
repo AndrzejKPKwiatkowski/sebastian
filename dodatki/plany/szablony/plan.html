@@ -1,0 +1,78 @@
+{% include "_gora.html" %}
+<h1>{{ row.klient or "Nowy plan" }}</h1>
+<p class="mut">Plan #{{ row.id }} · {{ STATUS.get(row.status, row.status) }}{% if row.wlasciciel_nazwa %} · {{ row.wlasciciel_nazwa }}{% endif %}</p>
+{% if row.blad %}<p class="err">{{ row.blad }}</p>{% endif %}
+{% if busy %}<div class="card"><p>⏳ Czytam kartę analizy lokalnym modelem — to trwa zwykle 1–3 minuty. Strona odświeża się sama.</p></div>
+{% else %}
+{% if row.plik %}<div class="card hl"><div class="row"><b>Prezentacja gotowa.</b><a href="{{ prefix }}/{{ row.id }}/pobierz"><button class="main" type="button">⬇ Pobierz PPTX</button></a>
+<span class="small mut">Google Prezentacje → Plik → Importuj slajdy (albo wrzuć na Dysk i otwórz).</span></div></div>{% endif %}
+<form method="post" action="{{ prefix }}/{{ row.id }}/zapisz"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card"><h2>Budżet i rezerwa</h2>
+<div class="three"><label>Klienci (do tytułu)<input type="text" name="klient" value="{{ dane.klient }}"></label>
+<label>Dochody / mies.<input type="text" name="dochod" value="{{ dane.dochod }}"></label>
+<label>Wydatki / mies.<input type="text" name="wydatki" value="{{ dane.wydatki }}"></label>
+<label>Saldo / mies.<input type="text" name="saldo" value="{{ dane.saldo }}"></label>
+<label>Rezerwa — jest<input type="text" name="rezerwa_aktualna" value="{{ dane.rezerwa_aktualna }}"></label>
+<label>Rezerwa — cel (6× wydatki)<input type="text" name="rezerwa_cel" value="{{ dane.rezerwa_cel }}"></label>
+<label>Do dyspozycji w planie<input type="text" name="do_dyspozycji" value="{{ dane.do_dyspozycji }}"></label><span></span>
+{% set p = dane.przeznaczam or {} %}
+<label>→ rezerwa<input type="text" name="p_rezerwa" value="{{ p.rezerwa }}"></label>
+<label>→ zabezpieczenie (polisa)<input type="text" name="p_zabezpieczenie" value="{{ p.zabezpieczenie }}"></label>
+<label>→ oszczędności<input type="text" name="p_oszczednosci" value="{{ p.oszczednosci }}"></label>
+<label>→ inwestycje (KPP)<input type="text" name="p_inwestycje" value="{{ p.inwestycje }}"></label></div>
+{% if rz and rz.cel %}<p class="small mut">Rezerwa: brakuje {{ rz.brak|zl }}{% if rz.miesiecy %} — cel za ok. {{ rz.miesiecy }} mies.{% endif %}</p>{% endif %}
+<details><summary class="small">Wydatki z karty (nazwa; kwota)</summary><textarea class="s" name="wydatki_lista">{{ lines(dane.wydatki_lista, ["nazwa","kwota"]) }}</textarea></details></div>
+
+<div class="card"><h2>Osoby, cele, majątek</h2>
+<div class="two"><label>Osoby (imię; nazwisko; wiek; zawód; dochód)<textarea class="s" name="osoby">{{ lines(dane.osoby, ["imie","nazwisko","wiek","zawod","dochod"]) }}</textarea></label>
+<label>Cele (nazwa; kwota; posiadane; za ile miesięcy)<textarea class="s" name="cele">{{ lines(dane.cele, ["nazwa","kwota","posiadane","miesiace"]) }}</textarea></label>
+<label>Majątek (nazwa; kwota)<textarea class="s" name="majatek">{{ lines(dane.majatek, ["nazwa","kwota"]) }}</textarea></label>
+<label>Zabezpieczenie — sumy docelowe (osoba; śmierć; choroby; uszczerbek)<textarea class="s" name="zabezpieczenie_cele">{{ lines(dane.zabezpieczenie_cele, ["osoba","zgon","choroby","uszczerbek"]) }}</textarea></label>
+<label>Posiadane polisy<textarea class="s" name="polisy_posiadane">{{ dane.polisy_posiadane }}</textarea></label>
+<label>Na co zwrócić uwagę (punkt na linię)<textarea class="s" name="uwagi">{{ (dane.uwagi or [])|join("\n") }}</textarea></label></div>
+<label class="ck"><input type="checkbox" name="emerytura" value="1" {{ 'checked' if dane.emerytura is not defined or dane.emerytura }}> cel „Zabezpieczenie przyszłości” (renta kapitałowa) w tabeli celów</label>
+{% if cele %}<table class="small"><tr><th>Cel</th><th class="r">Kwota</th><th class="r">Oszczędzać</th><th class="r">Inwestować</th></tr>
+{% for c in cele %}<tr><td>{{ c.nazwa }}</td><td class="r">{{ c.kwota|zl }}</td><td class="r">{{ c.oszczedzac|zl }}</td><td class="r">{{ c.inwestowac|zl }} ({{ "%g"|format(c.stopa) }}%)</td></tr>{% endfor %}</table>{% endif %}</div>
+
+<div class="card"><h2>Zabezpieczenie — propozycja z Kalkulatora</h2>
+<select name="kalkulacja_id"><option value="">— bez propozycji (slajd do uzupełnienia) —</option>
+{% for k in kalk %}<option value="{{ k.id }}" {{ 'selected' if dane.kalkulacja_id|string == k.id|string }}>#{{ k.id }} {{ k.klient }} ({{ k.zmieniono[:10] }})</option>{% endfor %}</select>
+<p class="small mut">Trzy warianty ochrony z Kalkulatora ubezpieczeń trafią na slajdy polisy. Najpierw policz klienta w Kalkulatorze.</p></div>
+
+<div class="card"><h2>Inwestycje</h2>
+{% set k = dane.kpp or {} %}
+<div class="three"><label>KPP — składka / mies.<input type="text" name="kpp_kwota" value="{{ k.kwota or p.inwestycje }}"></label>
+<label>KPP — okres (lat)<select name="kpp_lata">{% for y in [10,15,20,25,30] %}<option {{ 'selected' if (k.lata or 20) == y }}>{{ y }}</option>{% endfor %}</select></label>
+<label>Część gwarantowana / mies. (puste = połowa)<input type="text" name="kpp_gwarantowana" value="{{ k.gwarantowana or '' }}"></label>
+<label>Udział w zysku — z oferty Vienny<input type="text" name="kpp_zysk" value="{{ k.zysk or '' }}" placeholder="puste = szacunek"></label></div>
+<label class="ck"><input type="checkbox" name="ike_ma" value="1" {{ 'checked' if dane.ike_ma }}> klient ma już IKE</label>
+<label class="ck"><input type="checkbox" name="ikze_ma" value="1" {{ 'checked' if dane.ikze_ma }}> klient ma już IKZE</label>
+{% if kp %}<p class="small">KPP {{ kp.kwota|zl }}/mies.: gwarantowana {{ kp.podstawowa|zl }}, inwestycyjna {{ kp.inwestycyjna|zl }} → po opłatach
+{% for n, v in kp.podzial.items() %}{% if v %}{{ n }} {{ v|zl }} {% endif %}{% endfor %}· dożycie {{ kp.gwarantowana|zl }} ({{ kp.gwarancja_proc }}%)
+· udział w zysku {{ kp.zysk|zl }}{% if kp.zysk_szacunek %} <span class="tag">szacunek</span>{% else %} <span class="tag ok">z oferty Vienny</span>{% endif %}</p>{% endif %}
+<hr style="border:0;border-top:1px solid var(--line)">
+<label class="ck"><input type="checkbox" name="test_zdany" value="1" {{ 'checked' if (dane.test or {}).zdany }}> test adekwatności zdany (mojein → Ankiety → Test Adekwatności)</label>
+<label>Wynik testu <select name="test_poziom"><option value="">—</option>{% for z in POZIOMY %}<option {{ 'selected' if (dane.test or {}).poziom == z }}>{{ z }}</option>{% endfor %}</select></label>
+<p class="small mut">Po zdanym teście w planie pojawia się kąsek (Conseq) dopasowany do poziomu ryzyka i zapowiedź Skarbiec OKI.</p>
+<div class="three"><label>Kapitał na start (zł)<input type="text" name="kapital_start" value="{{ dane.kapital_start or '' }}"></label>
+<label class="ck" style="margin-top:18px"><input type="checkbox" name="kredyt" value="1" {{ 'checked' if dane.kredyt }}> gotowy na kredyt</label>
+<label>Rata, którą udźwignie (zł/mies.)<input type="text" name="kredyt_rata" value="{{ dane.kredyt_rata or '' }}"></label></div>
+{% if sugg %}<p class="small"><b>Pasujące oferty</b> (kapitał / kredyt): {% for o in sugg %}{{ o.nazwa }} ({{ o.cena|zl }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+{% if all_of %}<details {{ 'open' if sel }}><summary class="small">Wybierz oferty do planu ({{ sel|length }} zaznaczonych)</summary><div class="of">
+{% for o in all_of %}<label class="ck small"><input type="checkbox" name="oferty" value="{{ o.id }}" {{ 'checked' if o.id|string in sel }}>
+{{ o.nazwa }} — {{ o.cena|zl }}{% if o.zysk_proc %}, {{ "%g"|format(o.zysk_proc) }}%{% endif %}{% if o in sugg %} ★{% endif %}</label>{% endfor %}</div></details>
+{% else %}<p class="small mut">Katalog ofert jest pusty{% if admin %} — <a href="{{ prefix }}/oferty">wczytaj Lion &amp; Brick lub dodaj oferty</a>{% endif %}.</p>{% endif %}</div>
+
+<div class="card"><h2>List „Na początek”</h2><textarea name="list">{{ dane.list }}</textarea></div>
+<div class="row"><button name="zapisz" value="1">Zapisz</button><button class="main" name="generuj" value="1">Zapisz i generuj prezentację</button></div>
+</form>
+
+<div class="card"><h2>Oferta z kalkulatora Vienny (KPP)</h2>
+<p class="small mut">Salsa → Kalkulator → Kapitalna Przyszłość Pro → Generuj ofertę → Pobierz PDF i wgraj tutaj. Sebastian weźmie z niej składkę, okres, dożycie i udział w zysku, a strony oferty (z wykresami) wstawi do prezentacji.</p>
+<form method="post" action="{{ prefix }}/{{ row.id }}/oferta-vienny" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="file" name="oferta" accept="application/pdf"> <button>Wczytaj ofertę</button>
+{% if (dane.kpp or {}).z_oferty %}<span class="tag ok">wczytana</span>{% endif %}</form></div>
+<div class="row">{% if row.karta %}<form method="post" action="{{ prefix }}/{{ row.id }}/od-nowa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Przeczytaj kartę od nowa</button></form>{% endif %}
+<form method="post" action="{{ prefix }}/{{ row.id }}/usun" onsubmit="return confirm('Usunąć plan i jego pliki?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small bad">Usuń plan</button></form></div>
+{% endif %}
+</div></body></html>

@@ -1,0 +1,24 @@
+{% include "_gora.html" %}
+<h1>Katalog ofert</h1>
+<p class="mut">Oferty do sekcji „Inwestycje jednorazowe” w planach. Prowizje (JB) nie trafiają do katalogu ani na slajdy klienta.</p>
+<div class="grid">
+<div class="card"><h2>Lion &amp; Brick — import arkusza</h2>
+<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="akcja" value="lion_brick">
+<p class="small mut">Arkusz „OFERTA BPC W INPARTNERS - tabela” pobrany z Dysku jako XLSX. Import zastępuje poprzedni; pomija lokale sprzedane, zarezerwowane i przypisane plannerom.</p>
+<input type="file" name="plik" accept=".xlsx"> <button class="main">Wczytaj</button></form></div>
+<div class="card"><h2>Dodaj ofertę ręcznie</h2>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="akcja" value="dodaj">
+<div class="two"><label>Źródło<select name="zrodlo"><option value="rodzinne_inwestycje">Rodzinne Inwestycje</option><option value="gti">GTI</option><option value="reczna">inne</option></select></label>
+<label>Rodzaj<select name="rodzaj"><option>działka</option><option>nieruchomość</option><option>inne</option></select></label>
+<label>Nazwa<input type="text" name="nazwa" required></label><label>Lokalizacja<input type="text" name="lokalizacja"></label>
+<label>Cena (zł)<input type="text" name="cena"></label><label>Najem / mies. (zł)<input type="text" name="wynajem"></label>
+<label>Stopa zwrotu %<input type="text" name="zysk_proc"></label><label>Link<input type="text" name="link"></label></div>
+<label class="ck"><input type="checkbox" name="kredyt" value="1"> można finansować kredytem (np. gotówkowym bez wkładu)</label>
+<textarea class="s" name="opis" placeholder="Krótki opis dla klienta"></textarea><button class="main">Dodaj</button></form></div></div>
+<div class="card"><h2>Aktywne oferty ({{ rows|length }})</h2>
+<table><tr><th>Oferta</th><th>Opis</th><th class="r">Cena</th><th class="r">Najem</th><th class="r">Stopa</th><th></th></tr>
+{% for o in rows %}<tr><td>{{ o.nazwa }}<br><span class="tag">{{ o.zrodlo }}</span>{% if o.kredyt %} <span class="tag ok">kredyt</span>{% endif %}</td>
+<td class="small">{{ o.opis }}</td><td class="r">{{ o.cena|zl }}</td><td class="r">{{ o.wynajem|zl if o.wynajem else "—" }}</td>
+<td class="r">{{ "%g"|format(o.zysk_proc) ~ "%" if o.zysk_proc else "—" }}</td>
+<td><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="akcja" value="wylacz"><input type="hidden" name="id" value="{{ o.id }}"><button class="small">ukryj</button></form></td></tr>{% endfor %}</table></div>
+</div></body></html>

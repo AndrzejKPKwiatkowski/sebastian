@@ -909,6 +909,48 @@ class Konto228(Panel):
         self.assertEqual(R.find_by_email(self.c, "o.ruda@inpartners.pl")["id"], "olga-ruda")
 
 
+
+class Plany252(Panel):
+    """2.52.0 — Plany finansowe dla adepta w panelu Gwarantów: uprawnienie „plany”, kafelek w centrum, tylko swoje plany."""
+
+    def setUp(self):
+        super().setUp()
+        import importlib, sys as _s
+        _s.path.insert(0, str(ROOT))
+        import test_plany as TP
+        self.pmod = importlib.import_module("dodatki.plany")
+        self.pctx = TP.Ctx(tempfile.mkdtemp())
+        self.app = PN.make_app(self.ctx, plany=(self.pmod, self.pctx)).test_client()
+        for pid in ("beata-klon", "lukasz-cis"):
+            self.c.execute("UPDATE osoby SET email=? WHERE id=?", (pid + "@example.com", pid))
+        self.c.commit()
+        R.set_permission(self.c, "beata-klon", "plany", True)
+
+    def test_adept_plany(self):
+        self.login("Beata Klon")
+        home = self.app.get("/").get_data(as_text=True)
+        self.assertIn("Plany finansowe", home)
+        self.assertNotIn("Kalkulator ubezpieczeń", home)                                   # bez uprawnienia „kalkulator”
+        tok = self.csrf("/plany")
+        r = self.app.post("/plany/nowy", data={"csrf": tok, "klient": "Nowakowie"})
+        pid = int(r.headers["Location"].split("/plany/")[1].split("?")[0])
+        self.assertEqual(self.pmod.get(self.pctx, pid)["wlasciciel"], "beata-klon")
+        other = self.pmod.new_plan(self.pctx, "Klient Andrzeja")
+        self.assertEqual(self.app.get(f"/plany/{other}").status_code, 404)
+        self.assertEqual(self.app.get("/plany/oferty").status_code, 404)
+
+    def test_bez_uprawnienia_i_admin(self):
+        self.login("Łukasz Cis")
+        self.assertEqual(self.app.get("/plany").status_code, 403)
+        self.c.execute("UPDATE osoby SET admin=1, email='wiktor@example.com' WHERE id='wiktor-buk'")
+        self.c.commit()
+        self.login("Wiktor Buk")
+        tok = self.csrf("/admin")
+        self.assertIn('value="plany"', self.app.get("/admin").get_data(as_text=True))
+        self.app.post("/admin", data={"csrf": tok, "akcja": "plany", "osoba": "lukasz-cis", "wl": "1"})
+        self.assertTrue(R.can_plan(R.person(self.c, "lukasz-cis")))
+        self.assertFalse(R.can_calc(R.person(self.c, "lukasz-cis")))
+
 if __name__ == "__main__":
     unittest.main()
 

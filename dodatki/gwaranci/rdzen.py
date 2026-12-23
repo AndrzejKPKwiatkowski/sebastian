@@ -74,6 +74,11 @@ def can_calc(person):
     return "kalkulator" in (person or {}).get("uprawnienia", "").split(",")
 
 
+def can_plan(person):
+    """2.52: dostęp do „Plany finansowe” (adept) — nadaje Andrzej w panelu Administratora."""
+    return "plany" in (person or {}).get("uprawnienia", "").split(",")
+
+
 def set_permission(c, pid, name, on):
     p = person(c, pid)
     if not p:
