@@ -6,7 +6,14 @@
 {% else %}
 {% if row.plik %}<div class="card hl"><div class="row"><b>Prezentacja gotowa.</b><a href="{{ prefix }}/{{ row.id }}/pobierz"><button class="main" type="button">⬇ Pobierz PPTX</button></a>
 <span class="small mut">Google Prezentacje → Plik → Importuj slajdy (albo wrzuć na Dysk i otwórz).</span></div></div>{% endif %}
+{% if pol_busy %}<p class="info">⏳ Sebastian czyta polisy do audytu (zostało: {{ pol_busy }}). <a href="{{ prefix }}/{{ row.id }}">Odśwież</a> za chwilę — wpisane zmiany najpierw zapisz.</p>{% endif %}
 <form method="post" action="{{ prefix }}/{{ row.id }}/zapisz"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card"><h2>Planer (tytuł, kontakt, stopki)</h2>
+<div class="three"><label>Imię i nazwisko<input type="text" name="pl_imie" value="{{ pl.imie_nazwisko }}"></label>
+<label>Numer certyfikatu / licencji<input type="text" name="pl_licencja" value="{{ pl.licencja }}"></label>
+<label>Telefon<input type="text" name="pl_telefon" value="{{ pl.telefon }}"></label>
+<label>E-mail<input type="text" name="pl_email" value="{{ pl.email }}"></label></div>
+<label class="ck"><input type="checkbox" name="pl_effp" value="1" {{ 'checked' if pl.effp }}> planer ma certyfikat EFFP (logo na stronie tytułowej)</label></div>
 <div class="card"><h2>Budżet i rezerwa</h2>
 <div class="three"><label>Klienci (do tytułu)<input type="text" name="klient" value="{{ dane.klient }}"></label>
 <label>Dochody / mies.<input type="text" name="dochod" value="{{ dane.dochod }}"></label>
@@ -63,10 +70,36 @@
 {{ o.nazwa }} — {{ o.cena|zl }}{% if o.zysk_proc %}, {{ "%g"|format(o.zysk_proc) }}%{% endif %}{% if o in sugg %} ★{% endif %}</label>{% endfor %}</div></details>
 {% else %}<p class="small mut">Katalog ofert jest pusty{% if admin %} — <a href="{{ prefix }}/oferty">wczytaj Lion &amp; Brick lub dodaj oferty</a>{% endif %}.</p>{% endif %}</div>
 
-<div class="card"><h2>List „Na początek”</h2><textarea name="list">{{ dane.list }}</textarea></div>
+<div class="card"><h2>List „Na początek”</h2>
+<label class="ck"><input type="checkbox" name="list_wlacz" value="1" {{ 'checked' if dane.list_wlacz is not defined or dane.list_wlacz }}> dołącz list jako pierwszy slajd</label>
+<p class="small mut">Pierwsza linia = nagłówek (np. „Wojtek, stary, wchodzimy w coś nowego.”), akapity oddzielone pustą linią. Podpis dodaje się sam.</p>
+<textarea name="list" style="min-height:180px">{{ dane.list }}</textarea></div>
+
+<div class="card"><h2>Audyt posiadanych produktów</h2>
+<input type="hidden" name="audyt_n" value="{{ (dane.audyt or [])|length }}">
+{% for a in dane.audyt or [] %}{% set i = loop.index0 %}
+<fieldset class="osoba"><legend>{{ a.produkt or "Polisa" }}</legend>
+<div class="three"><label>Produkt (nagłówek slajdu)<input type="text" name="a{{ i }}_produkt" value="{{ a.produkt }}"></label>
+<label>Opis pod obrazem<input type="text" name="a{{ i }}_opis" value="{{ a.opis }}"></label>
+<label>Składka roczna (zł)<input type="text" name="a{{ i }}_skladka" value="{{ a.skladka_roczna or '' }}"></label>
+<label>Rodzaj<select name="a{{ i }}_rodzaj">{% for r in ["życie","grupowa","zdrowie","NNW","komunikacyjna","nieruchomość","OC","zawodowa","inwestycyjna","inna"] %}<option {{ 'selected' if a.rodzaj == r }}>{{ r }}</option>{% endfor %}</select></label>
+<label>Ocena<select name="a{{ i }}_ocena">{% for o in A.OCENY %}<option {{ 'selected' if a.ocena == o }}>{{ o }}</option>{% endfor %}</select></label>
+<label>Odpowiedź w tabeli podsumowania<input type="text" name="a{{ i }}_odp_krotko" value="{{ a.odp_krotko }}"></label></div>
+<div class="two" style="grid-template-columns:1fr 1fr 1fr"><label>Co jest dobre (pogrubione – reszta)<textarea class="s" name="a{{ i }}_dobre">{{ A.to_lines(a.dobre) }}</textarea></label>
+<label>Na co zwrócić uwagę<textarea class="s" name="a{{ i }}_uwaga">{{ A.to_lines(a.uwaga) }}</textarea></label>
+<label>Odpowiedź w planie<textarea class="s" name="a{{ i }}_odpowiedz">{{ A.to_lines(a.odpowiedz) }}</textarea></label></div>
+<label class="ck small"><input type="checkbox" name="a{{ i }}_usun" value="1"> usuń z audytu</label></fieldset>
+{% else %}<p class="small mut">Brak polis w audycie — wgraj je niżej (pod formularzem).</p>{% endfor %}
+{% if braki %}<p class="small"><b>Sebastian podpowiada braki:</b> {% for b in braki %}{{ b.produkt }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+<label class="ck small"><input type="checkbox" name="audyt_bez_brakow" value="1" {{ 'checked' if dane.audyt_bez_brakow }}> nie pokazuj podpowiedzi braków w podsumowaniu</label>
+<label>Do uzupełnienia audytu (pogrubione: reszta — punkt na linię)<textarea class="s" name="audyt_uzupelnic">{{ A.to_lines(dane.audyt_uzupelnic) }}</textarea></label></div>
 <div class="row"><button name="zapisz" value="1">Zapisz</button><button class="main" name="generuj" value="1">Zapisz i generuj prezentację</button></div>
 </form>
 
+<div class="card"><h2>Polisy klienta do audytu</h2>
+<p class="small mut">PDF-y polis, OWU lub zrzuty z aplikacji (JPG/PNG). Z PDF Sebastian lokalnie opisze polisę (co dobre, na co uważać, odpowiedź w planie, ocena); zdjęcia trafią na slajd, opis uzupełniasz w audycie.</p>
+<form method="post" action="{{ prefix }}/{{ row.id }}/polisy" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="file" name="polisy" multiple accept="application/pdf,image/png,image/jpeg"> <button>Dodaj do audytu</button></form></div>
 <div class="card"><h2>Oferta z kalkulatora Vienny (KPP)</h2>
 <p class="small mut">Salsa → Kalkulator → Kapitalna Przyszłość Pro → Generuj ofertę → Pobierz PDF i wgraj tutaj. Sebastian weźmie z niej składkę, okres, dożycie i udział w zysku, a strony oferty (z wykresami) wstawi do prezentacji.</p>
 <form method="post" action="{{ prefix }}/{{ row.id }}/oferta-vienny" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">

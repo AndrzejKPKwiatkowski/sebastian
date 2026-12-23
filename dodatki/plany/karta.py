@@ -31,11 +31,15 @@ KARTA:
 {tekst}
 """
 
-LIST_PROMPT = """Napisz krótki, ciepły list „Na początek” od planera finansowego do klientów — pierwszy slajd ich planu finansowego.
-Po polsku, na „Ty”/„Wy” (jak do znajomych), 4–6 zdań, bez emoji, bez obietnic zysków. Nazwij szczerze ich sytuację
-(liczby z danych), ich najważniejsze cele i to, że najpierw budujemy fundament (rezerwa, zabezpieczenie), a potem cele.
-Zakończ: decyzje należą do nich, planer pilnuje, żeby plan działał. Podpis: {planer_imie}.
-Zwróć JSON: {{"list": "tekst listu, akapity oddzielone \\n"}}
+LIST_PROMPT = """Napisz list „Na początek” od planera finansowego do klientów — pierwszy slajd ich planu finansowego.
+Styl jak w tym przykładzie (osobisty, na „Ty”/„Wy”, szczery, ciepły, bez emoji, bez obietnic zysków):
+„Wojtek, stary, wchodzimy w coś nowego.” / „Na początek: nie bój się. Jestem tu z Tobą, żeby te zmiany wprowadzić w życie – krok
+po kroku, nie wszystko naraz.” / „Powiem szczerze, jak to widzę. Zarabiacie z Kasią dobrze, ale Wasza rezerwa to dziś 3 468 zł…”
+/ „Ślub, samochód, z czasem Norwegia… Żeby na to wszystko było miejsce, najpierw budujemy fundament.” / „Nie musisz dziś wiedzieć
+wszystkiego… Decyzje należą do Was, a ja pilnuję, żeby plan działał.”
+Użyj prawdziwych liczb i celów z danych. Nagłówek: krótki (do 60 znaków), z imieniem. Cztery akapity po 1–3 zdania.
+Bez podpisu (podpis „{planer_imie}” dodaje szablon).
+Zwróć JSON: {{"naglowek": "…", "akapity": ["…", "…", "…", "…"]}}
 
 DANE: {dane}
 """
@@ -259,8 +263,9 @@ def extract(ctx, path, klient=""):
     if klient:
         dane["klient"] = klient
     with contextlib.suppress(Exception):
-        brief = {k: dane[k] for k in ("klient", "dochod", "wydatki", "saldo", "rezerwa_aktualna", "rezerwa_cel", "przeznaczam", "cele", "uwagi")}
+        brief = {k: dane[k] for k in ("klient", "osoby", "polisy_posiadane", "dochod", "wydatki", "saldo", "rezerwa_aktualna", "rezerwa_cel", "przeznaczam", "cele", "uwagi")}
         lst = ctx.ask(LIST_PROMPT.format(planer_imie=(st.get("planer") or "").split()[0] if st.get("planer") else "",
-                                         dane=json.dumps(brief, ensure_ascii=False)[:4000]), as_json=True, max_tokens=700, temperature=0.4) or {}
-        dane["list"] = str(lst.get("list") or "").strip()
+                                         dane=json.dumps(brief, ensure_ascii=False)[:4000]), as_json=True, max_tokens=900, temperature=0.4) or {}
+        akapity = [str(x).strip() for x in lst.get("akapity") or [] if str(x).strip()]
+        dane["list"] = "\n\n".join(([str(lst.get("naglowek") or "").strip()] if lst.get("naglowek") else []) + akapity) or str(lst.get("list") or "").strip()
     return dane

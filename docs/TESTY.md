@@ -15,6 +15,13 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.53.0 — Plan na wzorze inPartners
+
+- `test_plany.Prezentacja.test_wzor_bez_danych_klienta` — we wzorze nie ma danych Wolińskich (imiona, polisy, kwoty, kontakt), są znaczniki.
+- `test_caly_plan_na_wzorze` — pełny plan: list, tytuł, audyt (slajd polisy + podsumowanie z brakami), 3 oferty z Kalkulatora z wycinkami, porównanie, cele, KPP, kąsek, inwestycje jednorazowe, kontakt planera; 3 wykresy; spis treści linkuje do sekcji; żaden znacznik nie zostaje.
+- `test_adept_bez_listu_testu_i_kalkulacji` — plan adepta bez licencji i telefonu Andrzeja, bez listu, kąska, ofert i slajdów kalkulacji.
+- `test_plany.Panel.test_polisy_do_audytu` — wgranie polis (zły plik odrzucony), odczyt w tle lokalnym modelem, podpowiedzi braków, edycja audytu w formularzu.
+
 ## 2.52.0 — Plany finansowe
 
 - `test_plany.Liczby.test_kpp_jak_w_salsie` — 800 zł/30 lat: 400/400, po opłatach IKE 196 + IKZE 196, dożycie 180 000 zł (jak w kalkulatorze Vienny z nagrania Andrzeja).

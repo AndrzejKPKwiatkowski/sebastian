@@ -49,18 +49,23 @@ def folder(ctx, pid):
     return p
 
 
-def new_plan(ctx, klient, karta_bytes=None, karta_name="karta.pdf", owner="", owner_name=""):
+def new_plan(ctx, klient, karta_bytes=None, karta_name="karta.pdf", owner="", owner_name="", planer=None):
     with LOCK, contextlib.closing(con(ctx)) as c:
         pid = c.execute("INSERT INTO plany(klient, wlasciciel, wlasciciel_nazwa, status, utworzono, zmieniono) VALUES(?,?,?,?,?,?)",
                         (klient.strip()[:120], owner, owner_name, "czytam" if karta_bytes else "gotowy", now(), now())).lastrowid
         c.commit()
+    if planer is None and owner:                              # adept: jego imię, bez licencji i kontaktu Andrzeja
+        planer = {"imie_nazwisko": owner_name, "licencja": "", "telefon": "", "email": "", "effp": False}
     if karta_bytes:
         path = folder(ctx, pid) / ("karta_analizy" + (Path(karta_name).suffix.lower() or ".pdf"))
         path.write_bytes(karta_bytes)
-        save(ctx, pid, karta=str(path))
+        save(ctx, pid, karta=str(path), dane=json.dumps({"planer": planer} if planer else {}, ensure_ascii=False))
     else:
         from . import karta as K
-        save(ctx, pid, dane=json.dumps(K.defaults(settings(ctx), klient), ensure_ascii=False))
+        dane = K.defaults(settings(ctx), klient)
+        if planer:
+            dane["planer"] = planer
+        save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
     return pid
 
 
@@ -81,12 +86,15 @@ def read_card(ctx, pid):
     """Karta analizy → dane planu (lokalny model + reguły). Błąd modelu nie blokuje — zostają wartości domyślne do uzupełnienia."""
     from . import karta as K
     row = get(ctx, pid)
+    keep = {k: v for k, v in jload(row["dane"], {}).items() if k in ("planer", "audyt", "audyt_uzupelnic")}
     try:
         dane = K.extract(ctx, Path(row["karta"]), row["klient"])
+        dane.update(keep)
         save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False), status="gotowy", blad="",
              klient=row["klient"] or dane.get("klient", ""))
     except Exception as e:
         dane = K.defaults(settings(ctx), row["klient"])
+        dane.update(keep)
         save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False), status="gotowy",
              blad=f"Nie odczytałem karty automatycznie ({type(e).__name__}: {str(e)[:200]}) — uzupełnij pola ręcznie.")
 
@@ -117,9 +125,68 @@ def generate(ctx, pid):
     dane = jload(row["dane"], {})
     name = re.sub(r"[^\w\- ]+", "", row["klient"] or "Klient").strip().replace(" ", "_") or "Klient"
     out = folder(ctx, pid) / f"Plan_finansowy_{name}.pptx"
-    P.build(ctx, out, dane, insurance=insurance_for(ctx, dane.get("kalkulacja_id")), offers=offers_for(ctx, dane))
+    P.build(ctx, out, dane, insurance=insurance_for(ctx, dane.get("kalkulacja_id")), offers=offers_for(ctx, dane),
+            karta=card_image(ctx, pid, row["karta"]))
     save(ctx, pid, plik=str(out), status="plan", blad="")
     return out
+
+
+def card_image(ctx, pid, karta):
+    """Pierwsza strona karty analizy jako obraz (slajd „Podział majątku”)."""
+    if not karta or not Path(karta).is_file():
+        return None
+    png = folder(ctx, pid) / "karta_s1.png"
+    if png.is_file() and png.stat().st_mtime >= Path(karta).stat().st_mtime:
+        return str(png)
+    with contextlib.suppress(Exception):
+        import pymupdf as fitz
+        fitz.open(str(karta))[0].get_pixmap(dpi=130).save(str(png))
+        return str(png)
+    return None
+
+
+_POL = {}
+
+
+def policies_busy(pid):
+    return _POL.get(pid, 0)
+
+
+def add_policies_bg(ctx, pid, files):
+    """Kilka polis naraz — czytane po kolei w tle (lokalny model), strona planu pokazuje, ile zostało."""
+    _POL[pid] = _POL.get(pid, 0) + len(files)
+
+    def run():
+        for data, name in files:
+            try:
+                add_policy(ctx, pid, data, name)
+            except Exception as e:
+                save(ctx, pid, blad=f"Polisa {name}: {type(e).__name__}: {str(e)[:150]}")
+            finally:
+                _POL[pid] = max(0, _POL.get(pid, 1) - 1)
+    threading.Thread(target=run, name=f"plany-polisy-{pid}", daemon=True).start()
+
+
+def add_policy(ctx, pid, data, name):
+    """Polisa klienta do audytu: zapis pliku + opis lokalnym modelem (w tle wywołuje to panel)."""
+    from . import audyt as A
+    row = get(ctx, pid)
+    d = folder(ctx, pid) / "polisy"
+    d.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^\w.\- ]+", "_", Path(name).name)[:80] or "polisa.pdf"
+    path = d / safe
+    n = 1
+    while path.exists():
+        path = d / f"{Path(safe).stem}_{n}{Path(safe).suffix}"
+        n += 1
+    path.write_bytes(data)
+    dane = jload(row["dane"], {})
+    kontekst = ", ".join(f"{o.get('imie', '')} ({o.get('wiek') or '?'} l., {o.get('zawod') or 'zawód ?'})" for o in dane.get("osoby") or [])
+    item = A.read(ctx, path, d / "obrazy", kontekst)
+    dane = jload(get(ctx, pid)["dane"], {})
+    dane.setdefault("audyt", []).append(item)
+    save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
+    return item
 
 
 # ---------------------------------------------------------------- powiązania: Kalkulator ubezpieczeń i katalog ofert
@@ -167,7 +234,8 @@ def insurance_for(ctx, kid):
     with contextlib.suppress(Exception), contextlib.closing(mod.con(kctx)) as c:
         r = c.execute("SELECT * FROM kalkulacje WHERE id=?", (int(kid),)).fetchone()
         if r:
-            return {"klient": r["klient"], "propozycje": jload(r["propozycje"], []), "dane": jload(r["dane"], {})}
+            return {"klient": r["klient"], "propozycje": jload(r["propozycje"], []), "dane": jload(r["dane"], {}),
+                    "pliki": jload(r["pliki"], {})}
     return None
 
 

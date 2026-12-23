@@ -166,39 +166,113 @@ class Oferty(unittest.TestCase):
                 OF.add_manual(c, {"nazwa": " "}, M.now())
 
 
+def deck_text(path):
+    from pptx import Presentation
+    from dodatki.plany import wzor as W
+    prs = Presentation(str(path))
+    return prs, ["\n".join(tf.text for tf in W.text_frames(s)) for s in prs.slides]
+
+
+def fake_insurance(tmp):
+    """Trzy warianty z Kalkulatora (Warta, Warta, Vienna) z wycinkami PDF jak w dodatku Kalkulacje."""
+    from PIL import Image
+    from dodatki.kalkulacje import dobor as D
+    base = Path(tmp) / "kalk"
+    (base / "pdf").mkdir(parents=True)
+    (base / "wycinki").mkdir()
+
+    def line(portal, i, z, pz, tu, sk):
+        return {"portal": portal, "nazwa": portal.title(), "osoba": i, "kto": ["Anna", "Jan"][i], "opcja": {"zycie": z, "pz": pz, "tu": tu},
+                "opis": "x", "skladka": sk}
+
+    def prop(kod, wariant, nazwa, lines, suma, best, fits):
+        return {"kod": kod, "wariant": wariant, "nazwa": nazwa, "linie": lines, "dodatki": [], "suma": suma, "najlepsza": best, "miesci": fits,
+                "pokrycie": [{"kto": l["kto"], "ma": {"zycie": l["opcja"]["zycie"], "pz": l["opcja"]["pz"], "tu": l["opcja"]["tu"]}} for l in lines]}
+    props = [prop("A", "Rozszerzony", "Warta", [line("warta", 0, 50000, 462000, 100000, 490.3), line("warta", 1, 50000, 231000, 100000, 270.34)], 760.64, False, False),
+             prop("B", "Dopasowany", "Warta", [line("warta", 0, 50000, 300000, 300000, 340), line("warta", 1, 50000, 224000, 224000, 259.16)], 599.16, True, True),
+             prop("C", "Budżetowy", "Vienna", [line("vienna", 0, 100000, 462000, 200000, 300), line("vienna", 1, 100000, 231000, 200000, 260.36)], 560.36, False, True)]
+    pdfy = {}
+    for p in props:
+        for l in p["linie"]:
+            name = f"{l['portal']}_{l['osoba']}_{D.key(l)}"
+            (base / "pdf" / f"{name}.pdf").write_bytes(b"%PDF-1.4")
+            Image.new("RGB", (900, 300), (220, 230, 245)).save(base / "wycinki" / f"{name}.png")
+            pdfy.setdefault(l["portal"], {}).setdefault(str(l["osoba"]), {})[D.key(l)] = str(base / "pdf" / f"{name}.pdf")
+    return {"propozycje": props, "pliki": {"pdfy": pdfy}}
+
+
 class Prezentacja(unittest.TestCase):
-    def test_caly_plan(self):
+    def test_wzor_bez_danych_klienta(self):
+        """Wzór (plan „Katarzyna i Wojciech”) nie ma danych Wolińskich — tylko znaczniki."""
+        _, texts = deck_text(ROOT / "dodatki" / "plany" / "wzor_planu.pptx")
+        whole = "\n".join(texts)
+        for bad in ("Wojt", "Kasi", "Woliń", "Wojciech", "Passat", "446933280", "3 468", "36 200", "88.200", "27.983", "661 285", "andrzej.kwiatkowski"):
+            self.assertNotIn(bad, whole.replace("\xa0", " "))
+        self.assertIn("[[list_akapity]]", whole)
+        self.assertIn("{planer_licencja}", whole)
+
+    def test_caly_plan_na_wzorze(self):
         from pptx import Presentation
-        ctx = Ctx(tempfile.mkdtemp())
+        tmp = tempfile.mkdtemp()
+        ctx = Ctx(tmp)
         dane = K.normalize(K.from_fields(FIELDS, TEXT), MANIFEST["ustawienia"])
+        dane["klient"] = "Anna i Jan"
+        dane["osoby"] = [{"imie": "Anna", "dochod": 9905}, {"imie": "Jan", "dochod": 3865}]
+        dane["list"] = "Anno, Janie – zaczynamy.\n\nPierwszy akapit.\n\nDrugi akapit.\n\nAndrzej"
         dane["cele"] = [{"nazwa": "Samochód", "kwota": 40000, "posiadane": 0, "miesiace": 36}]
+        dane["audyt"] = [{"produkt": "PZU – grupówka", "opis": "PZU – polisa 1", "rodzaj": "grupowa", "skladka_roczna": 1200, "ocena": "REZYGNACJA",
+                          "dobre": [["Tania", " – 100 zł/mies."]], "uwaga": [["Związana z etatem", " – znika z pracą."]],
+                          "odpowiedz": [["Rezygnujemy", " po nowej polisie."]], "sumy": {"zgon": 50000, "choroby": 6000, "uszczerbek": 48000}}]
         dane.update(test={"zdany": True, "poziom": "średnie ryzyko"}, kapital_start=50000)
-        pid = M.new_plan(ctx, "Katarzyna i Wojciech")
+        pid = M.new_plan(ctx, "Anna i Jan")
         with contextlib.closing(M.con(ctx)) as c:
             OF.import_lion_brick(c, xlsx_lb(), M.now())
         dane["oferty_ids"] = ["1"]
+        dane["kalkulacja_id"] = "7"
         M.save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
-        out = M.generate(ctx, pid)
-        txt = "\n".join(sh.text_frame.text for s in Presentation(str(out)).slides for sh in s.shapes if sh.has_text_frame)
-        tabs = "\n".join(c.text for s in Presentation(str(out)).slides for sh in s.shapes if sh.has_table
-                         for r in sh.table.rows for c in r.cells)
-        for want in ("PLAN FINANSOWY", "CO ROBIMY Z 4 500 ZŁ MIESIĘCZNIE", "36 200 zł", "VIENNA KAPITALNA PRZYSZŁOŚĆ PRO 700 ZŁ/MIES.",
-                     "KĄSEK — CONSEQ", "średnie ryzyko", "PL.25.EFC.00188", "nie są gwarancją"):
-            self.assertIn(want, txt)
-        for want in ("Wolnego 14 Katowice — lokal 213", "88 200 zł", "IKZE", "Samochód"):
-            self.assertIn(want, tabs)
-        self.assertNotIn("SPIS TREŚCI\nSPIS", txt)
+        ins = fake_insurance(tmp)
+        old = M.insurance_for
+        M.insurance_for = lambda ctx_, kid: ins if str(kid) == "7" else None
+        try:
+            out = M.generate(ctx, pid)
+        finally:
+            M.insurance_for = old
+        from dodatki.plany import prezentacja as P
+        self.assertEqual(P.leftovers(out), [])
+        prs, texts = deck_text(out)
+        whole = "\n".join(texts).replace("\xa0", " ")
+        for want in ("Anno, Janie – zaczynamy.", "Drugi akapit.", "CO ROBIMY Z 4 500 ZŁ MIESIĘCZNIE", "Anna i Jan", "PL.25.EFC.00188",
+                     "PZU – grupówka", "Związana z etatem", "REZYGNACJA", "Indywidualna polisa na życie i zdrowie", "WARTA = 760,64 ZŁ/MIES.",
+                     "VIENNA = 560,36 ZŁ/MIES.", "50 000 | 50 000", "4,35%", "700 zł/mies.", "Samochód", "UMOWA PODSTAWOWA – 350 zł",
+                     "88 200 zł (105% wpłat)", "KĄSEK – CONSEQ", "Średnie ryzyko", "INWESTYCJE JEDNORAZOWE", "Wolnego 14 Katowice — lokal 213",
+                     "+48 661 285 780", "andrzej.kwiatkowski@inpartners.pl", "Koszt ubezpieczenia przekracza założony budżet"):
+            self.assertIn(want, whole)
+        for bad in ("Wojt", "Kasi", "Woliń", "Passat", "INTER", "ERGO"):
+            self.assertNotIn(bad, whole)
+        self.assertEqual(sum("AUDYT POSIADANYCH PRODUKTÓW" in t for t in texts), 2)        # 1 polisa + podsumowanie
+        self.assertEqual(sum("ZŁ/MIES." in t and "ZABEZPIECZENIE STANDARDU ŻYCIA" in t for t in texts), 3)
+        charts = [sh for s in prs.slides for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart]
+        self.assertEqual(len(charts), 3)                                                     # KPP + przed/po
+        spis = next(s for s in prs.slides if "SPIS TREŚCI" in "\n".join(sh.text_frame.text for sh in s.shapes if sh.has_text_frame))
+        from dodatki.plany import wzor as W
+        links = [W.tagged(spis, f"spis{k}").click_action.target_slide for k in range(1, 11)]
+        self.assertTrue(all(links))
+        self.assertIn("PODZIAŁ MAJĄTKU", "\n".join(tf.text for tf in W.text_frames(links[0])))
         self.assertEqual(M.get(ctx, pid)["status"], "plan")
 
-    def test_bez_testu_bez_kaska(self):
-        from pptx import Presentation
+    def test_adept_bez_listu_testu_i_kalkulacji(self):
         ctx = Ctx(tempfile.mkdtemp())
-        pid = M.new_plan(ctx, "Ala")
+        pid = M.new_plan(ctx, "Ala", owner="beata-klon", owner_name="Beata Klon")
         out = M.generate(ctx, pid)
-        txt = "\n".join(sh.text_frame.text for s in Presentation(str(out)).slides for sh in s.shapes if sh.has_text_frame)
-        self.assertNotIn("KĄSEK", txt)
-        self.assertNotIn("INWESTYCJE JEDNORAZOWE", txt)
-        self.assertIn("PROPOZYCJA OCHRONY", txt)
+        prs, texts = deck_text(out)
+        whole = "\n".join(texts)
+        self.assertNotIn("KĄSEK", whole)
+        self.assertNotIn("INWESTYCJE JEDNORAZOWE", whole)
+        self.assertNotIn("NA POCZĄTEK", whole)
+        self.assertNotIn("PL.25.EFC", whole)                                                 # licencja Andrzeja nie trafia do adepta
+        self.assertNotIn("661 285 780", whole.replace("\xa0", " "))
+        self.assertIn("Beata Klon", whole)
+        self.assertNotIn("ZŁ/MIES.", whole.split("PORÓWNANIE OFERT")[0].split("POLISA UBEZPIECZENIOWA")[-1])
 
 
 class OfertaVienny(unittest.TestCase):
@@ -295,6 +369,42 @@ class Panel(unittest.TestCase):
         row = M.get(self.ctx, pid)
         self.assertEqual(row["status"], "gotowy")
         self.assertIn("uzupełnij pola ręcznie", row["blad"])
+
+    def test_polisy_do_audytu(self):
+        import time
+        from reportlab.pdfgen import canvas
+        self.ctx.answers = {"audyt polisy": {"produkt": "INTER – pakiet dla ratownika", "rodzaj": "zawodowa", "skladka_roczna": "1 410 zł",
+                                             "dobre": [["OC zawodowe", " – 250 000 EUR"]], "uwaga": ["Agresja pacjenta – zgłoszenie na policję"],
+                                             "odpowiedz": [["Zostawiamy", " bez zmian."]], "ocena": "zostaje"}}
+        pid = M.new_plan(self.ctx, "Kowalscy", owner="beata-klon", owner_name="Beata Klon")
+        buf = io.BytesIO()
+        cv = canvas.Canvas(buf)
+        cv.drawString(40, 800, "POLISA INTER pakiet ratownika OC zawodowe 250 000 EUR skladka roczna 1410 zl")
+        cv.save()
+        t = self.tok(self.app)
+        r = self.app.post(f"/plany/{pid}/polisy", data={"csrf": t, "polisy": [(io.BytesIO(buf.getvalue()), "inter.pdf"),
+                                                                            (io.BytesIO(b"zly plik"), "x.pdf")]},
+                          content_type="multipart/form-data")
+        self.assertIn("1 polis", __import__("urllib.parse").parse.unquote(r.headers["Location"]))
+        for _ in range(100):
+            if not M.policies_busy(pid):
+                break
+            time.sleep(0.05)
+        dane = json.loads(M.get(self.ctx, pid)["dane"])
+        a = dane["audyt"][0]
+        self.assertEqual((a["produkt"], a["skladka_roczna"], a["ocena"], a["rodzaj"]), ("INTER – pakiet dla ratownika", 1410, "ZOSTAJE", "zawodowa"))
+        self.assertEqual(a["uwaga"], [["Agresja pacjenta", " – zgłoszenie na policję"]])
+        self.assertTrue(Path(a["obraz"]).is_file())
+        self.assertEqual(dane["planer"]["imie_nazwisko"], "Beata Klon")
+        html = self.app.get(f"/plany/{pid}").get_data(as_text=True)
+        self.assertIn("INTER – pakiet dla ratownika", html)
+        self.assertIn("Ochrona utraty dochodu", html)                                      # podpowiedź braku
+        r = self.app.post(f"/plany/{pid}/zapisz", data={"csrf": t, "klient": "Kowalscy", "audyt_n": "1", "a0_produkt": "INTER – ratownik",
+                                                         "a0_ocena": "ZMIANA", "a0_dobre": "OC zawodowe – 250 000 EUR\nTanie", "pl_imie": "Beata Klon"})
+        dane = json.loads(M.get(self.ctx, pid)["dane"])
+        self.assertEqual((dane["audyt"][0]["produkt"], dane["audyt"][0]["ocena"]), ("INTER – ratownik", "ZMIANA"))
+        self.assertEqual(dane["audyt"][0]["dobre"], [["OC zawodowe", " – 250 000 EUR"], ["", "Tanie"]])
+        self.assertTrue(Path(dane["audyt"][0]["obraz"]).is_file())                         # obraz zostaje po zapisie formularza
 
     def test_katalog_ofert_andrzej(self):
         t = self.tok(self.adm, "/plany/oferty")

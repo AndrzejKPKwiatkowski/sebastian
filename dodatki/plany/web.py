@@ -7,6 +7,7 @@ from urllib.parse import quote
 import jinja2
 from flask import abort, redirect, request, send_file, session
 
+from . import audyt as A
 from . import karta as K
 from . import obliczenia as O
 from . import oferty as OF
@@ -52,6 +53,27 @@ def from_form(dane, fm):
     dane["uwagi"] = [x.strip() for x in (fm.get("uwagi") or "").splitlines() if x.strip()][:8]
     dane["polisy_posiadane"] = (fm.get("polisy_posiadane") or "").strip()[:800]
     dane["list"] = (fm.get("list") or "").strip()[:2500]
+    dane["list_wlacz"] = bool(fm.get("list_wlacz"))
+    dane["planer"] = {"imie_nazwisko": (fm.get("pl_imie") or "").strip()[:80], "licencja": (fm.get("pl_licencja") or "").strip()[:80],
+                      "telefon": (fm.get("pl_telefon") or "").strip()[:40], "email": (fm.get("pl_email") or "").strip()[:120],
+                      "effp": bool(fm.get("pl_effp"))}
+    audyt = []
+    for i in range(int(K.num(fm.get("audyt_n")) or 0)):
+        if fm.get(f"a{i}_usun"):
+            continue
+        old = (dane.get("audyt") or [])[i] if i < len(dane.get("audyt") or []) else {}
+        item = dict(old)
+        item.update({"produkt": (fm.get(f"a{i}_produkt") or "").strip()[:120], "opis": (fm.get(f"a{i}_opis") or "").strip()[:200],
+                     "skladka_roczna": round(K.num(fm.get(f"a{i}_skladka"))), "rodzaj": fm.get(f"a{i}_rodzaj") or item.get("rodzaj", "inna"),
+                     "ocena": fm.get(f"a{i}_ocena") if fm.get(f"a{i}_ocena") in A.OCENY else "DO WERYFIKACJI",
+                     "odp_krotko": (fm.get(f"a{i}_odp_krotko") or "").strip()[:160],
+                     "dobre": A.from_lines(fm.get(f"a{i}_dobre")), "uwaga": A.from_lines(fm.get(f"a{i}_uwaga")),
+                     "odpowiedz": A.from_lines(fm.get(f"a{i}_odpowiedz"))})
+        audyt.append(item)
+    n = int(K.num(fm.get("audyt_n")) or 0)
+    dane["audyt"] = audyt + list((dane.get("audyt") or [])[n:])     # polisy dodane w tle po otwarciu formularza zostają
+    dane["audyt_uzupelnic"] = A.from_lines(fm.get("audyt_uzupelnic"))
+    dane["audyt_bez_brakow"] = bool(fm.get("audyt_bez_brakow"))
     poziom = fm.get("test_poziom") or ""
     dane["test"] = {"zdany": bool(fm.get("test_zdany")), "poziom": poziom if poziom in POZIOMY else ""}
     for k in ("kredyt", "ike_ma", "ikze_ma", "emerytura"):
@@ -128,7 +150,12 @@ def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owne
         rz = O.rezerwa(dane) if dane else None
         cele, tot = O.cele(dane, st) if dane else ([], {})
         kp = O.kpp(dane, st) if dane else None
+        from . import prezentacja as P
+        pl = P.planer(dane, st) if not owner else dict({"imie_nazwisko": "", "licencja": "", "telefon": "", "email": "", "effp": False},
+                                                      **(dane.get("planer") or {}))
+        braki = A.braki(dane, M.insurance_for(ctx, dane.get("kalkulacja_id"))) if dane else []
         return page("plan.html", row=row, dane=dane, rz=rz, cele=cele, tot=tot, kp=kp, kalk=kalk, sugg=sugg, all_of=all_of,
+                    pl=pl, A=A, braki=braki, pol_busy=M.policies_busy(pid),
                     sel={str(x) for x in dane.get("oferty_ids") or []}, POZIOMY=POZIOMY, lines=lines,
                     busy=row["status"] == "czytam", tab="plan")
 
@@ -163,6 +190,23 @@ def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owne
         M.save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
         found = ", ".join(f"{k}: {O.zl(v) if k != 'lata' else v}" for k, v in dane["kpp"]["oferta"].items() if v) or "brak liczb"
         return go(f"/{pid}", f"Oferta Vienny wczytana ({found}). Strony oferty trafią do prezentacji.")
+
+    @app.route(prefix + "/<int:pid>/polisy", methods=["POST"], endpoint="plany_polisy")
+    def policies(pid):
+        check()
+        load(pid)
+        files = []
+        for f in request.files.getlist("polisy")[:12]:
+            if not f or not f.filename:
+                continue
+            data = f.read(MAX_PDF + 1)
+            ok = data.startswith(b"%PDF") or data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n"
+            if ok and len(data) <= MAX_PDF:
+                files.append((data, f.filename))
+        if not files:
+            return go(f"/{pid}", "Wgraj polisy jako PDF albo zdjęcia (JPG/PNG).")
+        M.add_policies_bg(ctx, pid, files)
+        return go(f"/{pid}", f"Sebastian czyta {len(files)} polis(y) lokalnym modelem — pojawią się w audycie za chwilę.")
 
     @app.route(prefix + "/<int:pid>/od-nowa", methods=["POST"], endpoint="plany_od_nowa")
     def reread(pid):

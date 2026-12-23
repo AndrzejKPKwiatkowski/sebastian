@@ -1,9 +1,9 @@
 {
   "id": "plany",
   "nazwa": "Plany finansowe",
-  "wersja": "1.0.0",
-  "rdzen": "2.52",
-  "opis": "Plan finansowy z karty analizy: PDF karty → lokalny model wyciąga dane i wnioski → planer poprawia i zaznacza opcje (test adekwatności, kapitał na start, kredyt, IKE/IKZE) → gotowa prezentacja PPTX w układzie planów inPartners (do importu w Google Prezentacjach): list na początek, rezerwa, polisa z Kalkulatora, oszczędności, cele, Vienna Kapitalna Przyszłość Pro, kąsek i OKI po teście, inwestycje jednorazowe z ofert. Dla Andrzeja i — z uprawnieniem „plany” — dla adeptów w panelu Gwarantów (każdy widzi tylko swoje plany). Dane klienta zostają na Macu.",
+  "wersja": "1.1.0",
+  "rdzen": "2.53",
+  "opis": "Plan finansowy z karty analizy: PDF karty → lokalny model wyciąga dane i wnioski → planer poprawia i zaznacza opcje (test adekwatności, kapitał na start, kredyt, IKE/IKZE) → gotowa prezentacja PPTX na wzorze planu inPartners (plan „Katarzyna i Wojciech” bez danych klienta; do importu w Google Prezentacjach): list na początek, audyt posiadanych polis (lokalny model), rezerwa, polisa z Kalkulatora, oszczędności, cele, Vienna Kapitalna Przyszłość Pro, kąsek i OKI po teście, inwestycje jednorazowe z ofert. Dla Andrzeja i — z uprawnieniem „plany” — dla adeptów w panelu Gwarantów (każdy widzi tylko swoje plany). Dane klienta zostają na Macu.",
   "domyslnie_wlaczony": true,
   "tik_co_sekund": 15,
   "uprawnienia": [
