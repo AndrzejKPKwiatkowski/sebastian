@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS rozdzialy(id INTEGER PRIMARY KEY, plik INTEGER, nr IN
   streszczenie TEXT DEFAULT '', dane TEXT DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS watpliwosci(id INTEGER PRIMARY KEY, plik INTEGER, nr INTEGER, od REAL, fragment TEXT,
   powod TEXT, status TEXT DEFAULT 'otwarta', odpowiedz TEXT DEFAULT '', poprawka TEXT DEFAULT '', kiedy TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS np_licznik(k TEXT PRIMARY KEY, v INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS slownik(termin TEXT PRIMARY KEY, dodano TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_art USING fts5(slug UNINDEXED, tytul, tresc, tokenize='unicode61 remove_diacritics 2');
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_seg USING fts5(plik UNINDEXED, od UNINDEXED, tekst, tokenize='unicode61 remove_diacritics 2');
@@ -66,7 +67,9 @@ MIGRACJE = [("pliki", "zajawka", "TEXT DEFAULT ''"), ("pliki", "etap", "TEXT DEF
             ("pliki", "jakosc", "TEXT DEFAULT ''"), ("segmenty", "mowca", "TEXT DEFAULT ''"), ("pliki", "strony", "INTEGER DEFAULT 0"), ("segmenty", "surowy", "TEXT DEFAULT ''"),
             # 2.50: pewność Whispera, odsiew zbędnego gadania, poprawki do zastosowania
             ("segmenty", "pewnosc", "REAL DEFAULT 0"), ("segmenty", "zbedne", "INTEGER DEFAULT 0"),
-            ("segmenty", "zbedne_powod", "TEXT DEFAULT ''"), ("pliki", "odswiez", "TEXT DEFAULT ''")]
+            ("segmenty", "zbedne_powod", "TEXT DEFAULT ''"), ("pliki", "odswiez", "TEXT DEFAULT ''"),
+            # 2.51: fiszka „nie wiem” wraca dopiero po kilku innych; wyjaśnienie odpowiedzi
+            ("fiszki", "wroc_po", "INTEGER DEFAULT 0"), ("fiszki", "wyjasnienie", "TEXT DEFAULT ''")]
 
 
 def db(ctx):
@@ -1060,19 +1063,101 @@ def scene_reset(ctx, sid):
 BOX_DAYS = {1: 0, 2: 1, 3: 3, 4: 7, 5: 16}
 
 
+def _answers(c):
+    r = c.execute("SELECT v FROM np_licznik WHERE k='fiszki'").fetchone()
+    return int(r["v"]) if r else 0
+
+
 def cards_due(ctx, limit=20):
+    """Fiszki na dziś w losowej kolejności (w obrębie pudełka). Fiszka „jeszcze nie” czeka, aż Aga odpowie na kilka innych;
+    gdy innych już nie ma, wraca od razu (żeby nauka się nie zacinała)."""
     today = dt.date.today().isoformat()
     with contextlib.closing(db(ctx)) as c:
-        return [dict(r) for r in c.execute("SELECT * FROM fiszki WHERE nastepna='' OR nastepna<=? ORDER BY pudelko, id LIMIT ?", (today, limit))]
+        n = _answers(c)
+        rows = [dict(r) for r in c.execute("SELECT * FROM fiszki WHERE (nastepna='' OR nastepna<=?) AND wroc_po<=? "
+                                           "ORDER BY pudelko, random() LIMIT ?", (today, n, limit))]
+        if len(rows) < limit:
+            rows += [dict(r) for r in c.execute("SELECT * FROM fiszki WHERE (nastepna='' OR nastepna<=?) AND wroc_po>? "
+                                                "ORDER BY wroc_po, random() LIMIT ?", (today, n, limit - len(rows)))]
+        return rows
+
+
+def cards_left(ctx):
+    today = dt.date.today().isoformat()
+    with contextlib.closing(db(ctx)) as c:
+        return c.execute("SELECT COUNT(*) FROM fiszki WHERE nastepna='' OR nastepna<=?", (today,)).fetchone()[0]
 
 
 def card_answer(ctx, cid, knew):
+    gap = int(ctx.settings().get("praca_fiszki_odstep", 5) or 5)
     with LOCK, contextlib.closing(db(ctx)) as c:
         r = c.execute("SELECT pudelko FROM fiszki WHERE id=?", (cid,)).fetchone()
+        if not r:
+            return
+        n = _answers(c) + 1
+        c.execute("INSERT INTO np_licznik(k, v) VALUES('fiszki', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (n,))
         box = min(5, (r["pudelko"] or 1) + 1) if knew else 1
-        nxt = (dt.date.today() + dt.timedelta(days=BOX_DAYS[box] if knew else 0)).isoformat()
-        c.execute("UPDATE fiszki SET pudelko=?, nastepna=? WHERE id=?", (box, nxt if knew else "", cid))
+        nxt = (dt.date.today() + dt.timedelta(days=BOX_DAYS[box])).isoformat() if knew else ""
+        c.execute("UPDATE fiszki SET pudelko=?, nastepna=?, wroc_po=? WHERE id=?", (box, nxt, 0 if knew else n + gap, cid))
         c.commit()
+
+
+WYJASNIJ_PROMPT = """Fiszka do nauki dla Agi — {stanowisko}.
+PYTANIE: {przod}
+ODPOWIEDŹ: {tyl}
+
+Wyjaśnij Adze, DLACZEGO odpowiedź jest właśnie taka — po polsku, prosto i ciepło, na „Ty”:
+- skąd to wynika i jak to działa (sens, nie tylko regułka),
+- jak to wygląda w praktyce, gdy dzwoni klient firmowy,
+- z czym łatwo to pomylić i jak to odróżnić,
+- jeśli dotyczy procedury — kroki dokładnie jak w materiale.
+3–8 zdań, w razie potrzeby krótka lista. Tylko na podstawie materiału poniżej; czego w nim nie ma, nie zmyślaj
+(napisz wtedy, że w materiałach nie ma więcej szczegółów). Bez emoji.
+Zwróć JSON: {{"wyjasnienie": "tekst (Markdown)", "zapamietaj": "jedno krótkie zdanie do zapamiętania"}}
+
+MATERIAŁ (hasło „{tytul}”):
+{material}
+"""
+_EXPLAINING = set()
+
+
+def card_explain(ctx, cid, force=False):
+    """Wyjaśnienie odpowiedzi na fiszkę — lokalny model, zapisywane przy fiszce (drugi raz od razu)."""
+    with contextlib.closing(db(ctx)) as c:
+        f = c.execute("SELECT * FROM fiszki WHERE id=?", (cid,)).fetchone()
+        if not f:
+            raise KeyError(cid)
+        if f["wyjasnienie"] and not force:
+            return f["wyjasnienie"]
+        a = c.execute("SELECT tytul, tresc FROM artykuly WHERE slug=?", (f["artykul"],)).fetchone()
+    res = llm(ctx, WYJASNIJ_PROMPT.format(stanowisko=STANOWISKO, przod=f["przod"], tyl=f["tyl"], tytul=a["tytul"] if a else "—",
+                                          material=strip_markers(a["tresc"] if a else "")[:7000] or "(brak hasła)"),
+              as_json=True, max_tokens=1200, temperature=0.3)
+    text = str(res.get("wyjasnienie") or "").strip()
+    if not text:
+        raise RuntimeError("Model nie zwrócił wyjaśnienia — spróbuj jeszcze raz.")
+    if str(res.get("zapamietaj") or "").strip():
+        text += "\n\n**Zapamiętaj:** " + str(res["zapamietaj"]).strip()
+    with LOCK, contextlib.closing(db(ctx)) as c:
+        c.execute("UPDATE fiszki SET wyjasnienie=? WHERE id=?", (text, cid))
+        c.commit()
+    return text
+
+
+def prefetch_explanation(ctx, cid):
+    """Gdy fiszka jest na ekranie, Sebastian w tle przygotowuje wyjaśnienie — żeby po kliknięciu było od razu."""
+    if cid in _EXPLAINING or not ctx.settings().get("praca_fiszki_wyjasnienia_z_gory", True):
+        return
+    _EXPLAINING.add(cid)
+
+    def run():
+        try:
+            card_explain(ctx, cid)
+        except Exception:
+            pass
+        finally:
+            _EXPLAINING.discard(cid)
+    threading.Thread(target=run, name="fiszka-wyjasnienie", daemon=True).start()
 
 
 def mark_read(ctx, slug):

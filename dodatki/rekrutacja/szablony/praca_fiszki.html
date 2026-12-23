@@ -1,13 +1,34 @@
 {% extends "praca_base.html" %}
 {% block title %}Fiszki{% endblock %}
+{% block head %}<style>
+.expl{text-align:left;margin:16px auto 0;max-width:620px;background:var(--goldsoft);border-left:4px solid var(--gold);border-radius:0 10px 10px 0;padding:12px 16px;font-size:16px;line-height:1.6}
+.expl p{margin:6px 0}
+</style>{% endblock %}
 {% block body %}
 <h1>Fiszki</h1>
-<p class="soft">Na dziś: {{ left }} · wszystkich: {{ total }}. Znasz — fiszka wraca coraz rzadziej; nie znasz — wraca jeszcze dziś.</p>
+<p class="soft">Na dziś: {{ left }} · wszystkich: {{ total }}. Znasz — fiszka wraca coraz rzadziej. Jeszcze nie — wróci za kilka innych fiszek (ok. {{ gap }}), a nie od razu.</p>
 {% if card %}<div class="card" style="text-align:center;padding:34px 24px">
   <div style="font-size:21px;font-weight:600">{{ card.przod }}</div>
   <details style="margin-top:18px"><summary class="btn alt">Pokaż odpowiedź</summary><p style="margin-top:14px;font-size:17px">{{ card.tyl }}</p>
-  {% if a %}<p class="small"><a href="/praca/wiki/{{ a.slug }}">→ {{ a.tytul }}</a></p>{% endif %}
-  <form method="post" class="row" style="justify-content:center"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="id" value="{{ card.id }}">
+  <div class="row" style="justify-content:center;margin:6px 0 4px">
+    <button class="btn alt" type="button" id="explBtn">💡 Wyświetl wyjaśnienie</button>
+    {% if a %}<a class="btn alt" href="/praca/wiki/{{ a.slug }}">→ {{ a.tytul }}</a>{% endif %}
+  </div>
+  <div class="expl" id="expl" hidden>{{ expl }}</div>
+  <p class="small soft" id="explInfo" style="margin:6px 0 0"></p>
+  <form method="post" class="row" style="justify-content:center;margin-top:12px"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="id" value="{{ card.id }}">
   <button class="btn" name="wiem" value="1">Wiedziałam ✓</button><button class="btn alt" name="wiem" value="0">Jeszcze nie</button></form></details></div>
+<script>
+const btn=document.getElementById('explBtn'),box=document.getElementById('expl'),info=document.getElementById('explInfo');
+let again=false;
+function load(force){info.textContent=force?'Sebastian tłumaczy jeszcze raz, inaczej…':'Sebastian przygotowuje wyjaśnienie… (lokalnie, chwilę to trwa)';btn.disabled=true;
+  const fd=new FormData();fd.append('csrf','{{ csrf() }}');if(force)fd.append('od_nowa','1');
+  fetch('/praca/fiszki/{{ card.id }}/wyjasnienie',{method:'POST',body:fd}).then(r=>r.json()).then(j=>{btn.disabled=false;
+    if(j.ok){box.innerHTML=j.html;box.hidden=false;info.innerHTML='<a href="#" id="again">Nadal niejasne? Wyjaśnij inaczej</a>';
+      document.getElementById('again').onclick=e=>{e.preventDefault();load(true);};}
+    else info.textContent='Nie udało się: '+j.blad;}).catch(()=>{btn.disabled=false;info.textContent='Nie udało się połączyć z Sebastianem.';});}
+btn.onclick=()=>{if(box.innerHTML.trim()){box.hidden=!box.hidden;if(!box.hidden&&!info.innerHTML)info.innerHTML='<a href="#" id="again">Nadal niejasne? Wyjaśnij inaczej</a>';
+  const ag=document.getElementById('again');if(ag)ag.onclick=e=>{e.preventDefault();load(true);};}else load(false);};
+</script>
 {% else %}<div class="card">🎉 Na dziś wszystko powtórzone{% if not total %} — fiszki pojawią się po opracowaniu nagrań{% endif %}.</div>{% endif %}
 {% endblock %}

@@ -25,10 +25,13 @@ Klient: Nie mogę się zalogować. Aga: Sprawdźmy to razem.
 CHAPTER_CALLS = []
 
 
-ODSIEW_CALLS, EXTRACT_CALLS = [], []
+ODSIEW_CALLS, EXTRACT_CALLS, EXPLAIN_CALLS = [], [], []
 
 
 def fake_llm(ctx, prompt, as_json=False, max_tokens=0, temperature=0, system="", num_ctx=None):
+    if "Wyjaśnij Adze, DLACZEGO" in prompt:
+        EXPLAIN_CALLS.append(prompt)
+        return {"wyjasnienie": f"Bo tak działa bankowość firmowa (wersja {len(EXPLAIN_CALLS)}).", "zapamietaj": "Firmy logują się do PekaoBiznes24."}
     if "ZADANIE 1 — ZBĘDNE" in prompt:
         ODSIEW_CALLS.append(prompt)
         lines = dict(re.findall(r"^(\d+): \[[^\]]*\] (.*)$", prompt, re.M))
@@ -108,7 +111,9 @@ class NowaPraca(RekrutacjaBase):
     def setUp(self):
         super().setUp()
         self.NP = importlib.import_module(self.mod.__name__ + ".nowa_praca")
-        for p in (patch.object(self.NP, "llm", side_effect=fake_llm), patch.object(self.NP, "model_name", lambda ctx: "qwen2.5:14b")):
+        self.real_prefetch = self.NP.prefetch_explanation
+        for p in (patch.object(self.NP, "llm", side_effect=fake_llm), patch.object(self.NP, "model_name", lambda ctx: "qwen2.5:14b"),
+                  patch.object(self.NP, "prefetch_explanation", lambda ctx, cid: None)):   # bez wątków w tle w testach
             p.start()
             self.extra.append(p)
 
@@ -543,6 +548,79 @@ class Porzadki(NowaPraca):
             r = self.client().post("/praca/dyktuj", data={"csrf": "t", "nagranie": (io.BytesIO(b"webm"), "d.webm")},
                                    content_type="multipart/form-data")
         self.assertEqual(r.get_json(), {"ok": True, "tekst": "Mobilny Autoryzator"})
+
+
+class Fiszki(NowaPraca):
+    """2.51.0 — „jeszcze nie” nie powtarza tej samej fiszki od razu; wyjaśnienie odpowiedzi."""
+    locals().update({k: None for k in dir(NowaPraca) if k.startswith("test_")})   # bez powtarzania testów klasy bazowej
+
+    def cards(self):
+        EXPLAIN_CALLS.clear()
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            c.execute("INSERT INTO artykuly(slug, tytul, tresc, streszczenie, kolejnosc, gotowy) VALUES('logowanie', 'Logowanie', "
+                      "'## W skrócie\nFirmy logują się do PekaoBiznes24 [?7].', 'x', 1, 1)")
+            for i in range(8):
+                c.execute("INSERT INTO fiszki(artykul, przod, tyl) VALUES('logowanie', ?, ?)", (f"Pytanie {i}", f"Odpowiedź {i}"))
+            c.commit()
+
+    def test_nie_wiem_wraca_po_kilku_innych(self):
+        self.cards()
+        first = self.NP.cards_due(self.ctx, 1)[0]
+        self.NP.card_answer(self.ctx, first["id"], False)
+        seen = []
+        for _ in range(5):                                       # odstęp domyślnie 5 — przez 5 odpowiedzi jej nie ma
+            card = self.NP.cards_due(self.ctx, 1)[0]
+            self.assertNotEqual(card["id"], first["id"])
+            seen.append(card["id"])
+            self.NP.card_answer(self.ctx, card["id"], True)
+        self.assertIn(first["id"], [c["id"] for c in self.NP.cards_due(self.ctx, 10)][:3])    # potem wraca
+        self.assertEqual(self.NP.cards_left(self.ctx), 3)        # 8 − 5 opanowanych dziś
+
+    def test_ostatnia_fiszka_wraca_mimo_odstepu(self):
+        self.cards()
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            c.execute("DELETE FROM fiszki WHERE przod<>'Pytanie 0'")
+            c.commit()
+        only = self.NP.cards_due(self.ctx, 1)[0]
+        self.NP.card_answer(self.ctx, only["id"], False)
+        self.assertEqual(self.NP.cards_due(self.ctx, 1)[0]["id"], only["id"])   # nie ma innych — nauka się nie zacina
+
+    def test_losowa_kolejnosc(self):
+        self.cards()
+        orders = {tuple(c["id"] for c in self.NP.cards_due(self.ctx, 8)) for _ in range(12)}
+        self.assertGreater(len(orders), 1)
+
+    def test_wyjasnienie(self):
+        self.cards()
+        with patch.object(self.NP, "prefetch_explanation") as pre:
+            cl = self.client()
+            page = cl.get("/praca/fiszki").get_data(as_text=True)
+            self.assertIn("Wyświetl wyjaśnienie", page)
+            self.assertIn("wróci za kilka innych fiszek", page)
+            pre.assert_called_once()
+            cid = pre.call_args[0][1]
+            r = cl.post(f"/praca/fiszki/{cid}/wyjasnienie", data={"csrf": "t"}).get_json()
+            self.assertTrue(r["ok"])
+            self.assertIn("Bo tak działa bankowość firmowa (wersja 1)", r["html"])
+            self.assertIn("<strong>Zapamiętaj:</strong>", r["html"])
+            self.assertNotIn("[?7]", EXPLAIN_CALLS[0])           # znaczniki wątpliwości nie idą do modelu
+            cl.post(f"/praca/fiszki/{cid}/wyjasnienie", data={"csrf": "t"})
+            self.assertEqual(len(EXPLAIN_CALLS), 1)              # drugi raz z zapisu, bez modelu
+            r = cl.post(f"/praca/fiszki/{cid}/wyjasnienie", data={"csrf": "t", "od_nowa": "1"}).get_json()
+            self.assertIn("wersja 2", r["html"])                 # „wyjaśnij inaczej”
+            self.assertEqual(cl.post("/praca/fiszki/999999/wyjasnienie", data={"csrf": "t"}).status_code, 404)
+
+    def test_wyjasnienie_w_tle(self):
+        self.cards()
+        cid = self.NP.cards_due(self.ctx, 1)[0]["id"]
+        started = []
+        with patch.object(self.NP.threading, "Thread", lambda target, **kw: started.append(target) or type("T", (), {"start": lambda s: None})()):
+            self.real_prefetch(self.ctx, cid)
+            self.real_prefetch(self.ctx, cid)                    # już w toku — drugi raz nie startuje
+        self.assertEqual(len(started), 1)
+        started[0]()
+        with contextlib.closing(self.NP.db(self.ctx)) as c:
+            self.assertIn("bankowość firmowa", c.execute("SELECT wyjasnienie FROM fiszki WHERE id=?", (cid,)).fetchone()[0])
 
 
 class Ksiega(NowaPraca):

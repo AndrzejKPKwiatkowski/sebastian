@@ -15,6 +15,14 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.51.0 — Fiszki: odstęp po „Jeszcze nie” i wyjaśnienia
+
+- `test_nowa_praca.Fiszki.test_nie_wiem_wraca_po_kilku_innych` — fiszka „Jeszcze nie” znika na 5 odpowiedzi, potem wraca na początek kolejki.
+- `test_ostatnia_fiszka_wraca_mimo_odstepu` — gdy nie ma innych fiszek, wraca od razu.
+- `test_losowa_kolejnosc` — kolejność losowa.
+- `test_wyjasnienie` — przycisk na stronie, wyjaśnienie z modelu (bez znaczników wątpliwości), zapis i ponowne użycie, „wyjaśnij inaczej”, 404.
+- `test_wyjasnienie_w_tle` — przygotowanie w tle startuje raz na fiszkę i zapisuje wynik.
+
 ## 2.50.0 — Odsiew gadania i miejsca do sprawdzenia
 
 - `test_nowa_praca.Porzadki.test_odsiew_watpliwosci_wiki_i_poprawka` — nagranie: powitanie i „kawa” wycięte (z powodem), do wiedzy idą tylko kawałki z treścią; 2 wątpliwości (model + niska pewność Whispera); znacznik [?N] w tekście dla modelu → link w haśle wiki; strona wyjaśniania z odsłuchem i hasłami; poprawka przez model (oryginał w „surowy”), termin w słowniku, przejście do następnego miejsca, znacznik znika z wiki; „pomiń”; przebudowa po zwłoce / na żądanie bez ponownego odsiewu, z poprawionym tekstem.
