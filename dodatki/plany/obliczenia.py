@@ -60,12 +60,16 @@ def cele(d, st):
                          "posiadane": sum(float(m.get("kwota") or 0) for m in d.get("majatek") or []
                                           if any(w in str(m.get("nazwa", "")).lower() for w in ("ppk", "ike", "ikze", "obligac", "fundusz", "inwest"))),
                          "miesiace": int(st.get("emerytura_miesiecy", 192) or 192), "stopa": float(st.get("stopa_dlugi", 6) or 6)}, st))
+    return rows, totals(rows)
+
+
+def totals(rows):
     tot = {"oszczedzac": sum(r["oszczedzac"] for r in rows), "inwestowac": sum(r["inwestowac"] for r in rows)}
     tot["roznica"] = tot["oszczedzac"] - tot["inwestowac"]
     tot["kwota"] = sum(float(r["kwota"]) for r in rows)
     tot["zainwestowac"] = round(sum(r["inwestowac"] * int(r["miesiace"]) for r in rows))
     tot["oszczednosc"] = round(tot["kwota"] - tot["zainwestowac"])
-    return rows, tot
+    return tot
 
 
 def fv(mies, lata, r):
