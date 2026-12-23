@@ -665,7 +665,7 @@ def worker(ctx, stop):
     while not stop.is_set():
         try:
             with contextlib.closing(R.db(ctx)) as c:
-                PB.periodic(ctx, c, kalk=kalkulator())
+                PB.periodic(ctx, c, kalk=kalkulator(), plany=plany_mod())
         except Exception as e:
             ctx.log.warning(f"Gwaranci (praca w tle): {type(e).__name__}: {e}")
         stop.wait(60)

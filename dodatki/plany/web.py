@@ -1,6 +1,6 @@
 """Plany finansowe — zakładka w panelu Andrzeja (/plany) i w panelu Gwarantów dla adeptów z uprawnieniem „plany”
 (owner: każdy widzi tylko swoje plany; katalog ofert tylko do wyboru, import i edycja — Andrzej)."""
-import contextlib, hmac, importlib, json, secrets
+import contextlib, hmac, importlib, json, re, secrets
 from pathlib import Path
 from urllib.parse import quote
 
@@ -52,6 +52,9 @@ def from_form(dane, fm):
                                               ("zgon", "choroby", "uszczerbek"))
     dane["uwagi"] = [x.strip() for x in (fm.get("uwagi") or "").splitlines() if x.strip()][:8]
     dane["polisy_posiadane"] = (fm.get("polisy_posiadane") or "").strip()[:800]
+    dane["email_klienta"] = (fm.get("email_klienta") or "").strip()[:160]
+    if dane["email_klienta"] and not re.fullmatch(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+", dane["email_klienta"]):
+        dane["email_klienta"] = ""
     dane["list"] = (fm.get("list") or "").strip()[:2500]
     dane["list_wlacz"] = bool(fm.get("list_wlacz"))
     dane["planer"] = {"imie_nazwisko": (fm.get("pl_imie") or "").strip()[:80], "licencja": (fm.get("pl_licencja") or "").strip()[:80],
@@ -274,6 +277,18 @@ def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owne
             abort(404)
         return send_file(p, as_attachment=True, download_name=p.name, max_age=0)
 
+    @app.route(prefix + "/<int:pid>/mail/<int:n>", endpoint="plany_mail")
+    def mail(pid, n):
+        row = load(pid)
+        info = M.jload(row["dane"], {}).get("maile") or {}
+        files = info.get("maile") or []
+        if n not in (1, 2) or len(files) < n:
+            abort(404)
+        p = Path(files[n - 1])
+        if not p.is_file() or M.folder(ctx, pid).resolve() not in p.resolve().parents:
+            abort(404)
+        return send_file(p, as_attachment=True, download_name=p.name, mimetype="message/rfc822", max_age=0)
+
     @app.route(prefix + "/<int:pid>/usun", methods=["POST"], endpoint="plany_usun")
     def delete(pid):
         check()
@@ -287,6 +302,35 @@ def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owne
 
     if not admin:
         return
+
+    @app.route(prefix + "/dokumenty", methods=["GET", "POST"], endpoint="plany_dokumenty")
+    def documents():
+        from . import maile as ML, owu as W
+        if request.method == "POST":
+            check()
+            act = request.form.get("akcja")
+            kat, prod = request.form.get("kategoria", ""), request.form.get("produkt", "")
+            try:
+                if act == "dodaj":
+                    n = 0
+                    for f in request.files.getlist("pliki")[:20]:
+                        if f and f.filename:
+                            ML.lib_add(ctx, kat, prod, f.filename, f.read(MAX_PDF))
+                            n += 1
+                    return go("/dokumenty", f"Wgrano plików: {n}.")
+                if act == "usun":
+                    ML.lib_remove(ctx, kat, prod, request.form.get("plik", ""))
+                    return go("/dokumenty", "Usunięte.")
+                if act == "zrodlo":
+                    W.add_source(ctx, prod, kat, request.form.get("url", ""))
+                    return go("/dokumenty", "Źródło dodane — kliknij „Pobierz najświeższe OWU teraz”.")
+                if act == "pobierz":
+                    r = W.update(ctx, log=lambda *_: None)
+                    return go("/dokumenty", f"Pobrane/zmienione: {r['pobrane']}, bez zmian: {r['bez_zmian']}, nie udało się: {len(r['bledy'])}.")
+            except ValueError as e:
+                return go("/dokumenty", str(e))
+        files = {(k, p): ML.lib_files(ctx, k, p) for k in ML.KATEGORIE for p in ML.PRODUKTY}
+        return page("dokumenty.html", PRODUKTY=ML.PRODUKTY, KATEGORIE=ML.KATEGORIE, files=files, man=W.manifest(ctx), tab="dokumenty")
 
     @app.route(prefix + "/oferty", methods=["GET", "POST"], endpoint="plany_oferty")
     def offers():

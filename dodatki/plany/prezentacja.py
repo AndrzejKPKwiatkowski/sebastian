@@ -288,17 +288,8 @@ def fill_offer(slide, p, pliki, dane):
         W.remove_shape(wad)
     pngs = [x for x in (crop_for(ln, pliki) for ln in p.get("linie") or []) if x]
     x0, y0 = Inches(0.15), Inches(0.9)
-    right = min(zal.left, wad.left if minus else zal.left) - Inches(0.15)
-    w, h = right - x0, Inches(4.98) - y0
-    n = len(pngs)
-    if not n:
-        return
-    cols = 1 if n <= 2 else 2
-    rows_ = (n + cols - 1) // cols
-    gap = Inches(0.08)
-    cw, ch = (w - gap * (cols - 1)) / cols, (h - gap * (rows_ - 1)) / rows_
-    for k, png in enumerate(pngs):
-        W.add_image(slide, png, int(x0 + (k % cols) * (cw + gap)), int(y0 + (k // cols) * (ch + gap)), int(cw), int(ch), border="11468C")
+    right = min(zal.left, wad.left if minus else zal.left) - Inches(0.12)
+    W.place_grid(slide, pngs, x0, y0, right - x0, Inches(5.05) - y0, border="11468C")
 
 
 def fill_comparison(slide, props, dane):
@@ -408,9 +399,9 @@ def fill_kpp(slide, kp, dane):
     ch.value_axis.has_major_gridlines = False
     note = slide.shapes.add_textbox(x, y + h, w, Pt(26))
     note.text_frame.word_wrap = True
-    note.text_frame.text = ("Część inwestycyjna: symulacja Sebastiana przy " + " / ".join(f"{s['stopa']:g}%" for s in scen[:3])
+    note.text_frame.text = ("Część inwestycyjna: symulacja przy " + " / ".join(f"{s['stopa']:g}%" for s in scen[:3])
                             + " rocznie na podstawie historycznych wyników funduszy – nie jest gwarancją ani prognozą."
-                            + (" Udział w zysku: szacunek – dokładnie w ofercie Vienny." if kp["zysk_szacunek"] else ""))
+                            + (" Udział w zysku: wartość szacunkowa." if kp["zysk_szacunek"] else ""))
     para = note.text_frame.paragraphs[0]
     para.font.size = Pt(7)
     para.font.italic = True
@@ -472,17 +463,20 @@ def offers_slide(prs, proto, after, offers, dane):
 
 
 def donuts(slide, dane, prz, dysp):
+    """Przed / po planie: wykres pierścieniowy z procentami na wycinkach + pod spodem tabela „kwota · %” dla każdej pozycji."""
     from pptx.chart.data import CategoryChartData
     from pptx.dml.color import RGBColor
-    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
-    from pptx.util import Pt
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Emu, Inches, Pt
     wyd, saldo = float(dane.get("wydatki") or 0), float(dane.get("saldo") or 0)
     reszta = max(0.0, saldo - dysp)
     przed = [("Wydatki", wyd), ("Potencjalne nadwyżki", dysp), ("Rozchodzi się", reszta)]
     po = [("Wydatki", wyd), ("Żelazna rezerwa", prz.get("rezerwa")), ("Zabezpieczenie zdrowotne", prz.get("zabezpieczenie")),
-          ("Oszczędności na…", prz.get("oszczednosci")), ("Majątek inwestycyjny", prz.get("inwestycje")), ("Potencjalne nadwyżki", reszta)]
+          ("Oszczędności na…", prz.get("oszczednosci")), ("Majątek inwestycyjny", prz.get("inwestycje")), ("Pozostaje do dyspozycji", reszta)]
     colors = {"Wydatki": "1F4E79", "Potencjalne nadwyżki": "2E75B6", "Rozchodzi się": "E9746A", "Żelazna rezerwa": "4FC3E8",
-              "Zabezpieczenie zdrowotne": "8DC63F", "Oszczędności na…": "35A8E0", "Majątek inwestycyjny": "0070C0"}
+              "Zabezpieczenie zdrowotne": "8DC63F", "Oszczędności na…": "F7941D", "Majątek inwestycyjny": "0070C0",
+              "Pozostaje do dyspozycji": "9AA5B1"}
     for tag, items in (("przed", przed), ("po", po)):
         fr = W.tagged(slide, tag)
         x, y, w, h = fr.left, fr.top, fr.width, fr.height
@@ -490,27 +484,63 @@ def donuts(slide, dane, prz, dysp):
         items = [(n, float(v or 0)) for n, v in items if float(v or 0) > 0]
         if not items:
             continue
+        total = sum(v for _, v in items)
+        ch_h = int(h * 0.52)
         data = CategoryChartData()
         data.categories = [n for n, _ in items]
-        data.add_series("zł", [v for _, v in items])
-        ch = slide.shapes.add_chart(XL_CHART_TYPE.DOUGHNUT, x, y, w, h, data).chart
+        data.add_series("Budżet", [v for _, v in items])
+        ch = slide.shapes.add_chart(XL_CHART_TYPE.DOUGHNUT, x, y, w, ch_h, data).chart
         ch.has_title = False
-        ch.has_legend = True
-        ch.legend.position = XL_LEGEND_POSITION.TOP
-        ch.legend.include_in_layout = False
-        ch.legend.font.size = Pt(7)
+        ch.has_legend = False
         plot = ch.plots[0]
         plot.has_data_labels = True
         dl = plot.data_labels
-        dl.number_format = '# ##0" zł"'
+        dl.show_value = False
+        dl.show_category_name = False
+        dl.show_percentage = True
+        dl.number_format = "0%"
         dl.number_format_is_linked = False
-        dl.font.size = Pt(7)
+        dl.font.size = Pt(9)
         dl.font.bold = True
         dl.font.color.rgb = RGBColor.from_string("FFFFFF")
         for k, (n, _) in enumerate(items):
             pt = plot.series[0].points[k]
             pt.format.fill.solid()
             pt.format.fill.fore_color.rgb = RGBColor.from_string(colors.get(n, "35A8E0"))
+        rows = len(items) + 1
+        ty = y + ch_h + Inches(0.05)
+        th = min(h - ch_h - Inches(0.05), Inches(0.22) * rows)
+        tb = slide.shapes.add_table(rows, 3, x, ty, w, th).table
+        tb.columns[0].width = int(w * 0.55)
+        tb.columns[1].width = int(w * 0.27)
+        tb.columns[2].width = w - int(w * 0.55) - int(w * 0.27)
+        for i, (n, v) in enumerate(items + [("Razem", total)]):
+            last = i == len(items)
+            cells = [("■ " if not last else "") + n, zl(v), f"{100 * v / total:.0f}%" if total else "—"]
+            for j, txt in enumerate(cells):
+                c = tb.cell(i, j)
+                c.margin_top = c.margin_bottom = Emu(0)
+                c.margin_left = c.margin_right = Inches(0.04)
+                c.fill.solid()
+                c.fill.fore_color.rgb = RGBColor.from_string("E8F1FA" if last else ("FFFFFF" if i % 2 else "F5F9FD"))
+                tf = c.text_frame
+                tf.text = ""
+                para = tf.paragraphs[0]
+                para.alignment = PP_ALIGN.LEFT if j == 0 else PP_ALIGN.RIGHT
+                if j == 0 and not last:
+                    r0 = para.add_run()
+                    r0.text = "■ "
+                    r0.font.size = Pt(11)
+                    r0.font.color.rgb = RGBColor.from_string(colors.get(n, "35A8E0"))
+                    r1 = para.add_run()
+                    r1.text = n
+                else:
+                    r1 = para.add_run()
+                    r1.text = txt
+                r1.font.size = Pt(9 if j == 0 else 10)
+                r1.font.bold = j > 0 or last
+                r1.font.color.rgb = RGBColor.from_string("173358" if j < 2 or last else colors.get(n, "173358"))
+            tb.rows[i].height = int(th / rows)
 
 
 def spis_links(prs):

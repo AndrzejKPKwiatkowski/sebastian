@@ -30,6 +30,8 @@ def con(ctx):
     c = sqlite3.connect(str(ctx.folder() / "plany.sqlite3"), timeout=30)
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
+    with contextlib.suppress(sqlite3.OperationalError):         # 2.55: powiadomienie planera o gotowym planie
+        c.execute("ALTER TABLE plany ADD COLUMN powiadomiono INTEGER NOT NULL DEFAULT 1")
     return c
 
 
@@ -159,6 +161,8 @@ def tick(ctx):
     """Karty czekające na odczyt — po jednej, w osobnym wątku (model lokalny potrafi liczyć minutę)."""
     with contextlib.suppress(Exception):
         check_insurance(ctx)
+    with contextlib.suppress(Exception):
+        refresh_owu_bg(ctx)
     with contextlib.closing(con(ctx)) as c:
         r = c.execute("SELECT id FROM plany WHERE status='czytam' ORDER BY id LIMIT 1").fetchone()
     if not r or r["id"] in _BUSY:
@@ -174,16 +178,84 @@ def tick(ctx):
     threading.Thread(target=run, name=f"plany-karta-{pid}", daemon=True).start()
 
 
+def refresh_owu_bg(ctx):
+    """Raz w tygodniu: świeże OWU ze stron towarzystw (w tle, nie w testach)."""
+    import os
+    from . import owu as W
+    if os.environ.get("SEBASTIAN_TESTY") == "1" or "owu" in _BUSY or not W.due(ctx):
+        return
+    _BUSY.add("owu")
+
+    def run():
+        try:
+            W.update(ctx, log=lambda *_: None)
+        finally:
+            _BUSY.discard("owu")
+    threading.Thread(target=run, name="plany-owu", daemon=True).start()
+
+
 def generate(ctx, pid):
     from . import prezentacja as P
     row = get(ctx, pid)
     dane = jload(row["dane"], {})
     name = re.sub(r"[^\w\- ]+", "", row["klient"] or "Klient").strip().replace(" ", "_") or "Klient"
     out = folder(ctx, pid) / f"Plan_finansowy_{name}.pptx"
-    P.build(ctx, out, dane, insurance=insurance_for(ctx, dane.get("kalkulacja_id")), offers=offers_for(ctx, dane),
-            karta=card_image(ctx, pid, row["karta"]))
-    save(ctx, pid, plik=str(out), status="plan", blad="")
+    ins = insurance_for(ctx, dane.get("kalkulacja_id"))
+    P.build(ctx, out, dane, insurance=ins, offers=offers_for(ctx, dane), karta=card_image(ctx, pid, row["karta"]))
+    st = settings(ctx)
+    pl = P.planer(dane, st) if not row["wlasciciel"] else dict({"imie_nazwisko": row["wlasciciel_nazwa"], "licencja": "", "telefon": "",
+                                                                "email": "", "effp": False}, **(dane.get("planer") or {}))
+    from . import maile as ML
+    from . import obliczenia as O
+    info = {}
+    try:
+        info = ML.build(ctx, dane, pl, out, folder(ctx, pid), insurance=ins, kp=O.kpp(dane, st))
+    except Exception as e:
+        info = {"blad": f"{type(e).__name__}: {str(e)[:200]}"}
+    dane = jload(get(ctx, pid)["dane"], {})
+    dane["maile"] = info
+    save(ctx, pid, plik=str(out), status="plan", blad="", dane=json.dumps(dane, ensure_ascii=False))
+    with LOCK, contextlib.closing(con(ctx)) as c:
+        c.execute("UPDATE plany SET powiadomiono=0 WHERE id=?", (int(pid),))
+        c.commit()
+    if not row["wlasciciel"]:
+        notify_owner(ctx, pid)
     return out
+
+
+def notify_text(klient, info, link=""):
+    """Treść powiadomienia dla planera — ta sama w WhatsAppie (Andrzej) i mailu (adepci)."""
+    t = (f"Twój plan „{klient}” jest stworzony — możesz prezentować.\n"
+         "Po prezentacji pamiętaj, żeby wysłać klientowi dokładnie te dwa maile (pliki .eml przy planie: otwórz, sprawdź, wyślij):\n"
+         "1) plan finansowy z podziękowaniem za rozmowę,\n2) kalkulacje i dokumenty (OWU, pozostałe wymagane).")
+    if (info or {}).get("bez_adresu"):
+        t += "\nUwaga: brak e-maila klienta — wpisz go w mailu przed wysłaniem."
+    if (info or {}).get("braki"):
+        t += "\nBrakuje OWU w bibliotece: " + ", ".join(info["braki"]) + "."
+    return t + (f"\n{link}" if link else "")
+
+
+def notify_owner(ctx, pid):
+    """Plan Andrzeja: WhatsApp (adepci dostają mail z panelu Gwarantów)."""
+    row = get(ctx, pid)
+    with contextlib.suppress(Exception):
+        ctx.send_text(notify_text(row["klient"], jload(row["dane"], {}).get("maile")), purpose="plan-gotowy")
+    with LOCK, contextlib.closing(con(ctx)) as c:
+        c.execute("UPDATE plany SET powiadomiono=1 WHERE id=?", (int(pid),))
+        c.commit()
+
+
+def pending_notices(ctx):
+    """Plany adeptów czekające na powiadomienie (gwaranci → mail). Zwraca [(id, klient, wlasciciel, tekst)]."""
+    with contextlib.closing(con(ctx)) as c:
+        rows = c.execute("SELECT id, klient, wlasciciel, dane FROM plany WHERE powiadomiono=0 AND status='plan' AND wlasciciel!=''").fetchall()
+    return [(r["id"], r["klient"], r["wlasciciel"], jload(r["dane"], {}).get("maile") or {}) for r in rows]
+
+
+def mark_notified(ctx, pid):
+    with LOCK, contextlib.closing(con(ctx)) as c:
+        c.execute("UPDATE plany SET powiadomiono=1 WHERE id=?", (int(pid),))
+        c.commit()
 
 
 def card_image(ctx, pid, karta):
@@ -313,4 +385,16 @@ def cmd_status(ctx, args):
     return 0
 
 
-COMMANDS = {"status": cmd_status}
+def cmd_pobierz_owu(ctx, args):
+    """Najświeższe OWU i dokumenty ze stron towarzystw do biblioteki maili."""
+    from . import owu as W
+    r = W.update(ctx, only=(args[0] if args else None))
+    print(f"Pobrane/zmienione: {r['pobrane']}, bez zmian: {r['bez_zmian']}, błędy: {len(r['bledy'])}")
+    if r["bledy"]:
+        print("Tych nie pobrałem (dodaj adres w panelu: Plany → Dokumenty do maili albo wgraj ręcznie):")
+        for b in r["bledy"]:
+            print("  • " + b)
+    return 0
+
+
+COMMANDS = {"status": cmd_status, "pobierz-owu": cmd_pobierz_owu}
