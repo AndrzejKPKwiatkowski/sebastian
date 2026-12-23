@@ -304,10 +304,25 @@ def register(app, ctx):
             NP.card_answer(ctx, int(request.form["id"]), request.form.get("wiem") == "1")
             return redirect(url_for("praca_fiszki"))
         due = NP.cards_due(ctx, 1)
+        card = due[0] if due else None
         with contextlib.closing(NP.db(ctx)) as c:
             total = c.execute("SELECT COUNT(*) FROM fiszki").fetchone()[0]
-            a = c.execute("SELECT slug, tytul FROM artykuly WHERE slug=?", (due[0]["artykul"],)).fetchone() if due else None
-        return page("praca_fiszki.html", card=due[0] if due else None, total=total, a=a, left=len(NP.cards_due(ctx, 500)), tab_np="fiszki")
+            a = c.execute("SELECT slug, tytul FROM artykuly WHERE slug=?", (card["artykul"],)).fetchone() if card else None
+        if card and not card.get("wyjasnienie"):
+            NP.prefetch_explanation(ctx, card["id"])
+        expl = Markup(NP.md_html(card["wyjasnienie"], titles())) if card and card.get("wyjasnienie") else ""
+        return page("praca_fiszki.html", card=card, total=total, a=a, left=NP.cards_left(ctx), expl=expl,
+                    gap=int(ctx.settings().get("praca_fiszki_odstep", 5) or 5), tab_np="fiszki")
+
+    @app.route("/praca/fiszki/<int:cid>/wyjasnienie", methods=["POST"])
+    def praca_fiszka_wyjasnienie(cid):
+        try:
+            text = NP.card_explain(ctx, cid, force=request.form.get("od_nowa") == "1")
+        except KeyError:
+            abort(404)
+        except Exception as e:
+            return jsonify({"ok": False, "blad": str(e)[:200]}), 500
+        return jsonify({"ok": True, "html": str(NP.md_html(text, titles()))})
 
     # ---------------------------------------------------------------- czat (obok hasła i ogólny)
     @app.route("/praca/czat", methods=["GET", "POST"])
