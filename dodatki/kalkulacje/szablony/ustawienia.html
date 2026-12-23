@@ -19,7 +19,8 @@ Bez hasła Sebastian otworzy okno i poczeka, aż zalogujesz się sam. Sprawdzeni
 <tr><td>Uszczerbek NW</td><td><input type="text" name="cel_tu" value="{{ st.cel_tu }}"></td></tr>
 <tr><td>Życie (przy kredycie: wysokość kredytu)</td><td><input type="text" name="cel_zycie" value="{{ st.cel_zycie }}"></td></tr>
 <tr><td>Leadenhall SquareLife — kod zawodu, gdy nie da się dobrać z nazwy</td><td><input type="text" name="lh_zawod_zycie" value="{{ st.lh_zawod_zycie }}" style="width:220px"></td></tr>
-<tr><td>Vie na Życie — pobyt w szpitalu, zł za dzień (0 = tylko gdy planer wpisze „szpital” w dodatkowych ryzykach)</td><td><input type="text" name="vienna_szpital" value="{{ st.vienna_szpital }}" style="width:70px"></td></tr></table></div>
+<tr><td>Vie na Życie — pobyt w szpitalu, zł za dzień (0 = tylko gdy planer wpisze „szpital” w dodatkowych ryzykach)</td><td><input type="text" name="vienna_szpital" value="{{ st.vienna_szpital }}" style="width:70px"></td></tr>
+<tr><td>Vie na Życie — uszczerbek (NNW) najwyżej × suma na życie (limit kalkulatora Vienny; 0 = bez przycinania)</td><td><input type="text" name="vienna_tu_mnoznik" value="{{ st.vienna_tu_mnoznik }}" style="width:70px"></td></tr></table></div>
 <div class="card"><h2>Poziomy sum liczone w portalach (% sumy z analizy)</h2><table>
 <tr><td style="width:34%">Choroby</td><td><input type="text" name="poziomy_pz" value="{{ st.poziomy_pz }}"></td></tr>
 <tr><td>Uszczerbek</td><td><input type="text" name="poziomy_tu" value="{{ st.poziomy_tu }}"></td></tr>

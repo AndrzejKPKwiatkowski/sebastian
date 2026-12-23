@@ -43,6 +43,8 @@ def kafelki():
          "url": (c.get("sebastian", "").rstrip("/") + "/kampanie") if c.get("sebastian") else "", "port": 8765},
         {"id": "kalkulacje", "nazwa": "Kalkulacje", "opis": "Składki z portali, 3 propozycje w budżecie, slajdy do prezentacji",
          "url": (c.get("sebastian", "").rstrip("/") + "/kalkulacje") if c.get("sebastian") else "", "port": 8765},
+        {"id": "plany", "nazwa": "Plany finansowe", "opis": "Karta analizy → plan: rezerwa, polisa, cele, KPP, oferty — prezentacja",
+         "url": (c.get("sebastian", "").rstrip("/") + "/plany") if c.get("sebastian") else "", "port": 8765},
         {"id": "gwaranci", "nazwa": "Gwaranci Feniks", "opis": "Spotkania gwaranckie zespołu",
          "url": c.get("gwaranci", ""), "port": 8791},
         {"id": "terminal", "nazwa": "Terminal", "opis": "Pełny zsh na tym Macu",
@@ -121,7 +123,7 @@ STRONA = r"""<!doctype html>
 </main>
 <script>
 const KAFELKI = __KAFELKI__;
-const ZNAKI = { rekrutacja:"R", sebastian:"S", kampanie:"K", kalkulacje:"%", gwaranci:"G", terminal:">_", aktualizacje:"⟳" };
+const ZNAKI = { rekrutacja:"R", sebastian:"S", kampanie:"K", kalkulacje:"%", plany:"P", gwaranci:"G", terminal:">_", aktualizacje:"⟳" };
 
 function render(stan) {
   const grid = document.getElementById("grid");

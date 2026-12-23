@@ -259,6 +259,23 @@ def _vienna_p(p, st, life, pz, tu):
             "riders": riders}
 
 
+def vienna_limit(grid, st):
+    """2.52: w Vienna Life suma uszczerbku (TUNW) najwyżej N × suma na życie (kalkulator Salsy; domyślnie 2×) —
+    nie obchodzimy limitu, tylko przycinamy uszczerbek i pomijamy powtórzone układy."""
+    try:
+        m = float(st.get("vienna_tu_mnoznik", 2) or 0)
+    except (TypeError, ValueError):
+        m = 2.0
+    out, seen = [], set()
+    for life, pz, tu in grid:
+        if m > 0 and tu and tu > life * m:
+            tu = int(life * m)
+        if (life, pz, tu) not in seen:
+            seen.add((life, pz, tu))
+            out.append((life, pz, tu))
+    return out
+
+
 def vienna(drv, st, people, log, only=None):
     drv.open("vienna")
     out = {}
@@ -266,7 +283,7 @@ def vienna(drv, st, people, log, only=None):
         if only is not None and i not in only:
             continue
         opts, pdfs = [], {}
-        grid = only[i] if only is not None else grid_for(p, st)
+        grid = vienna_limit(only[i] if only is not None else grid_for(p, st), st)
         for life, pz, tu in grid:
             res = drv.call("vcalc", _vienna_p(p, st, life, pz, tu), (R.slug(R.nazwa(p)) if only is not None else None))
             if not isinstance(res, dict) or res.get("err"):

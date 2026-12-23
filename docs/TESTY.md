@@ -15,6 +15,19 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.52.0 — Plany finansowe
+
+- `test_plany.Liczby.test_kpp_jak_w_salsie` — 800 zł/30 lat: 400/400, po opłatach IKE 196 + IKZE 196, dożycie 180 000 zł (jak w kalkulatorze Vienny z nagrania Andrzeja).
+- `test_kpp_ike_juz_jest_i_limity` — plan Wolińskich (700 zł, 20 lat → 88 200 zł), tylko IKZE gdy IKE jest, limit IKZE, subkonto, udział w zysku z oferty.
+- `test_rezerwa_i_cele` — rezerwa 6×, miesiące do celu, oszczędzać vs inwestować, PPK liczone do emerytury.
+- `test_plany.Karta.*` — pola karty z Kreatora (bez modelu), zakresy sum („277k – 462k” → górna), uwagi, karta bez pól → lokalny model.
+- `test_plany.Oferty.*` — import Lion & Brick (pominięte sprzedane, rezerwacje i przypisane plannerom, bez JB), oferty ręczne, dopasowanie do kapitału/kredytu.
+- `test_plany.Prezentacja.*` — cały plan w PPTX (list, rezerwa, KPP, kąsek po teście, oferty, licencja planera, zastrzeżenia); bez testu — bez kąska.
+- `test_plany.OfertaVienny.test_pdf_z_salsy` — PDF oferty → składka, okres, dożycie, udział w zysku; strony jako obrazy.
+- `test_plany.Panel.*` — adept widzi tylko swoje plany, bez katalogu ofert; CSRF; formularz → prezentacja → pobranie; karta w tle; import katalogu.
+- `test_plany.ViennaLimit` — uszczerbek Vienny przycinany do 2× życie, bez dubli.
+- `test_gwaranci.Plany252.*` — kafelek „Plany finansowe” w centrum adepta, 403 bez uprawnienia, przełącznik w Administracji.
+
 ## 2.51.0 — Fiszki: odstęp po „Jeszcze nie” i wyjaśnienia
 
 - `test_nowa_praca.Fiszki.test_nie_wiem_wraca_po_kilku_innych` — fiszka „Jeszcze nie” znika na 5 odpowiedzi, potem wraca na początek kolejki.

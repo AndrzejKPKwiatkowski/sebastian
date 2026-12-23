@@ -1,0 +1,18 @@
+{% include "_gora.html" %}
+<h1>Plany finansowe</h1>
+<p class="mut">Wgraj kartę „Analiza finansowa” (PDF) — Sebastian wyciągnie dane i wnioski lokalnym modelem (nic nie wychodzi z Maca), Ty sprawdzasz, zaznaczasz opcje i generujesz prezentację planu.</p>
+<div class="card hl"><h2>Nowy plan</h2>
+<form method="post" action="{{ prefix }}/nowy" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="row"><label>Karta analizy (PDF) <input type="file" name="karta" accept="application/pdf"></label>
+<input type="text" name="klient" placeholder="Imiona klientów, np. Katarzyna i Wojciech" style="min-width:280px">
+<button class="main">Utwórz plan</button></div>
+<p class="small mut">Bez karty — pusty formularz do wypełnienia ręcznie.</p></form></div>
+<div class="card"><h2>Plany</h2>
+{% if rows %}<table><tr><th>#</th><th>Klient</th><th>Status</th>{% if not owner_view %}<th>Kto</th>{% endif %}<th>Zmieniono</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td><a href="{{ prefix }}/{{ r.id }}">{{ r.klient or "(bez nazwy)" }}</a></td>
+<td><span class="tag {{ 'ok' if r.status == 'plan' else ('bad' if r.status == 'blad' else '') }}">{{ STATUS.get(r.status, r.status) }}</span></td>
+<td class="small mut">{{ r.wlasciciel_nazwa or "Andrzej" }}</td><td class="small mut">{{ r.zmieniono[:16].replace("T", " ") }}</td>
+<td>{% if r.plik %}<a href="{{ prefix }}/{{ r.id }}/pobierz">PPTX</a>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="mut">Jeszcze nie ma planów.</p>{% endif %}</div>
+</div></body></html>

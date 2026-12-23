@@ -481,6 +481,10 @@ def make_app():
         import dodatki_host
         dodatki_host.register_web(app,'kalkulacje',prefix='/kalkulacje',back=('/','← Panel Sebastiana'))
     except Exception as e: print(f'Kalkulacje: zakładka niedostępna ({type(e).__name__}: {e})')
+    try:                                             # 2.52: „Plany finansowe” — karta analizy → prezentacja planu
+        import dodatki_host
+        dodatki_host.register_web(app,'plany',prefix='/plany',back=('/','← Panel Sebastiana'))
+    except Exception as e: print(f'Plany: zakładka niedostępna ({type(e).__name__}: {e})')
     return app
 
 def schedule(install):

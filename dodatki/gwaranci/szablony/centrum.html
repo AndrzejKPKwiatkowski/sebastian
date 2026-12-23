@@ -6,9 +6,12 @@
   <a class="card" href="/rezerwuj" style="text-decoration:none;color:inherit;display:block">
     <div style="font-size:30px">🤝</div><h2 style="margin:8px 0 4px">Gwaranci</h2>
     <p class="muted" style="margin:0">Rezerwacja spotkań gwaranckich, Twoje spotkania{% if is_g %} i panel gwaranta{% endif %}.</p></a>
-  <a class="card" href="/kalkulator" style="text-decoration:none;color:inherit;display:block">
+  {% if is_calc %}<a class="card" href="/kalkulator" style="text-decoration:none;color:inherit;display:block">
     <div style="font-size:30px">🧮</div><h2 style="margin:8px 0 4px">Kalkulator ubezpieczeń</h2>
-    <p class="muted" style="margin:0">Sumy z analizy klienta → Sebastian liczy w Warcie, Vienna, Simplea i Leadenhallu, układa 3 warianty i robi slajdy.</p></a>
+    <p class="muted" style="margin:0">Sumy z analizy klienta → Sebastian liczy w Warcie, Vienna, Simplea i Leadenhallu, układa 3 warianty i robi slajdy.</p></a>{% endif %}
+  {% if is_plan %}<a class="card" href="/plany" style="text-decoration:none;color:inherit;display:block">
+    <div style="font-size:30px">📈</div><h2 style="margin:8px 0 4px">Plany finansowe</h2>
+    <p class="muted" style="margin:0">Karta analizy klienta → Sebastian wyciąga dane, liczy rezerwę, cele i KPP i składa prezentację planu.</p></a>{% endif %}
 </div>
-<p class="small muted" style="margin-top:14px">W Kalkulatorze widzisz tylko swoje kalkulacje. Gdy kalkulacja będzie gotowa, dostaniesz maila. Kalkulacje usuwamy automatycznie po 90 dniach.</p>
+<p class="small muted" style="margin-top:14px">Widzisz tylko swoje plany i kalkulacje. W Kalkulatorze widzisz tylko swoje kalkulacje. Gdy kalkulacja będzie gotowa, dostaniesz maila. Kalkulacje usuwamy automatycznie po 90 dniach.</p>
 {% endblock %}

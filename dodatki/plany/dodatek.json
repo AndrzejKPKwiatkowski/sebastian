@@ -1,0 +1,43 @@
+{
+  "id": "plany",
+  "nazwa": "Plany finansowe",
+  "wersja": "1.0.0",
+  "rdzen": "2.52",
+  "opis": "Plan finansowy z karty analizy: PDF karty → lokalny model wyciąga dane i wnioski → planer poprawia i zaznacza opcje (test adekwatności, kapitał na start, kredyt, IKE/IKZE) → gotowa prezentacja PPTX w układzie planów inPartners (do importu w Google Prezentacjach): list na początek, rezerwa, polisa z Kalkulatora, oszczędności, cele, Vienna Kapitalna Przyszłość Pro, kąsek i OKI po teście, inwestycje jednorazowe z ofert. Dla Andrzeja i — z uprawnieniem „plany” — dla adeptów w panelu Gwarantów (każdy widzi tylko swoje plany). Dane klienta zostają na Macu.",
+  "domyslnie_wlaczony": true,
+  "tik_co_sekund": 15,
+  "uprawnienia": [
+    "model"
+  ],
+  "pomoc": [],
+  "polecenia": [
+    {
+      "nazwa": "status",
+      "opis": "Ostatnie plany i oferty w katalogu."
+    }
+  ],
+  "ustawienia": {
+    "planer": "Andrzej Kwiatkowski",
+    "planer_licencja": "PL.25.EFC.00188/PL.24.EFG.01821",
+    "planer_telefon": "+48 661 285 780",
+    "planer_email": "andrzej.kwiatkowski@inpartners.pl",
+    "rezerwa_krotnosc": 6,
+    "kpp_lata": 20,
+    "kpp_podzial_podstawowa_proc": 50,
+    "kpp_zysk_szacunek_proc_rocznie": 1.6,
+    "emerytura_renta_mies": 10000,
+    "emerytura_kwota": 3000000,
+    "emerytura_miesiecy": 192,
+    "stopa_krotki": 2,
+    "stopa_sredni": 3,
+    "stopa_dlugi": 6,
+    "ike_limit": "28 260 zł",
+    "ikze_limit": "11 304 zł (samozatrudnieni 16 956 zł)",
+    "oki_od": "2027",
+    "kpp_oplata_obslugowa": 7,
+    "kpp_oplata_ryzyko": 1,
+    "ike_limit_kwota": 28260,
+    "ikze_limit_kwota": 11304,
+    "kpp_scenariusze": "2,5,8"
+  }
+}
