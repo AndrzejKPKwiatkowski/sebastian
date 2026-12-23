@@ -8,8 +8,15 @@ Gdy skończy, sam złoży plan z KPP i wycinkami. Zwykle 5–15 minut; strona od
 {% if kstatus and kstatus.log %}<pre>{{ kstatus.log|join("\n") }}</pre>{% endif %}</div>
 {% elif busy %}<div class="card"><p>⏳ Czytam kartę analizy lokalnym modelem — to trwa zwykle 1–3 minuty. Strona odświeża się sama.</p></div>
 {% else %}
-{% if row.plik %}<div class="card hl"><div class="row"><b>Prezentacja gotowa.</b><a href="{{ prefix }}/{{ row.id }}/pobierz"><button class="main" type="button">⬇ Pobierz PPTX</button></a>
-<span class="small mut">Google Prezentacje → Plik → Importuj slajdy (albo wrzuć na Dysk i otwórz).</span></div></div>{% endif %}
+{% if row.plik %}<div class="card hl"><div class="row"><b>Plan gotowy — możesz prezentować.</b><a href="{{ prefix }}/{{ row.id }}/pobierz"><button class="main" type="button">⬇ Pobierz PPTX</button></a>
+<span class="small mut">Google Prezentacje → Plik → Importuj slajdy (albo wrzuć na Dysk i otwórz).</span></div>
+{% set mi = dane.maile or {} %}{% if mi.maile %}<p><b>Po prezentacji wyślij klientowi dokładnie te dwa maile</b> (otwórz plik — otworzy się gotowa wiadomość w Poczcie, sprawdź i kliknij Wyślij):</p>
+<div class="row"><a href="{{ prefix }}/{{ row.id }}/mail/1"><button type="button">✉️ Mail 1 — plan finansowy</button></a>
+<a href="{{ prefix }}/{{ row.id }}/mail/2"><button type="button">✉️ Mail 2 — kalkulacje i dokumenty</button></a></div>
+{% if mi.zipy %}<p class="small mut">W mailu 2: {% for n, k in mi.zipy.items() %}{{ n }} ({{ k }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+{% if mi.bez_adresu %}<p class="err small">Brak e-maila klienta — wpisz go niżej i wygeneruj plan jeszcze raz (albo wpisz adresata w Poczcie).</p>{% endif %}
+{% if mi.braki %}<p class="err small">W bibliotece brakuje OWU: {{ mi.braki|join(", ") }}{% if admin %} — <a href="{{ prefix }}/dokumenty">uzupełnij</a>{% endif %}.</p>{% endif %}
+{% elif mi.blad %}<p class="err small">Nie przygotowałem maili: {{ mi.blad }}</p>{% endif %}</div>{% endif %}
 {% if pol_busy %}<p class="info">⏳ Sebastian czyta polisy do audytu (zostało: {{ pol_busy }}). <a href="{{ prefix }}/{{ row.id }}">Odśwież</a> za chwilę — wpisane zmiany najpierw zapisz.</p>{% endif %}
 <form method="post" action="{{ prefix }}/{{ row.id }}/zapisz"><input type="hidden" name="csrf" value="{{ csrf }}">
 <div class="card"><h2>Planer (tytuł, kontakt, stopki)</h2>
@@ -20,6 +27,7 @@ Gdy skończy, sam złoży plan z KPP i wycinkami. Zwykle 5–15 minut; strona od
 <label class="ck"><input type="checkbox" name="pl_effp" value="1" {{ 'checked' if pl.effp }}> planer ma certyfikat EFFP (logo na stronie tytułowej)</label></div>
 <div class="card"><h2>Budżet i rezerwa</h2>
 <div class="three"><label>Klienci (do tytułu)<input type="text" name="klient" value="{{ dane.klient }}"></label>
+<label>E-mail klienta (do maili po planie)<input type="text" name="email_klienta" value="{{ dane.email_klienta or '' }}"></label>
 <label>Dochody / mies.<input type="text" name="dochod" value="{{ dane.dochod }}"></label>
 <label>Wydatki / mies.<input type="text" name="wydatki" value="{{ dane.wydatki }}"></label>
 <label>Saldo / mies.<input type="text" name="saldo" value="{{ dane.saldo }}"></label>

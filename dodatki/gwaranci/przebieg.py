@@ -274,11 +274,38 @@ def calc_notify(ctx, c, kalk):
     return sent
 
 
-def periodic(ctx, c, when=None, refresh=True, mail=True, kalk=None):
+def plan_notify(ctx, c, plany):
+    """2.55: gotowe plany finansowe adeptów — mail „możesz prezentować, po spotkaniu wyślij dokładnie te dwa maile”."""
+    if not plany:
+        return 0
+    pmod, pctx = plany
+    sent = 0
+    url = base_url(ctx, c)
+    for pid, klient, owner, info in pmod.pending_notices(pctx):
+        p = R.person(c, owner)
+        if p and p.get("email"):
+            first = (p["imie_nazwisko"].split() or [""])[0]
+            text = pmod.notify_text(klient, info, f"{url}/plany/{pid}")
+            rows_ = [("Klient", klient)] + ([("Uwaga", "brak e-maila klienta — wpisz go w mailach przed wysłaniem")] if info.get("bez_adresu") else []) \
+                + ([("Brakuje OWU", ", ".join(info["braki"]))] if info.get("braki") else [])
+            with contextlib.suppress(Exception):
+                R.send_or_queue(ctx, c, p["email"], f"Plan gotowy: {klient}", f"Cześć {first}!\n\n{text}\n",
+                                html=R.html_mail("Twój plan jest gotowy 📊", f"Cześć {first}! Plan „{klient}” jest stworzony — możesz prezentować. "
+                                                 "Po prezentacji pamiętaj, żeby wysłać klientowi dokładnie te dwa maile, które czekają przy planie: "
+                                                 "1) plan finansowy z podziękowaniem za rozmowę, 2) kalkulacje i dokumenty (OWU i pozostałe wymagane).",
+                                                 rows_, [("Otwórz plan", f"{url}/plany/{pid}")]))
+                sent += 1
+        pmod.mark_notified(pctx, pid)
+    return sent
+
+
+def periodic(ctx, c, when=None, refresh=True, mail=True, kalk=None, plany=None):
     """Praca w tle: świeża zajętość gwarantów, odpowiedzi Tak/Nie z Gmaila, przypomnienia, wygasanie."""
     when = when or R.now(ctx)
     with contextlib.suppress(Exception):
         calc_notify(ctx, c, kalk)
+    with contextlib.suppress(Exception):
+        plan_notify(ctx, c, plany)
     with contextlib.suppress(Exception):
         notify_unlocked(ctx, c)
     st = ctx.settings()

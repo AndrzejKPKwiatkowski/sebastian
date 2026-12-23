@@ -41,6 +41,68 @@ def _render(pdf, page, dpi=DPI):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# 2.55: wycinek tylko z tabelą zakresu — początek i koniec szukane w tekście PDF (gdy znalezione, mają pierwszeństwo przed stałym układem)
+KOTWICE = {
+    "vienna": {"start": ["Zakres ubezpieczenia"], "koniec": ["Łączna miesięczna składka", "Łączna składka"], "koniec_wlacznie": False},
+    "simplea": {"start": ["Zakres ubezpieczenia"], "koniec": ["Całkowita składka miesięczna", "Całkowita składka"], "koniec_wlacznie": True},
+}
+
+
+def _find(pdf, words, pages=(1, 2)):
+    """(strona, y_góra_pt, y_dół_pt) pierwszego wystąpienia któregoś z tekstów (w punktach PDF)."""
+    with contextlib.suppress(Exception):
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            import fitz
+        doc = fitz.open(str(pdf))
+        try:
+            for page in pages:
+                if page - 1 >= doc.page_count:
+                    break
+                for w in words:
+                    hits = doc[page - 1].search_for(w)
+                    if hits:
+                        r = min(hits, key=lambda r: r.y0)
+                        return page, r.y0, r.y1, doc[page - 1].rect.height
+        finally:
+            doc.close()
+    return None
+
+
+def anchored(portal, pdf):
+    """Części wycinka od nagłówka tabeli zakresu do jej końca. None — gdy nie znalazłem kotwic (wtedy stały układ)."""
+    k = KOTWICE.get(portal)
+    if not k:
+        return None
+    a = _find(pdf, k["start"])
+    if not a:
+        return None
+    b = _find(pdf, k["koniec"], pages=tuple(range(a[0], a[0] + 2)))
+    p1, top, _, ph = a
+    pt = 110.0 / 72.0                                               # punkty PDF → jednostki 1/110 cala
+    y0 = max(0, (top - 6) * pt)
+    if not b:
+        return None
+    p2, btop, bbot, _ = b
+    yend = ((bbot + 4) if k["koniec_wlacznie"] else (btop - 4)) * pt
+    if p2 == p1:
+        return [(p1, 0, y0, 10000, yend)]
+    # tabela przechodzi na następną stronę: do dołu treści strony 1 (bez stopki) i od góry treści strony 2
+    return [(p1, 0, y0, 10000, ph * pt * 0.86), (p2, 0, 70, 10000, yend)]
+
+
+def trim(im, pad=12, thr=245):
+    """Obcięcie białych marginesów (zostawia mały odstęp)."""
+    from PIL import ImageOps
+    g = ImageOps.invert(im.convert("L").point(lambda v: 255 if v > thr else v))
+    box = g.getbbox()
+    if not box:
+        return im
+    x0, y0, x1, y1 = box
+    return im.crop((max(0, x0 - pad), max(0, y0 - pad), min(im.width, x1 + pad), min(im.height, y1 + pad)))
+
+
 def crop(portal, pdf, out, warta_dol=895):
     """Wycinek z PDF-u portalu → PNG. Zwraca ścieżkę albo None (gdy układ nieznany / strona nie istnieje)."""
     from PIL import Image
@@ -49,7 +111,9 @@ def crop(portal, pdf, out, warta_dol=895):
         return None
     s = DPI / 110.0
     parts, cache = [], {}
-    for page, x0, y0, x1, y1 in spec["czesci"]:
+    kotwice = anchored(portal, pdf)
+    czesci = kotwice or spec["czesci"]
+    for page, x0, y0, x1, y1 in czesci:
         if portal == "warta":
             y1 = warta_dol
         if page not in cache:
@@ -59,7 +123,7 @@ def crop(portal, pdf, out, warta_dol=895):
             continue
         box = (int(x0 * s), int(y0 * s), min(int(x1 * s), im.width), min(int(y1 * s), im.height))
         if box[2] > box[0] and box[3] > box[1]:
-            parts.append(im.crop(box))
+            parts.append(trim(im.crop(box)) if kotwice else im.crop(box))
     if not parts:
         return None
     if spec["laczenie"] == "poziomo":

@@ -267,3 +267,26 @@ def add_image(slide, png, x, y, w, h, border=None):
         pic.line.color.rgb = RGBColor.from_string(border)
         pic.line.width = Pt(0.75)
     return pic
+
+
+def place_grid(slide, pngs, x0, y0, w, h, border=None, gap=None):
+    """Obrazy w obszarze tak, żeby były jak największe: sprawdza układy 1–3 kolumn i wybiera ten z największą skalą."""
+    from PIL import Image
+    from pptx.util import Inches
+    if not pngs:
+        return
+    gap = gap or Inches(0.08)
+    sizes = []
+    for p in pngs:
+        with Image.open(p) as im:
+            sizes.append(im.size)
+    best = None
+    for cols in range(1, min(3, len(pngs)) + 1):
+        rows = (len(pngs) + cols - 1) // cols
+        cw, ch = (w - gap * (cols - 1)) / cols, (h - gap * (rows - 1)) / rows
+        scale = min(min(cw / iw, ch / ih) for iw, ih in sizes)
+        if best is None or scale > best[0]:
+            best = (scale, cols, rows, cw, ch)
+    _, cols, rows, cw, ch = best
+    for k, png in enumerate(pngs):
+        add_image(slide, png, int(x0 + (k % cols) * (cw + gap)), int(y0 + (k // cols) * (ch + gap)), int(cw), int(ch), border)

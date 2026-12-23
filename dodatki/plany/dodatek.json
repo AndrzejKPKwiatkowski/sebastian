@@ -1,19 +1,24 @@
 {
   "id": "plany",
   "nazwa": "Plany finansowe",
-  "wersja": "1.2.0",
-  "rdzen": "2.54",
-  "opis": "Plan finansowy z karty analizy: PDF karty → lokalny model wyciąga dane i wnioski → planer poprawia i zaznacza opcje (test adekwatności, kapitał na start, kredyt, IKE/IKZE) → gotowa prezentacja PPTX na wzorze planu inPartners (plan „Katarzyna i Wojciech” bez danych klienta; do importu w Google Prezentacjach): list na początek, audyt posiadanych polis (lokalny model), rezerwa, polisa z Kalkulatora, oszczędności, cele, Vienna Kapitalna Przyszłość Pro, kąsek i OKI po teście, inwestycje jednorazowe z ofert. Dla Andrzeja i — z uprawnieniem „plany” — dla adeptów w panelu Gwarantów (każdy widzi tylko swoje plany). Dane klienta zostają na Macu.",
+  "wersja": "1.3.0",
+  "rdzen": "2.55",
+  "opis": "Plan finansowy z karty analizy: PDF karty → lokalny model wyciąga dane i wnioski → planer poprawia i zaznacza opcje (test adekwatności, kapitał na start, kredyt, IKE/IKZE) → gotowa prezentacja PPTX na wzorze planu inPartners (plan „Katarzyna i Wojciech” bez danych klienta; do importu w Google Prezentacjach): list na początek, audyt posiadanych polis (lokalny model), rezerwa, polisa z Kalkulatora, oszczędności, cele, Vienna Kapitalna Przyszłość Pro, kąsek i OKI po teście, inwestycje jednorazowe z ofert. Dla Andrzeja i — z uprawnieniem „plany” — dla adeptów w panelu Gwarantów (każdy widzi tylko swoje plany). Po wygenerowaniu planu: dwa gotowe maile .eml do klienta (plan + ZIP-y: kalkulacje, OWU, pozostałe dokumenty) i powiadomienie planera; OWU pobierane ze stron towarzystw raz w tygodniu. Dane klienta zostają na Macu.",
   "domyslnie_wlaczony": true,
   "tik_co_sekund": 15,
   "uprawnienia": [
-    "model"
+    "model",
+    "whatsapp.wysylanie"
   ],
   "pomoc": [],
   "polecenia": [
     {
       "nazwa": "status",
       "opis": "Ostatnie plany i oferty w katalogu."
+    },
+    {
+      "nazwa": "pobierz-owu",
+      "opis": "Najświeższe OWU i dokumenty wymagane prawem ze stron towarzystw → biblioteka maili do klienta (opcjonalnie: produkt, np. vienna_kpp)."
     }
   ],
   "ustawienia": {

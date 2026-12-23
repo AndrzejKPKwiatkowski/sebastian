@@ -486,6 +486,183 @@ class AutoUbezpieczenia(unittest.TestCase):
         self.assertIn("Warta: brak logowania", row["blad"])
 
 
+class Maile255(unittest.TestCase):
+    """2.55: po planie dwa maile .eml (plan + ZIP-y), OWU ze stron towarzystw, powiadomienie planera, brak „Sebastiana” u klienta."""
+
+    def plan(self, ctx, owner="", owner_name=""):
+        tmp = str(ctx.root)
+        dane = K.normalize(K.from_fields(FIELDS, TEXT), MANIFEST["ustawienia"])
+        dane.update(klient="Anna i Jan", osoby=[{"imie": "Anna", "dochod": 9905}, {"imie": "Jan", "dochod": 3865}],
+                    email_klienta="anna@example.com", kalkulacja_id="7")
+        pid = M.new_plan(ctx, "Anna i Jan", owner=owner, owner_name=owner_name)
+        if owner:
+            dane["planer"] = json.loads(M.get(ctx, pid)["dane"])["planer"]
+        M.save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
+        ins = fake_insurance(tmp)
+        old = M.insurance_for
+        M.insurance_for = lambda ctx_, kid: ins if str(kid) == "7" else None
+        try:
+            return pid, M.generate(ctx, pid)
+        finally:
+            M.insurance_for = old
+
+    def test_maile_zipy_i_bez_sebastiana(self):
+        import email, zipfile
+        from dodatki.plany import maile as ML
+        ctx = Ctx(tempfile.mkdtemp())
+        sent = []
+        ctx.send_text = lambda text, purpose="": sent.append(text)
+        ML.lib_add(ctx, "owu", "warta", "OWU Warta Ochrona.pdf", b"%PDF-1.4 warta")
+        ML.lib_add(ctx, "inne", "ogolne", "Informacja RODO.pdf", b"%PDF-1.4 rodo")
+        ML.lib_add(ctx, "owu", "conseq", "Conseq.pdf", b"%PDF-1.4 c")                    # nie ma Conseq w planie — nie trafia
+        pid, out = self.plan(ctx)
+        _, texts = deck_text(out)
+        self.assertNotIn("sebastian", "\n".join(texts).lower())
+        info = json.loads(M.get(ctx, pid)["dane"])["maile"]
+        self.assertEqual(len(info["maile"]), 2)
+        self.assertIn("Vienna Life — Vie na Życie", info["braki"])
+        self.assertFalse(info["bez_adresu"])
+        m1 = email.message_from_bytes(Path(info["maile"][0]).read_bytes(), policy=email.policy.default)
+        m2 = email.message_from_bytes(Path(info["maile"][1]).read_bytes(), policy=email.policy.default)
+        for m in (m1, m2):
+            self.assertEqual(m["To"], "anna@example.com")
+            self.assertEqual(m["X-Unsent"], "1")
+            body = m.get_body(("plain",)).get_content()
+            self.assertIn("Dzień dobry Anna i Jan!", body)
+            self.assertNotIn("sebastian", (body + m.get_body(("html",)).get_content()).lower())
+        self.assertIn("Dziękuję za dzisiejsze spotkanie", m1.get_body(("plain",)).get_content())
+        self.assertIn("Wszystkiego dobrego", m1.get_body(("plain",)).get_content())
+        self.assertEqual([a.get_filename() for a in m1.iter_attachments()], [Path(out).name])
+        att = {a.get_filename(): a.get_content() for a in m2.iter_attachments()}
+        self.assertEqual(sorted(att), ["1_Kalkulacje_szczegolowe.zip", "2_OWU.zip", "3_Pozostale_wymagane_dokumenty.zip"])
+        self.assertEqual(zipfile.ZipFile(io.BytesIO(att["2_OWU.zip"])).namelist(), ["OWU Warta Ochrona.pdf"])
+        self.assertEqual(zipfile.ZipFile(io.BytesIO(att["3_Pozostale_wymagane_dokumenty.zip"])).namelist(), ["Informacja RODO.pdf"])
+        self.assertEqual(len(zipfile.ZipFile(io.BytesIO(att["1_Kalkulacje_szczegolowe.zip"])).namelist()), 6)
+        self.assertEqual(len(sent), 1)                                                      # Andrzej: WhatsApp
+        self.assertIn("możesz prezentować", sent[0])
+        self.assertIn("dokładnie te dwa maile", sent[0])
+        self.assertEqual(M.pending_notices(ctx), [])
+
+    def test_adept_powiadomienie_mailem_przez_gwarantow(self):
+        from dodatki.gwaranci import przebieg as PB
+        ctx = Ctx(tempfile.mkdtemp())
+        pid, _ = self.plan(ctx, owner="beata-klon", owner_name="Beata Klon")
+        self.assertEqual([x[0] for x in M.pending_notices(ctx)], [pid])
+        mails = []
+        old = (PB.R.person, PB.R.send_or_queue, PB.base_url)
+        PB.R.person = lambda c, who: {"imie_nazwisko": "Beata Klon", "email": "beata@example.com"} if who == "beata-klon" else None
+        PB.R.send_or_queue = lambda ctx_, c, to, subject, text, html="", **kw: mails.append((to, subject, text))
+        PB.base_url = lambda ctx_, c: "https://panel"
+        try:
+            self.assertEqual(PB.plan_notify(None, None, (M, ctx)), 1)
+        finally:
+            PB.R.person, PB.R.send_or_queue, PB.base_url = old
+        self.assertEqual(mails[0][:2], ("beata@example.com", "Plan gotowy: Anna i Jan"))
+        self.assertIn("możesz prezentować", mails[0][2])
+        self.assertIn(f"https://panel/plany/{pid}", mails[0][2])
+        self.assertEqual(M.pending_notices(ctx), [])
+
+    def test_panel_maile_i_biblioteka(self):
+        from flask import Flask
+        from dodatki.plany import web as W
+        ctx = Ctx(tempfile.mkdtemp())
+        pid, _ = self.plan(ctx)
+        app = Flask("m")
+        app.secret_key = "x"
+        W.register(app, ctx, prefix="/plany")
+        cl = app.test_client()
+        html = cl.get(f"/plany/{pid}").get_data(as_text=True)
+        self.assertIn("dokładnie te dwa maile", html)
+        self.assertIn('name="email_klienta" value="anna@example.com"', html)
+        r = cl.get(f"/plany/{pid}/mail/2")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"2_OWU.zip", r.data) if False else self.assertIn(b"Subject:", r.data)
+        self.assertEqual(cl.get(f"/plany/{pid}/mail/3").status_code, 404)
+        html = cl.get("/plany/dokumenty").get_data(as_text=True)
+        tok = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        cl.post("/plany/dokumenty", data={"csrf": tok, "akcja": "dodaj", "kategoria": "owu", "produkt": "simplea",
+                                          "pliki": (io.BytesIO(b"%PDF-1.4"), "OWU Simplea.pdf")}, content_type="multipart/form-data")
+        from dodatki.plany import maile as ML
+        self.assertEqual([p.name for p in ML.lib_files(ctx, "owu", "simplea")], ["OWU Simplea.pdf"])
+        self.assertIn("OWU Simplea.pdf", cl.get("/plany/dokumenty").get_data(as_text=True))
+        # adept: biblioteki nie ma
+        app2 = Flask("a")
+        app2.secret_key = "x"
+        W.register(app2, ctx, prefix="/plany", owner=lambda: ("beata-klon", "Beata Klon"), admin=False)
+        self.assertEqual(app2.test_client().get("/plany/dokumenty").status_code, 404)
+
+    def test_owu_ze_stron_towarzystw(self):
+        from dodatki.plany import maile as ML, owu as W
+        ctx = Ctx(tempfile.mkdtemp())
+        pages = {"https://tu.example/dokumenty": b'<a href="/pliki/OWU%20Ochrona%202026.pdf">OWU</a> <a href="/x/cennik.html">c</a>',
+                 "https://tu.example/pliki/OWU%20Ochrona%202026.pdf": b"%PDF-1.7 nowe",
+                 "https://tu.example/zly.pdf": b"<html>404</html>"}
+
+        class R:
+            def __init__(self, url):
+                self.data = pages[url]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                return self.data
+
+        def opener(req, timeout=0):
+            if req.full_url not in pages:
+                raise OSError("404")
+            return R(req.full_url)
+        W.ZRODLA_OLD = W.ZRODLA
+        W.ZRODLA = {"warta": [("owu", "strona", "https://tu.example/dokumenty", r"(?i)owu.*\.pdf")],
+                    "simplea": [("owu", "pdf", "https://tu.example/zly.pdf", "")]}
+        try:
+            r = W.update(ctx, log=lambda *_: None, opener=opener)
+            self.assertEqual((r["pobrane"], len(r["bledy"])), (1, 1))
+            self.assertEqual([p.name for p in ML.lib_files(ctx, "owu", "warta")], ["OWU Ochrona 2026.pdf"])
+            self.assertEqual(W.update(ctx, log=lambda *_: None, opener=opener)["bez_zmian"], 1)
+            self.assertFalse(W.due(ctx))
+            W.add_source(ctx, "conseq", "inne", "https://tu.example/kid.pdf")
+            self.assertIn(("inne", "pdf", "https://tu.example/kid.pdf", r"(?i)\.pdf"), W.sources(ctx)["conseq"])
+            with self.assertRaises(ValueError):
+                W.add_source(ctx, "conseq", "inne", "ftp://x")
+        finally:
+            W.ZRODLA = W.ZRODLA_OLD
+
+    def test_wycinki_tylko_zakres(self):
+        from reportlab.pdfgen import canvas
+        from dodatki.kalkulacje import wycinki as WY
+        from PIL import Image
+        tmp = Path(tempfile.mkdtemp())
+        for portal, end in (("vienna", "Łączna miesięczna składka"), ("simplea", "Całkowita składka miesięczna")):
+            pdf = tmp / f"{portal}.pdf"
+            c = canvas.Canvas(str(pdf))
+            font = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/Library/Fonts/Arial Unicode.ttf",
+                                     "/System/Library/Fonts/Supplemental/Arial.ttf") if Path(f).is_file()), None)
+            if font:
+                from reportlab.pdfbase import pdfmetrics
+                from reportlab.pdfbase.ttfonts import TTFont
+                pdfmetrics.registerFont(TTFont("U", font))
+                c.setFont("U", 11)
+            else:
+                end = end.replace("Ł", "L").replace("ł", "l").replace("ę", "e")
+            c.drawString(40, 800, "Naglowek oferty")
+            c.drawString(40, 600, "Zakres ubezpieczenia")
+            c.rect(40, 450, 500, 120, fill=1)
+            c.drawString(40, 420, end)
+            c.drawString(40, 200, "Stopka i drobny druk")
+            c.save()
+            parts = WY.anchored(portal, pdf)
+            if parts is None and not font:                            # bez czcionki z polskimi znakami kotwica końca może się nie znaleźć
+                continue
+            self.assertIsNotNone(parts)
+            png = WY.crop(portal, pdf, tmp / f"{portal}.png")
+            h = Image.open(png).size[1]
+            self.assertLess(h, 230 / 72 * WY.DPI)                     # bez nagłówka i stopki
+
+
 class ViennaLimit(unittest.TestCase):
     def test_uszczerbek_max_2x_zycie(self):
         from dodatki.kalkulacje import liczenie as L

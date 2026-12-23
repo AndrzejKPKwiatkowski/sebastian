@@ -33,5 +33,5 @@ nav.k a.on{background:var(--acc);color:#fff}.badge{background:var(--bad);color:#
 textarea.s{min-height:70px}label.ck{display:flex;gap:8px;align-items:center;margin:6px 0}.of{max-height:260px;overflow:auto}</style></head><body><div class="in">
 <a href="{{ back[0] }}" class="small">{{ back[1] }}</a>
 <nav class="k"><a href="{{ prefix }}" class="{{ 'on' if tab in ('lista','plan') }}">Plany finansowe</a>
-{% if admin %}<a href="{{ prefix }}/oferty" class="{{ 'on' if tab == 'oferty' }}">Katalog ofert</a>{% endif %}</nav>
+{% if admin %}<a href="{{ prefix }}/oferty" class="{{ 'on' if tab == 'oferty' }}">Katalog ofert</a><a href="{{ prefix }}/dokumenty" class="{{ 'on' if tab == 'dokumenty' }}">Dokumenty do maili</a>{% endif %}</nav>
 {% if info %}<p class="info">{{ info }}</p>{% endif %}

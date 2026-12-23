@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.55.0 — Maile po planie, OWU ze stron towarzystw
+
+`test_plany.Maile255` (5 testów): dwa maile .eml (adresat, X-Unsent, powitanie dla dwojga, plan w załączniku, ZIP-y z kalkulacjami / OWU / pozostałymi tylko dla produktów z planu, lista braków OWU); w prezentacji i mailach nie ma słowa „Sebastian”; WhatsApp do Andrzeja; mail do adepta przez `gwaranci.przebieg.plan_notify`; pobieranie OWU ze strony towarzystwa (link z HTML, odrzucenie nie-PDF, „bez zmian” przy tym samym pliku, własne źródła); panel: pobieranie maili, biblioteka dokumentów (adept nie ma dostępu); wycinki Vienny/Simplei tylko z tabelą zakresu.
+
 ## 2.54.0 — Stwórz plan: ubezpieczenia i KPP same
 
 - `test_plany.AutoUbezpieczenia.test_formularz_z_karty_i_auto_plan` — formularz ubezpieczeń wypełniony z karty (osoby, górne sumy, budżet), „Stwórz plan” zleca kalkulację (właściciel adept, budżet, portale, osoby), plan czeka, po zakończeniu kalkulacji sam powstaje z wariantami Warty/Vienny i KPP.
