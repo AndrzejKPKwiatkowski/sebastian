@@ -414,6 +414,78 @@ class Panel(unittest.TestCase):
         self.assertIn("Kopydło 28 Wisła — lokal 1", self.adm.get("/plany/oferty").get_data(as_text=True))
 
 
+class AutoUbezpieczenia(unittest.TestCase):
+    """2.54: „Stwórz plan” zleca kalkulację w Kalkulatorze ubezpieczeń i składa plan sam, gdy portale skończą."""
+
+    def setUp(self):
+        import test_kalkulacje as TK
+        self.kmod = importlib.import_module("dodatki.kalkulacje")
+        self.kctx = TK.FakeCtx(tempfile.mkdtemp())
+        M.KALK["x"] = (self.kmod, self.kctx)
+        self.ctx = Ctx(tempfile.mkdtemp())
+        from flask import Flask
+        from dodatki.plany import web as W
+        app = Flask("u")
+        app.secret_key = "x"
+        W.register(app, self.ctx, prefix="/plany", owner=lambda: ("beata-klon", "Beata Klon"), admin=False)
+        self.app = app.test_client()
+
+    def tearDown(self):
+        M.KALK.clear()
+
+    def test_formularz_z_karty_i_auto_plan(self):
+        dane = K.normalize(K.from_fields(FIELDS, TEXT), MANIFEST["ustawienia"])
+        pid = M.new_plan(self.ctx, "Wojtek i Kasia", owner="beata-klon", owner_name="Beata Klon")
+        cur = json.loads(M.get(self.ctx, pid)["dane"])
+        dane["planer"] = cur["planer"]
+        M.save(self.ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
+        html = self.app.get(f"/plany/{pid}").get_data(as_text=True)
+        self.assertIn('name="u0_imie" value="Wojtek"', html)
+        self.assertIn('name="u0_cel_pz" value="462000"', html)                          # górna suma z karty
+        self.assertIn('name="u_budzet" value="600"', html)
+        tok = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        form = {"csrf": tok, "klient": "Wojtek i Kasia", "generuj": "1", "licz_ubezp": "1", "u_budzet": "600", "u_p_warta": "1", "u_p_vienna": "1",
+                "u0_imie": "Wojtek", "u0_dob": "2002-01-01", "u0_zawod": "ratownik medyczny", "u0_klasa": "2", "u0_cel_pz": "462000",
+                "u0_cel_tu": "462000", "u0_cel_zycie": "20000", "u1_imie": "Kasia", "u1_dob": "1999-05-05", "u1_cel_pz": "231000",
+                "p_inwestycje": "700", "p_zabezpieczenie": "600"}
+        r = self.app.post(f"/plany/{pid}/zapisz", data=form)
+        self.assertIn("Liczę ubezpieczenia", __import__("urllib.parse").parse.unquote(r.headers["Location"]))
+        row = M.get(self.ctx, pid)
+        self.assertEqual(row["status"], "liczy")
+        kid = int(json.loads(row["dane"])["kalkulacja_id"])
+        with contextlib.closing(self.kmod.con(self.kctx)) as c:
+            k = c.execute("SELECT * FROM kalkulacje WHERE id=?", (kid,)).fetchone()
+            kd = json.loads(k["dane"])
+            self.assertEqual((k["wlasciciel"], kd["budzet"], kd["portale"]), ("beata-klon", 600, ["warta", "vienna"]))
+            self.assertEqual([(o["imie"], o["dob"], o["cel"]["pz"]) for o in kd["osoby"]], [("Wojtek", "2002-01-01", 462000), ("Kasia", "1999-05-05", 231000)])
+        self.assertIn("Liczę ubezpieczenia w portalach", self.app.get(f"/plany/{pid}").get_data(as_text=True))
+        M.check_insurance(self.ctx)                                                        # portale jeszcze liczą — plan czeka
+        self.assertEqual(M.get(self.ctx, pid)["status"], "liczy")
+        ins = fake_insurance(tempfile.mkdtemp())
+        with contextlib.closing(self.kmod.con(self.kctx)) as c:
+            self.kmod._save(c, kid, status="gotowa", propozycje=ins["propozycje"], pliki=ins["pliki"])
+        M.check_insurance(self.ctx)
+        row = M.get(self.ctx, pid)
+        self.assertEqual((row["status"], row["blad"]), ("plan", ""))
+        _, texts = deck_text(row["plik"])
+        whole = "\n".join(texts).replace("\xa0", " ")
+        self.assertIn("WARTA = 599,16 ZŁ/MIES.", whole)
+        self.assertIn("VIENNA KAPITALNA PRZYSZŁOŚĆ PRO", whole)
+
+    def test_blad_kalkulacji_plan_i_tak_powstaje(self):
+        pid = M.new_plan(self.ctx, "Ala")
+        dane = json.loads(M.get(self.ctx, pid)["dane"])
+        dane["ubezp"] = {"osoby": [{"imie": "Ala", "dob": "1990-01-01"}], "budzet": 300, "portale": ["warta"]}
+        M.save(self.ctx, pid, dane=json.dumps(dane, ensure_ascii=False))
+        kid = M.start_insurance(self.ctx, pid)
+        with contextlib.closing(self.kmod.con(self.kctx)) as c:
+            self.kmod._save(c, kid, status="blad", blad="Warta: brak logowania")
+        M.check_insurance(self.ctx)
+        row = M.get(self.ctx, pid)
+        self.assertEqual(row["status"], "plan")
+        self.assertIn("Warta: brak logowania", row["blad"])
+
+
 class ViennaLimit(unittest.TestCase):
     def test_uszczerbek_max_2x_zycie(self):
         from dodatki.kalkulacje import liczenie as L

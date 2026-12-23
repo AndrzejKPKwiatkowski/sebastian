@@ -84,8 +84,38 @@ def from_form(dane, fm):
     kp["zysk"] = num("kpp_zysk")
     kp["gwarantowana"] = num("kpp_gwarantowana")
     dane["kalkulacja_id"] = fm.get("kalkulacja_id") or ""
+    osoby_u = []
+    for n in range(4):
+        row = {k: (fm.get(f"u{n}_{k}") or "").strip() for k in UB_POLA}
+        if row["imie"]:
+            osoby_u.append(row)
+    dane["ubezp"] = {"osoby": osoby_u, "budzet": round(K.num(fm.get("u_budzet"))), "stale": (fm.get("u_stale") or "").strip()[:500],
+                     "portale": [p for p in PORTALE if fm.get(f"u_p_{p}")] or list(PORTALE)}
     dane["oferty_ids"] = [x for x in fm.getlist("oferty") if x.isdigit()][:12]
     return dane
+
+
+UB_POLA = ("imie", "nazwisko", "dob", "zawod", "klasa", "lata", "cel_pz", "cel_tu", "cel_zycie", "kredyt", "dodatkowe")
+PORTALE = {"warta": "Warta", "vienna": "Vie na Życie", "simplea": "Simplea", "leadenhall": "Leadenhall"}
+
+
+def ubezp_defaults(dane):
+    """Formularz ubezpieczeń wstępnie z karty: osoby, sumy docelowe (zgon / choroby / uszczerbek), budżet na zabezpieczenie."""
+    u = dict(dane.get("ubezp") or {})
+    if u.get("osoby"):
+        return u
+    zc = dane.get("zabezpieczenie_cele") or []
+    osoby = []
+    for n, o in enumerate(dane.get("osoby") or []):
+        if not o.get("imie"):
+            continue
+        cel = next((z for z in zc if z.get("osoba") and z["osoba"].split()[0].lower() == o["imie"].split()[0].lower()), zc[n] if n < len(zc) else {})
+        osoby.append({"imie": o["imie"], "nazwisko": o.get("nazwisko", ""), "dob": "", "zawod": o.get("zawod", ""), "klasa": "1", "lata": "",
+                      "cel_pz": cel.get("choroby") or "", "cel_tu": cel.get("uszczerbek") or "", "cel_zycie": cel.get("zgon") or "",
+                      "kredyt": "", "dodatkowe": ""})
+    u.update(osoby=osoby, budzet=u.get("budzet") or (dane.get("przeznaczam") or {}).get("zabezpieczenie") or "",
+             stale=u.get("stale", ""), portale=u.get("portale") or list(PORTALE))
+    return u
 
 
 def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owner=None, admin=True):
@@ -155,9 +185,21 @@ def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owne
                                                       **(dane.get("planer") or {}))
         braki = A.braki(dane, M.insurance_for(ctx, dane.get("kalkulacja_id"))) if dane else []
         return page("plan.html", row=row, dane=dane, rz=rz, cele=cele, tot=tot, kp=kp, kalk=kalk, sugg=sugg, all_of=all_of,
-                    pl=pl, A=A, braki=braki, pol_busy=M.policies_busy(pid),
+                    pl=pl, A=A, braki=braki, pol_busy=M.policies_busy(pid), ub=ubezp_defaults(dane), PORTALE=PORTALE, kstatus=kalk_status(dane),
                     sel={str(x) for x in dane.get("oferty_ids") or []}, POZIOMY=POZIOMY, lines=lines,
-                    busy=row["status"] == "czytam", tab="plan")
+                    busy=row["status"] in ("czytam", "liczy"), tab="plan")
+
+    def kalk_status(dane):
+        kid = dane.get("kalkulacja_id")
+        k = M.kalkulacje_mod()
+        if not (k and kid):
+            return None
+        mod, kctx = k
+        with contextlib.suppress(Exception), contextlib.closing(mod.con(kctx)) as c:
+            r = c.execute("SELECT status, dziennik FROM kalkulacje WHERE id=?", (int(kid),)).fetchone()
+            if r:
+                return {"status": r["status"], "log": [x for x in (r["dziennik"] or "").splitlines() if x.strip()][-8:]}
+        return None
 
     @app.route(prefix + "/<int:pid>/zapisz", methods=["POST"], endpoint="plany_zapisz")
     def save(pid):
@@ -165,6 +207,12 @@ def register(app, ctx, prefix="/plany", back=("/", "← Panel Sebastiana"), owne
         row = load(pid)
         dane = from_form(M.jload(row["dane"], {}) or K.defaults(M.settings(ctx)), request.form)
         M.save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False), klient=dane["klient"] or row["klient"])
+        if request.form.get("generuj") and request.form.get("licz_ubezp") and any(o.get("dob") for o in dane["ubezp"]["osoby"]):
+            try:
+                kid = M.start_insurance(ctx, pid, *(map(str, owner()) if owner else ("", "")))
+            except Exception as e:
+                return go(f"/{pid}", f"Nie zleciłem kalkulacji ({str(e)[:160]}) — możesz wygenerować plan bez niej.")
+            return go(f"/{pid}", f"Liczę ubezpieczenia w portalach (kalkulacja nr {kid}) i KPP — plan złoży się sam, strona odświeża się co 15 s.")
         if request.form.get("generuj"):
             try:
                 M.generate(ctx, pid)

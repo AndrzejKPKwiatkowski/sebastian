@@ -290,4 +290,51 @@ def cmd_sprawdz(ctx, args):
         return 1
 
 
-COMMANDS = {"status": cmd_status, "licz": cmd_licz, "sprawdz": cmd_sprawdz}
+def cmd_nagraj_kpp(ctx, args):
+    """2.54: nagranie rozmowy kalkulatora Salsy z serwerem Vienny przy liczeniu Kapitalnej Przyszłości Pro (do automatu KPP).
+    Tylko zapis zapytań i odpowiedzi kalkulatora — bez haseł i ciasteczek. Klient testowy, NIE składaj wniosku."""
+    import json as _json
+    out = ctx.folder() / "nagrania"
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / f"salsa_kpp_{time.strftime('%Y%m%d_%H%M')}.json"
+    calls = []
+
+    def on_response(resp):
+        try:
+            url = resp.url
+            if "/salsa/api/" not in url:
+                return
+            req = resp.request
+            body = req.post_data or ""
+            try:
+                data = resp.json() if "json" in (resp.headers.get("content-type") or "") else (resp.text()[:2000] if resp.status >= 400 else "")
+            except Exception:
+                data = ""
+            calls.append({"metoda": req.method, "url": url.split("viennalife.pl")[-1], "status": resp.status,
+                          "zapytanie": _json.loads(body) if body.startswith(("{", "[")) else body[:3000], "odpowiedz": data})
+        except Exception:
+            pass
+
+    print("Otwieram Salsę (zaloguję się hasłem z Pęku kluczy albo poczekam, aż się zalogujesz).")
+    with PB.Driver(ctx, urls(settings(ctx)), visible=True) as drv:
+        drv.open("vienna")
+        page = drv.pages["vienna"]
+        page.on("response", on_response)
+        print("\nW tym oknie przelicz KPP jak na nagraniu: Kapitalna Przyszłość Pro → data urodzenia TESTOWA (np. 01-01-1990) → zawód →")
+        print("okres → IKE i IKZE → składka (np. 800) → strategia dynamiczna → Generuj ofertę → Pobierz.")
+        print("Nie składaj wniosku. Gdy skończysz — po prostu ZAMKNIJ okno przeglądarki.\n")
+        end = time.time() + 30 * 60
+        while time.time() < end:
+            try:
+                if page.is_closed():
+                    break
+                page.wait_for_timeout(1000)
+            except Exception:
+                break
+            print(f"\r  nagrane zapytania kalkulatora: {len(calls)}", end="", flush=True)
+    target.write_text(_json.dumps(calls, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    print(f"\n\nNagranie: {target}  ({len(calls)} zapytań)\nWyślij ten plik Claude'owi — zrobi z niego automat liczenia KPP w Salsie.")
+    return 0
+
+
+COMMANDS = {"status": cmd_status, "licz": cmd_licz, "sprawdz": cmd_sprawdz, "nagraj-kpp": cmd_nagraj_kpp}

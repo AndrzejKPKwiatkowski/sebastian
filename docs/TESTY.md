@@ -15,6 +15,11 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.54.0 — Stwórz plan: ubezpieczenia i KPP same
+
+- `test_plany.AutoUbezpieczenia.test_formularz_z_karty_i_auto_plan` — formularz ubezpieczeń wypełniony z karty (osoby, górne sumy, budżet), „Stwórz plan” zleca kalkulację (właściciel adept, budżet, portale, osoby), plan czeka, po zakończeniu kalkulacji sam powstaje z wariantami Warty/Vienny i KPP.
+- `test_blad_kalkulacji_plan_i_tak_powstaje` — błąd portalu: plan i tak gotowy, z opisem błędu.
+
 ## 2.53.0 — Plan na wzorze inPartners
 
 - `test_plany.Prezentacja.test_wzor_bez_danych_klienta` — we wzorze nie ma danych Wolińskich (imiona, polisy, kwoty, kontakt), są znaczniki.
