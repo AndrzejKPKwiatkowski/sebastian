@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS oferty(id INTEGER PRIMARY KEY, zrodlo TEXT NOT NULL D
 """
 LOCK = threading.RLock()
 STATUS = {"nowy": "nowy", "czytam": "czytam kartę analizy…", "gotowy": "dane gotowe — sprawdź i generuj", "plan": "plan gotowy",
-          "blad": "błąd"}
+          "liczy": "liczę ubezpieczenia w portalach…", "blad": "błąd"}
+KALK_DONE = ("gotowa", "czesciowo", "blad")
 
 
 def now():
@@ -102,8 +103,62 @@ def read_card(ctx, pid):
 _BUSY = set()
 
 
+def kalk_form(dane):
+    """Dane ubezpieczeń z formularza planu → pola formularza Kalkulatora (o0_imie, o0_dob…, budzet, p_warta…)."""
+    u = dane.get("ubezp") or {}
+    form = {"klient": dane.get("klient") or "", "budzet": str(u.get("budzet") or ""), "stale": u.get("stale") or ""}
+    for n, o in enumerate((u.get("osoby") or [])[:4]):
+        for k, v in o.items():
+            form[f"o{n}_{k}"] = "" if v is None else str(v)
+    for p in u.get("portale") or []:
+        form[f"p_{p}"] = "on"
+    return form
+
+
+def start_insurance(ctx, pid, owner="", owner_name=""):
+    """„Stwórz plan”: zlecenie w Kalkulatorze ubezpieczeń (portale liczą w tle), plan czeka i składa się sam."""
+    k = kalkulacje_mod()
+    if not k:
+        raise ValueError("Kalkulator ubezpieczeń jest niedostępny — plan powstanie bez kalkulacji.")
+    mod, kctx = k
+    row = get(ctx, pid)
+    dane = jload(row["dane"], {})
+    kd = mod.parse_form(kalk_form(dane))
+    kid = mod.new_job(kctx, kd, owner, owner_name)
+    dane["kalkulacja_id"] = str(kid)
+    save(ctx, pid, dane=json.dumps(dane, ensure_ascii=False), status="liczy", blad="")
+    return kid
+
+
+def check_insurance(ctx):
+    """Plany czekające na kalkulację: gdy Kalkulator skończy — plan składa się sam (z ubezpieczeniami albo bez, z opisem)."""
+    with contextlib.closing(con(ctx)) as c:
+        rows = [dict(r) for r in c.execute("SELECT id, dane, zmieniono FROM plany WHERE status='liczy'")]
+    k = kalkulacje_mod()
+    for r in rows:
+        kid = jload(r["dane"], {}).get("kalkulacja_id")
+        status = blad = ""
+        if k and kid:
+            mod, kctx = k
+            with contextlib.suppress(Exception), contextlib.closing(mod.con(kctx)) as c:
+                x = c.execute("SELECT status, blad FROM kalkulacje WHERE id=?", (int(kid),)).fetchone()
+                status, blad = (x["status"], x["blad"]) if x else ("blad", "kalkulacja zniknęła")
+        old = r["zmieniono"] < (dt.datetime.now() - dt.timedelta(hours=3)).isoformat(timespec="seconds")
+        if status not in KALK_DONE and not old and k:
+            continue
+        try:
+            generate(ctx, r["id"])
+            if status != "gotowa":
+                save(ctx, r["id"], blad=("Kalkulacja ubezpieczeń: " + (blad or status or "nie skończyła się w 3 godziny"))[:300]
+                     + " — plan powstał z tym, co się policzyło.")
+        except Exception as e:
+            save(ctx, r["id"], status="blad", blad=f"Nie wygenerowałem prezentacji: {type(e).__name__}: {str(e)[:200]}")
+
+
 def tick(ctx):
     """Karty czekające na odczyt — po jednej, w osobnym wątku (model lokalny potrafi liczyć minutę)."""
+    with contextlib.suppress(Exception):
+        check_insurance(ctx)
     with contextlib.closing(con(ctx)) as c:
         r = c.execute("SELECT id FROM plany WHERE status='czytam' ORDER BY id LIMIT 1").fetchone()
     if not r or r["id"] in _BUSY:

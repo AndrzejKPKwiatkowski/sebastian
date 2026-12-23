@@ -2,7 +2,11 @@
 <h1>{{ row.klient or "Nowy plan" }}</h1>
 <p class="mut">Plan #{{ row.id }} · {{ STATUS.get(row.status, row.status) }}{% if row.wlasciciel_nazwa %} · {{ row.wlasciciel_nazwa }}{% endif %}</p>
 {% if row.blad %}<p class="err">{{ row.blad }}</p>{% endif %}
-{% if busy %}<div class="card"><p>⏳ Czytam kartę analizy lokalnym modelem — to trwa zwykle 1–3 minuty. Strona odświeża się sama.</p></div>
+{% if busy and row.status == 'liczy' %}<div class="card hl"><h2>⏳ Liczę ubezpieczenia w portalach i KPP</h2>
+<p>Sebastian liczy w Warcie, Vie na Życie, Simplei i Leadenhallu (kalkulacja nr {{ dane.kalkulacja_id }}{% if kstatus %} — {{ kstatus.status }}{% endif %}).
+Gdy skończy, sam złoży plan z KPP i wycinkami. Zwykle 5–15 minut; strona odświeża się sama. Jeśli portal poprosi o logowanie — zaloguj się w oknie na Macu.</p>
+{% if kstatus and kstatus.log %}<pre>{{ kstatus.log|join("\n") }}</pre>{% endif %}</div>
+{% elif busy %}<div class="card"><p>⏳ Czytam kartę analizy lokalnym modelem — to trwa zwykle 1–3 minuty. Strona odświeża się sama.</p></div>
 {% else %}
 {% if row.plik %}<div class="card hl"><div class="row"><b>Prezentacja gotowa.</b><a href="{{ prefix }}/{{ row.id }}/pobierz"><button class="main" type="button">⬇ Pobierz PPTX</button></a>
 <span class="small mut">Google Prezentacje → Plik → Importuj slajdy (albo wrzuć na Dysk i otwórz).</span></div></div>{% endif %}
@@ -41,10 +45,30 @@
 {% if cele %}<table class="small"><tr><th>Cel</th><th class="r">Kwota</th><th class="r">Oszczędzać</th><th class="r">Inwestować</th></tr>
 {% for c in cele %}<tr><td>{{ c.nazwa }}</td><td class="r">{{ c.kwota|zl }}</td><td class="r">{{ c.oszczedzac|zl }}</td><td class="r">{{ c.inwestowac|zl }} ({{ "%g"|format(c.stopa) }}%)</td></tr>{% endfor %}</table>{% endif %}</div>
 
-<div class="card"><h2>Zabezpieczenie — propozycja z Kalkulatora</h2>
-<select name="kalkulacja_id"><option value="">— bez propozycji (slajd do uzupełnienia) —</option>
+<div class="card"><h2>Ubezpieczenia — dane do kalkulacji</h2>
+<p class="small mut">Jak w Kalkulatorze ubezpieczeń — przy „Stwórz plan” Sebastian sam policzy portale i ułoży 3 warianty (Rozszerzony, Dopasowany ★, Budżetowy). Sumy wstępnie z karty analizy.</p>
+<p class="row"><label>Budżet na zabezpieczenie <input type="text" name="u_budzet" value="{{ ub.budzet or '' }}" style="width:90px"> zł / mies.</label>
+{% for p, n in PORTALE.items() %}<label><input type="checkbox" name="u_p_{{ p }}" value="1" {{ 'checked' if p in (ub.portale or PORTALE) }}> {{ n }}</label>{% endfor %}</p>
+{% for n in range(4) %}{% set o = (ub.osoby or [])[n] if (ub.osoby or [])|length > n else {} %}
+<fieldset class="osoba" {{ 'style=opacity:.75' if n > 1 and not o }}><legend>Osoba {{ n + 1 }}{{ ' (opcjonalnie)' if n > 0 }}</legend>
+<p class="row"><label>Imię <input type="text" name="u{{n}}_imie" value="{{ o.imie or '' }}" style="width:110px"></label>
+<label>Nazwisko <input type="text" name="u{{n}}_nazwisko" value="{{ o.nazwisko or '' }}" style="width:130px"></label>
+<label>Data ur. <input type="text" name="u{{n}}_dob" value="{{ o.dob or '' }}" placeholder="1990-05-20" style="width:100px"></label>
+<label>Zawód <input type="text" name="u{{n}}_zawod" value="{{ o.zawod or '' }}" style="width:150px"></label>
+<label>Praca <select name="u{{n}}_klasa">{% for k, t in [('1','biurowa'),('2','lekka fizyczna'),('3','fizyczna')] %}<option value="{{k}}" {{ 'selected' if (o.klasa or '1')|string == k }}>{{ t }}</option>{% endfor %}</select></label>
+<label>Lata <input type="text" name="u{{n}}_lata" value="{{ o.lata or '' }}" placeholder="auto" style="width:45px"></label></p>
+<p class="row cele"><b>Z analizy:</b>
+<label>Choroby <input type="text" name="u{{n}}_cel_pz" value="{{ o.cel_pz or '' }}" style="width:85px"></label>
+<label>Uszczerbek <input type="text" name="u{{n}}_cel_tu" value="{{ o.cel_tu or '' }}" style="width:85px"></label>
+<label>Życie <input type="text" name="u{{n}}_cel_zycie" value="{{ o.cel_zycie or '' }}" style="width:95px"></label>
+<label>Kredyt <input type="text" name="u{{n}}_kredyt" value="{{ o.kredyt or '' }}" style="width:85px"></label>
+<label style="flex:1">Dodatkowe <input type="text" name="u{{n}}_dodatkowe" value="{{ o.dodatkowe or '' }}" placeholder="np. szpital 150/dzień" style="width:100%"></label></p>
+</fieldset>{% endfor %}
+<label>Stałe koszty, które zostają (nazwa; kwota w linii)<textarea class="s" name="u_stale">{{ ub.stale or '' }}</textarea></label>
+<label class="ck"><input type="checkbox" name="licz_ubezp" value="1" checked> przy „Stwórz plan” policz ubezpieczenia w portalach (potrzebna data urodzenia)</label>
+<p class="small">Albo użyj gotowej kalkulacji: <select name="kalkulacja_id"><option value="">—</option>
 {% for k in kalk %}<option value="{{ k.id }}" {{ 'selected' if dane.kalkulacja_id|string == k.id|string }}>#{{ k.id }} {{ k.klient }} ({{ k.zmieniono[:10] }})</option>{% endfor %}</select>
-<p class="small mut">Trzy warianty ochrony z Kalkulatora ubezpieczeń trafią na slajdy polisy. Najpierw policz klienta w Kalkulatorze.</p></div>
+<span class="mut">(wtedy odznacz liczenie powyżej)</span></p></div>
 
 <div class="card"><h2>Inwestycje</h2>
 {% set k = dane.kpp or {} %}
@@ -93,15 +117,15 @@
 {% if braki %}<p class="small"><b>Sebastian podpowiada braki:</b> {% for b in braki %}{{ b.produkt }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 <label class="ck small"><input type="checkbox" name="audyt_bez_brakow" value="1" {{ 'checked' if dane.audyt_bez_brakow }}> nie pokazuj podpowiedzi braków w podsumowaniu</label>
 <label>Do uzupełnienia audytu (pogrubione: reszta — punkt na linię)<textarea class="s" name="audyt_uzupelnic">{{ A.to_lines(dane.audyt_uzupelnic) }}</textarea></label></div>
-<div class="row"><button name="zapisz" value="1">Zapisz</button><button class="main" name="generuj" value="1">Zapisz i generuj prezentację</button></div>
+<div class="row"><button name="zapisz" value="1">Zapisz</button><button class="main" name="generuj" value="1">Stwórz plan (policzy ubezpieczenia i KPP)</button></div>
 </form>
 
 <div class="card"><h2>Polisy klienta do audytu</h2>
 <p class="small mut">PDF-y polis, OWU lub zrzuty z aplikacji (JPG/PNG). Z PDF Sebastian lokalnie opisze polisę (co dobre, na co uważać, odpowiedź w planie, ocena); zdjęcia trafią na slajd, opis uzupełniasz w audycie.</p>
 <form method="post" action="{{ prefix }}/{{ row.id }}/polisy" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="file" name="polisy" multiple accept="application/pdf,image/png,image/jpeg"> <button>Dodaj do audytu</button></form></div>
-<div class="card"><h2>Oferta z kalkulatora Vienny (KPP)</h2>
-<p class="small mut">Salsa → Kalkulator → Kapitalna Przyszłość Pro → Generuj ofertę → Pobierz PDF i wgraj tutaj. Sebastian weźmie z niej składkę, okres, dożycie i udział w zysku, a strony oferty (z wykresami) wstawi do prezentacji.</p>
+<div class="card"><h2>Oferta Vienny KPP z Salsy (opcjonalnie)</h2>
+<p class="small mut">KPP liczy się samo przy tworzeniu planu — tak jak w kalkulatorze Vienny (połowa gwarantowana, opłaty 7 + 1 zł, IKE/IKZE, dożycie). Jeśli chcesz w planie dokładny udział w zysku i strony oferty Vienny, wgraj tu PDF z Salsy.</p>
 <form method="post" action="{{ prefix }}/{{ row.id }}/oferta-vienny" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="file" name="oferta" accept="application/pdf"> <button>Wczytaj ofertę</button>
 {% if (dane.kpp or {}).z_oferty %}<span class="tag ok">wczytana</span>{% endif %}</form></div>
