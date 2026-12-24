@@ -123,7 +123,8 @@ class WhatsAppTests(Base):
         t.start()
         with self.con() as con, patch.object(W, "due_kind", lambda con: "rano"):
             W.tick(con, t, queue.Queue(), {"beat": 0})
-            purposes = [r[0] for r in con.execute("SELECT purpose FROM outbox WHERE status='sent' ORDER BY id")]
+            purposes = [r[0] for r in con.execute("SELECT purpose FROM outbox WHERE status='sent' ORDER BY id")
+                        if not r[0].startswith("glosowki:")]          # 2.56: jednorazowe „wstecz” dodatku Głosówki nie dotyczy tego testu
             self.assertEqual(purposes, ["welcome", "brief:rano"])       # powitanie tylko raz, potem przegląd
             W.tick(con, t, queue.Queue(), {"beat": 0})
             self.assertEqual(con.execute("SELECT COUNT(*) FROM outbox WHERE purpose='welcome'").fetchone()[0], 1)
