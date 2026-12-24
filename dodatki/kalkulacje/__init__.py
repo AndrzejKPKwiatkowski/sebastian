@@ -14,6 +14,8 @@ import contextlib, json, os, shutil, threading, time, zipfile
 from pathlib import Path
 
 from . import dobor as D
+from . import dymki as DY  # noqa: F401
+from . import l4 as L4
 from . import liczenie as L
 from . import przegladarka as PB
 from . import rdzen as R
@@ -337,4 +339,16 @@ def cmd_nagraj_kpp(ctx, args):
     return 0
 
 
-COMMANDS = {"status": cmd_status, "licz": cmd_licz, "sprawdz": cmd_sprawdz, "nagraj-kpp": cmd_nagraj_kpp}
+def cmd_l4(ctx, args):
+    """2.56: prywatne L4 w Leadenhallu (utrata dochodu) — pyta o osobę i kwotę, liczy, robi PDF z dymkami. „l4 pdf <plik.json>” — sam PDF."""
+    try:
+        return L4.cmd(ctx, args, settings, urls, PB)
+    except (KeyboardInterrupt, EOFError):
+        print("\nPrzerwane.")
+        return 1
+    except Exception as e:
+        print(f"❌ {e}")
+        return 1
+
+
+COMMANDS = {"status": cmd_status, "licz": cmd_licz, "sprawdz": cmd_sprawdz, "nagraj-kpp": cmd_nagraj_kpp, "l4": cmd_l4}

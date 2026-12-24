@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.56.0 — Prywatne L4 w Leadenhallu, strony z dymkami
+
+`test_kalkulacje.L4Script` (skrypt w przeglądarce na atrapie portalu jak w nagraniu: init z nagłówkiem x-eis-id-qs, lista zawodów, dozwolone okresy, wyliczenie, format odpowiedzi; nigdy create-offers), `L4Licz` (dobór zawodu, warianty, raty roczne i miesięczne, UoP = 180 dni, nieznany zawód z podpowiedziami, PDF bez słowa „Sebastian”, polecenie `l4`), `DymkiPasy` (pasy tylko z ważnymi wierszami, pominięcie trafień bez kwoty, jedna strona).
+
 ## 2.55.0 — Maile po planie, OWU ze stron towarzystw
 
 `test_plany.Maile255` (5 testów): dwa maile .eml (adresat, X-Unsent, powitanie dla dwojga, plan w załączniku, ZIP-y z kalkulacjami / OWU / pozostałymi tylko dla produktów z planu, lista braków OWU); w prezentacji i mailach nie ma słowa „Sebastian”; WhatsApp do Andrzeja; mail do adepta przez `gwaranci.przebieg.plan_notify`; pobieranie OWU ze strony towarzystwa (link z HTML, odrzucenie nie-PDF, „bez zmian” przy tym samym pliku, własne źródła); panel: pobieranie maili, biblioteka dokumentów (adept nie ma dostępu); wycinki Vienny/Simplei tylko z tabelą zakresu.

@@ -1104,3 +1104,191 @@ class WartaStan(unittest.TestCase):
         self.assertTrue(log)
         self.assertEqual([L.freq_div(x) for x in ("miesięczna", "kwartalna", "półroczna", "roczna")], [1, 3, 6, 12])
         self.assertEqual(L.warta_variants("Ubezpieczony 2 1 261,06 zł mies"), [1261.06])
+
+
+# ───────────── 2.56: L4 w Leadenhallu (Ochrona przychodu, MF-PA-NG-Q) + strony z dymkami ─────────────
+def l4_offer(key, total, fee, risks):
+    return {"productOfferKey": key, "productLabel": "PA-Q", "premium": str(total - fee), "policyFees": str(fee), "totalPremium": str(total),
+            "limit": "432000", "hasReferral": False, "hasDecline": False, "quotationErrors": None, "installmentsCount": 1,
+            "riskInfo": {k: {"name": k, "premium": str(p), "limit": str(s)} for k, (p, s) in risks.items()},
+            "additionalMessages": {"COMPARE_COMPENSATION_PERIOD": "24 miesiące", "COMPARE_WAITING_PERIOD_TTD": "14 dni",
+                                   "COMPARE_WAITING_PERIOD_TTD_S": "21 dni"}}
+
+
+L4_OFERTY = [l4_offer("A", 3124, 284, {"PTD": (544.63, 240000), "AD": (370.5, 240000), "D": (129.67, 240000), "TTD": (443.12, 8000),
+                                       "PTD_S": (224.08, 240000), "TTD_S": (1128, 8000), "GDPR_LW300": (0, 0)}),
+             l4_offer("B", 2981, 271, {"PTD": (862.34, 340000), "TTD": (443.12, 8000), "PTD_S": (275.95, 340000), "TTD_S": (1128.59, 8000)}),
+             l4_offer("C", 2739, 249, {"PTD": (700.24, 240000), "TTD": (443.12, 8000), "PTD_S": (224.08, 240000), "TTD_S": (1122.56, 8000)})]
+L4_ZAWODY = {"JOB_LIST": [{"key": "ELECTRICIAN", "label": {"pl": "Elektryk"}, "minimumAccidentWaitingPeriod": "_14_DAYS",
+                           "minimumSicknessWaitingPeriod": "_21_DAYS"},
+                          {"key": "PUBLIC_ADMINISTRATION_OFFICER", "label": {"pl": "Urzędnik administracji publicznej"}}],
+             "JOB_DUTIES_CLASS": [{"key": "KLASA_1", "label": {"pl": "biurowa"}}, {"key": "KLASA_2", "label": {"pl": "manualna"}}]}
+L4_OSOBA = {"imie": "Jan", "nazwisko": "Testowy", "dob": "1990-01-15", "zawod": "elektryk", "klasa": 2, "kwota": 8000,
+            "forma": "jdg", "okres": "_24_MONTHS", "trwala": 240000}
+
+
+class L4Script(unittest.TestCase):
+    """Skrypt L4 w prawdziwej przeglądarce — atrapa portalu jak w nagraniu z 24.12.2026."""
+
+    def test_init_values_quote_and_never_create_offers(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
+        calls, bodies = [], []
+
+        def route(r):
+            u = r.request.url
+            calls.append(u.split("?")[0])
+            if "/quote/MF-PA-NG-Q/init" in u:
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps({"idQs": "l4-qs"}))
+            if "/resource/MF-PA-NG-Q/js/types.json" in u:
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps(L4_ZAWODY))
+            if "/quote/" in u and r.request.headers.get("x-eis-id-qs") != "l4-qs":
+                return r.fulfill(status=200, content_type="application/json", body="")
+            if "/remote-value/ttdSicknessAvailableWaitingPeriods" in u:
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps({"result": ["_21_DAYS", "_30_DAYS"]}))
+            if "/quote/MF-PA-NG-Q/quoteWithoutClearing" in u:
+                bodies.append(json.loads(r.request.post_data))
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps(L4_OFERTY))
+            r.fulfill(status=200, content_type="text/html", body="<html><body>LIS</body></html>")
+
+        try:
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        try:
+            page = br.new_page()
+            page.route("https://lis.leadenhall.com/**", route)
+            page.goto("https://lis.leadenhall.com/iau_live/bts/broker/dashboard")
+            page.add_script_tag(content=PB.script("leadenhall"))
+            jobs = page.evaluate("async () => await window.l4jobs()")
+            self.assertEqual(jobs["zawody"][0], {"key": "ELECTRICIAN", "pl": "Elektryk", "minA": "_14_DAYS", "minS": "_21_DAYS"})
+            from dodatki.kalkulacje import l4 as L4
+            p = dict(L4_OSOBA, zawod_kod="ELECTRICIAN", wyczekiwanie_wypadek="_14_DAYS", wyczekiwanie_choroba="_21_DAYS")
+            a = L4.answers(p)
+            ok = page.evaluate("async (a) => await window.l4value('ttdSicknessAvailableWaitingPeriods', a)", a)
+            self.assertEqual(ok, ["_21_DAYS", "_30_DAYS"])
+            res = page.evaluate("async (a) => await window.l4quote(a)", a)
+            self.assertEqual([w["razem"] for w in res], [3124, 2981, 2739])
+            self.assertEqual(res[2]["ryzyka"]["TTD_S"], {"skladka": 1122.56, "suma": 8000})
+            b = bodies[0]
+            self.assertEqual((b["INSURED_DOB"], b["JOB_TITLE"], b["JOB_DUTIES_CLASS"]), ("15-01-1990", "ELECTRICIAN", "KLASA_2"))
+            self.assertEqual((b["CLAUSE_INABILITY_TEMP_SUM"], b["CLAUSE_INABILITY_PERM_SUM"], b["INSTALLMENTS_COUNT"]), (8000, 240000, "_1"))
+            self.assertIs(b["CLAUSE_INABILITY_TEMP"], True)
+            self.assertFalse(any("create-offers" in c or "create-offer" in c for c in calls))   # nigdy nie zakłada oferty
+        finally:
+            br.close()
+            pw.stop()
+
+
+class L4Driver:
+    def __init__(self):
+        self.calls, self.quotes = [], []
+
+    def open(self, pid):
+        self.calls.append(("open", pid))
+
+    def call(self, fn, *a):
+        self.calls.append((fn,) + tuple(x if isinstance(x, str) else "…" for x in a))
+        if fn == "l4jobs":
+            return {"zawody": [{"key": j["key"], "pl": j["label"]["pl"], "minA": j.get("minimumAccidentWaitingPeriod", ""),
+                                "minS": j.get("minimumSicknessWaitingPeriod", "")} for j in L4_ZAWODY["JOB_LIST"]], "klasy": []}
+        if fn == "l4value":
+            return {"ttdSicknessAvailableWaitingPeriods": ["_21_DAYS", "_30_DAYS", "_180_DAYS"],
+                    "ttdAccidentAvailableWaitingPeriods": ["_14_DAYS", "_21_DAYS", "_180_DAYS"],
+                    "compensationPeriodsRemoteValue": ["_24_MONTHS", "_36_MONTHS"]}[a[0]]
+        if fn == "l4quote":
+            self.quotes.append(dict(a[0]))
+            mult = 1.06 if a[0]["INSTALLMENTS_COUNT"] == "_12" else 1
+            out = []
+            for o in L4_OFERTY:
+                w = json.loads(json.dumps(o))
+                out.append({"klucz": w["productOfferKey"], "skladka": float(w["premium"]), "oplata": float(w["policyFees"]),
+                            "razem": round(float(w["totalPremium"]) * mult, 2), "raty": 1, "limit": 432000, "odmowa": False, "ocena": False,
+                            "bledy": [], "ryzyka": {k: {"skladka": float(v["premium"]), "suma": float(v["limit"])} for k, v in w["riskInfo"].items()},
+                            "info": w["additionalMessages"]})
+            return out
+        raise AssertionError(fn)
+
+
+class L4Licz(unittest.TestCase):
+    def test_licz_wariants_and_pdf(self):
+        from dodatki.kalkulacje import l4 as L4
+        drv = L4Driver()
+        wyn = L4.licz(drv, dict(L4_OSOBA), log=lambda *_: None)
+        self.assertEqual([w["nazwa"] for w in wyn["warianty"]][0], "podstawowy")
+        pol = wyn["warianty"][0]
+        self.assertTrue(pol.get("polecany"))
+        self.assertEqual((pol["razem"], pol["mies_12"]), (2739.0, round(2739 * 1.06 / 12, 2)))
+        self.assertEqual({q["INSTALLMENTS_COUNT"] for q in drv.quotes}, {"_1", "_12"})
+        self.assertEqual(drv.quotes[0]["CLAUSE_INABILITY_WAITING_PERIOD_DISEASE"], "_21_DAYS")
+        self.assertIn("+ śmierć i inwalidztwo po wypadku", [w["nazwa"] for w in wyn["warianty"]])
+        kom = L4.komentarze(wyn)
+        self.assertIn("8 000 zł miesięcznie", kom["kwota"])
+        self.assertIn("rocznie więcej", kom["nnw"])
+        with tempfile.TemporaryDirectory() as d:
+            out = L4.pdf(wyn, Path(d) / "l4.pdf")
+            import pymupdf as fitz
+            t = "".join(p.get_text() for p in fitz.open(str(out)))
+            self.assertIn("prywatne L4", t)
+            self.assertIn("8 000 zł miesięcznie", t)
+            self.assertNotIn("Sebastian", t)
+
+    def test_uop_waits_180_days(self):
+        from dodatki.kalkulacje import l4 as L4
+        drv = L4Driver()
+        wyn = L4.licz(drv, dict(L4_OSOBA, forma="uop"), log=lambda *_: None)
+        q = drv.quotes[0]
+        self.assertEqual((q["CLAUSE_INABILITY_WAITING_PERIOD_ACCIDENT"], q["CLAUSE_INABILITY_WAITING_PERIOD_DISEASE"]), ("_180_DAYS", "_180_DAYS"))
+        self.assertEqual(q["INSURED_INCOME"], "CONTRACT_OF_EMPLOYMENT")
+        self.assertIn("180 dni", L4.komentarze(wyn)["wyczekiwanie"])
+
+    def test_unknown_job_lists_similar(self):
+        from dodatki.kalkulacje import l4 as L4
+        with self.assertRaises(RuntimeError) as e:
+            L4.licz(L4Driver(), dict(L4_OSOBA, zawod="astronauta"), log=lambda *_: None)
+        self.assertIn("nie znalazłem zawodu", str(e.exception))
+        self.assertEqual(L4.match_job("Elektryk", [{"key": "ELECTRICIAN", "pl": "Elektryk"}])["key"], "ELECTRICIAN")
+
+    def test_command_registered(self):
+        self.assertIn("l4", M.COMMANDS)
+
+
+class DymkiPasy(unittest.TestCase):
+    """Wycinki do PDF-u klienta: tylko pasy z ważnymi wierszami; trafienie w tekście reklamowym (bez kwoty) jest pomijane."""
+
+    def test_bands_skip_marketing_text(self):
+        from dodatki.kalkulacje import dymki as DY
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfgen import canvas
+        DY.fonts()
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "k.pdf"
+            c = canvas.Canvas(str(src), pagesize=A4)
+            c.setFont("F", 10)
+            c.drawString(60, 800, "Logo towarzystwa")
+            c.drawString(60, 600, "Pomoc w razie uszczerbku — opis korzyści dla rodziny")
+            c.showPage()
+            c.setFont("F", 10)
+            c.drawString(60, 700, "Składka miesięczna 193,39 zł")
+            c.drawString(60, 500, "Powstanie trwałego uszczerbku 100 000 zł 106,31 zł")
+            c.showPage()
+            c.save()
+            png, marks, missing = DY.pasy(src, [("tu", ["uszczerbku"], "Uszczerbek"), ("sk", ["Składka miesięczna"], "Składka"),
+                                                ("brak", ["Nie ma takiego"], "x")], Path(d) / "p.png")
+            self.assertEqual(missing, ["brak"])
+            self.assertEqual(sorted(m[4] for m in marks), ["Składka", "Uszczerbek"])
+            from PIL import Image
+            h = Image.open(png).height
+            self.assertLess(h, 2 * 1754 * 0.6)                                   # nie całe strony, tylko pasy
+            out = Path(d) / "o.pdf"
+            c = canvas.Canvas(str(out), pagesize=A4)
+            DY.page(c, "Warta", png, marks, "test")
+            c.save()
+            import pymupdf as fitz
+            self.assertEqual(len(fitz.open(str(out))), 1)
