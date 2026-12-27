@@ -1,0 +1,68 @@
+{
+  "id": "budynki",
+  "nazwa": "Budynki",
+  "wersja": "1.4.0",
+  "rdzen": "2.57.0",
+  "opis": "Obsługa budynków: indywidualne maile do podwykonawców i do podmiotów, które same ogłosiły, że szukają wykonawcy (skrzynka Murena, dopiero po wpisaniu TAK), pilnowanie odpowiedzi na WhatsAppie, pisma do druku i naklejki adresowe do pozostałych. Listy adresatów tylko na Macu: data/dodatki/budynki/dane.json.",
+  "domyslnie_wlaczony": true,
+  "tik_co_sekund": 60,
+  "uprawnienia": [
+    "whatsapp.wysylanie",
+    "poczta.wysylanie"
+  ],
+  "pomoc": [],
+  "polecenia": [
+    {
+      "nazwa": "dane",
+      "opis": "Zmienia podpis: imię i nazwisko, telefon, adres."
+    },
+    {
+      "nazwa": "podglad",
+      "opis": "Pokazuje wszystkie maile do podwykonawców — nic nie wysyła."
+    },
+    {
+      "nazwa": "test",
+      "opis": "Wysyła jeden przykładowy mail na własną skrzynkę albo na podany adres."
+    },
+    {
+      "nazwa": "dzis",
+      "opis": "Po wpisaniu TAK wysyła wszystko od razu, w otwartym oknie Terminala."
+    },
+    {
+      "nazwa": "whatsapp",
+      "opis": "Sprawdza i przeładowuje połączenie z WhatsAppem."
+    },
+    {
+      "nazwa": "wyslij",
+      "opis": "Po wpisaniu TAK zatwierdza wysyłkę do podwykonawców."
+    },
+    {
+      "nazwa": "stop",
+      "opis": "Zatrzymuje wysyłkę."
+    },
+    {
+      "nazwa": "status",
+      "opis": "Komu wysłano, kto odpisał."
+    },
+    {
+      "nazwa": "pomin",
+      "opis": "Nie pisz do tej firmy, np. pomin biuro@firma.pl"
+    },
+    {
+      "nazwa": "pisma",
+      "opis": "Pisma do druku i naklejki na koperty (PDF na Biurku): pisma spoldzielnie | zarzadcy | wspolnoty | wszystko"
+    },
+    {
+      "nazwa": "przypomnij",
+      "opis": "Ustawia przypomnienia z dane.json na WhatsAppie właściciela (każde raz)."
+    }
+  ],
+  "ustawienia": {
+    "imie_nazwisko": "Adam Właściciel",
+    "telefon": "600 123 456",
+    "co_minut": 6,
+    "od_godziny": 8,
+    "do_godziny": 16,
+    "adres": ""
+  }
+}
