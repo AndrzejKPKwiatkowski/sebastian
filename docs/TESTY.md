@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.58.0 — Bez danych osobowych w repozytorium
+
+`test_prywatnosc.BezDanychOsobowych`: żaden plik w repozytorium nie zawiera zakazanych słów (adresy, telefony, nazwiska — zapisane jako skróty SHA-256 z solą, więc test niczego nie ujawnia); `prywatne.DOMYSLNE` są neutralne. `test_nowa_praca.*.test_firma_z_ustawien`: firma, stanowisko i słownik tylko z `data/prywatne.json`.
+
 ## 2.57.0 — Budynki
 
 - `test_budynki.py` (zmyślone firmy, udawana wysyłka): w repozytorium nie ma list firm ani adresu nadawcy; bez listy, bez adresu albo bez TAK nic nie wychodzi; każdy adres dostaje mail raz, a ponowne uruchomienie wysyła tylko brakujące; w tle nic bez zatwierdzenia; rozpoznawanie odpowiedzi; przypomnienie trafia do kolejki raz i na właściwą godzinę, a po terminie wcale; pisma i naklejki PDF z polskimi znakami.

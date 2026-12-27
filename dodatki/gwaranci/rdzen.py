@@ -1135,11 +1135,11 @@ def set_status(c, bid, status):
 
 # ================================================================ poczta (skrzynka Sebastiana, Gmail z hasłem aplikacji)
 
-SEB_MAIL = "twoj.sebastian@gmail.com"
+SEB_MAIL = __import__("prywatne").get("sebastian_gmail") or "twoj.sebastian@gmail.com"   # 2.57: z data/prywatne.json
 
 
 def mailbox(ctx, c):
-    """(adres, hasło aplikacji) skrzynki Sebastiana (domyślnie twoj.sebastian@gmail.com): własne ustawienie dodatku
+    """(adres, hasło aplikacji) skrzynki Sebastiana (domyślnie „sebastian_gmail” z data/prywatne.json): własne ustawienie dodatku
     albo — w parze, adres razem z hasłem — skrzynka Sebastiana z dodatku Rekrutacja."""
     addr = meta_get(c, "poczta") or ""
     addr = addr if EMAIL_OK.match(addr) else ""                # np. wklejone polecenie zamiast adresu

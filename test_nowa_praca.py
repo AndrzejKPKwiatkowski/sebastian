@@ -206,11 +206,14 @@ class NowaPraca(RekrutacjaBase):
 
     # ---------------------------------------------------------------- poufność
     def test_firma_z_ustawien(self):
-        for name in ("nowa_praca.py", "praca_panel.py", "szablony/praca_start.html"):
+        """2.57: firma, stanowisko i słownik tylko z data/prywatne.json — w kodzie żadnych nazw pracodawcy."""
+        import prywatne as PRV
+        for name in ("nowa_praca.py", "praca_panel.py", "ksiega.py", "szablony/praca_start.html"):
             src = (HERE / "dodatki" / "rekrutacja" / name).read_text(encoding="utf-8")
-            self.assertNotRegex(re.sub(r"„X”, „iX”|NIE inna firma", "", src), r"PKO")
-        self.assertIn("Firma", self.NP.STANOWISKO)
-        self.assertIn("BankowośćFirmowa24", self.NP.SLOWNIK_PROMPT)
+            self.assertNotRegex(src, r"\bBank [A-Z]|S\.A\.|contact center")
+        self.assertEqual((self.NP.BANK, self.NP.STANOWISKO, self.NP.SLOWNIK_PROMPT),
+                         (PRV.get("praca_firma"), PRV.get("praca_stanowisko"), PRV.get("praca_slownik")))
+        self.assertIn(self.NP.BANK, self.NP.KOREKTA_PROMPT)
         fid = self.add_doc()
         self.NP.process(self.ctx, fid)
         self.assertEqual(self.NP.redo_all(self.ctx), 1)

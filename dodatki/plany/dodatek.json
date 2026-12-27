@@ -22,10 +22,10 @@
     }
   ],
   "ustawienia": {
-    "planer": "Adam Właściciel",
+    "planer": "@prywatne:wlasciciel_imie",
     "planer_licencja": "PL.25.EFC.00188/PL.24.EFG.01821",
-    "planer_telefon": "+48 600 123 456",
-    "planer_email": "adam.wlasciciel@inpartners.pl",
+    "planer_telefon": "@prywatne:planer_telefon",
+    "planer_email": "@prywatne:planer_email",
     "rezerwa_krotnosc": 6,
     "kpp_lata": 20,
     "kpp_podzial_podstawowa_proc": 50,

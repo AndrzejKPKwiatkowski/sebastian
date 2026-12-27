@@ -16,7 +16,8 @@ from pathlib import Path
 
 from . import dane as D
 
-MAIL, KONTO = "twoj.adres@e.email", "murena"      # konto Murena, które Sebastian już obsługuje
+KONTO = "murena"                                              # konto Murena, które Sebastian już obsługuje
+MAIL = (__import__("prywatne").get("budynki_email") or "twoj.adres@e.email").lower()   # 2.58: adres z data/prywatne.json
 MARK = "X-Sebastian-Budynki"
 TEMAT_ODP = "obsługa budynku"
 BRAK = "Brak listy adresatów (data/dodatki/budynki/dane.json)."

@@ -51,7 +51,7 @@
     "tylko_adresaci": true,
     "smtp_host": "",
     "smtp_port": 587,
-    "nadawca_nazwa": "Adam Właściciel",
+    "nadawca_nazwa": "@prywatne:wlasciciel_imie",
     "kopia_w_wyslanych": true,
     "tresc": "Dzień dobry,\n\ndziękuję za odpowiedź. Zgodnie z zapowiedzią przesyłam link do krótkiego nagrania, w którym wyjaśniam, co wydarzyło się w Conseq i co warto zrobić:\n\n{link}\n\nZ góry przepraszam za jakość nagrania — nagrywałem je w drodze, bo zależało mi, żeby jak najszybciej przekazać Państwu tę informację.\n\nLink prowadzi wyłącznie do filmu na YouTube — nie trzeba się nigdzie logować ani podawać żadnych danych.\n\nGdyby pojawiły się pytania, jestem do dyspozycji — wystarczy odpowiedzieć na tę wiadomość albo zadzwonić.\n\nZ poważaniem\nAdam Właściciel",
     "pomin_domeny": "inpartners.pl",

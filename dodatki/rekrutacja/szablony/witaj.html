@@ -9,7 +9,7 @@
 
   {% if k == 1 and klient %}
     <h1>Cześć, {{ f.osoba.imie or 'miło Cię poznać' }}</h1>
-    <p class="lead">Jestem Sebastian, asystent Adama Właściciela. Od dziś pomagam Ci szukać pracy. Zanim zacznę, przejdziemy razem przez kilka krótkich kroków.</p>
+    <p class="lead">Jestem Sebastian, asystent {{ wlasciciel_dop }}. Od dziś pomagam Ci szukać pracy. Zanim zacznę, przejdziemy razem przez kilka krótkich kroków.</p>
     <div class="card">
       <h3>Co będę robił</h3>
       <ol class="steps">
@@ -54,7 +54,7 @@
     <p class="lead">Z niej pójdą aplikacje i na nią przyjdą odpowiedzi od pracodawców.</p>
     <div class="card">
       {% if me %}<div class="note ok">Podłączona: {{ me }}. Możesz przejść dalej albo podłączyć ją ponownie.</div>{% endif %}
-      {% set adres = me or f.osoba.email or ('' if klient else 'asystentka.stara@example.com') %}{% include "_skrzynka.html" %}
+      {% set adres = me or f.osoba.email or ('' if klient else (domyslna_skrzynka or '')) %}{% include "_skrzynka.html" %}
       {% if klient %}<p class="small soft" style="margin-top:12px">Po kliknięciu „Sprawdź i dalej” zaloguję się do skrzynki, żeby sprawdzić hasło — nic nie czytam i nic nie wysyłam. Później czytam tylko odpowiedzi na wysłane przeze mnie aplikacje. Dostęp odbierzesz w każdej chwili, usuwając hasło aplikacji na stronie Google.</p>{% endif %}
     </div>
     <div class="actions"><button class="btn plain" name="wstecz" value="1" formnovalidate>Wstecz</button><span style="flex:1"></span><button class="btn big">Sprawdź i dalej</button></div>

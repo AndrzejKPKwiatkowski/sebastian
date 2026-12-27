@@ -1,4 +1,4 @@
-"""Nowa praca (2.48.0) — wdrożenie Agi w nowej firmie: nagrania szkoleń → transkrypcja → wiki, podręcznik, testy, scenki, fiszki, czat.
+"""Nowa praca (2.48.0) — wdrożenie w nowej pracy (firma i stanowisko z data/prywatne.json): nagrania szkoleń → transkrypcja → wiki, podręcznik, testy, scenki, fiszki, czat.
 
 POUFNOŚĆ: wszystko zostaje na tym Macu.
 - transkrypcja: mlx-whisper (lokalnie, w osobnym procesie),
@@ -9,9 +9,11 @@ POUFNOŚĆ: wszystko zostaje na tym Macu.
 import contextlib, datetime as dt, difflib, html as H, json, re, shutil, sqlite3, subprocess, sys, threading, time, unicodedata
 from pathlib import Path
 
-BANK = "Nowa firma"                                         # 2.48.1: Firma , NIE inna firma
-STANOWISKO = ("nowe stanowisko w nowej firmie (infolinia dla firm: dzwonią głównie "
-              "właściciele jednoosobowych działalności i spółek, gdy mają problem techniczny albo czegoś nie rozumieją)")
+import prywatne as PRV                                           # 2.57: firma, stanowisko i słownik tylko w data/prywatne.json
+BANK = PRV.get("praca_firma")                                     # nazwa zachowana dla zgodności (firma, nie tylko bank)
+STANOWISKO = PRV.get("praca_stanowisko")
+STANOWISKO_KROTKO = PRV.get("praca_stanowisko_krotko")
+KLIENCI = PRV.get("praca_klienci")
 AUDIO = {".mp3", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".flac", ".wma", ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp"}
 DOCS = {".pdf", ".docx", ".pptx", ".txt", ".md", ".srt", ".vtt"}
 OLLAMA = "http://127.0.0.1:11434/api/chat"
@@ -19,9 +21,7 @@ WHISPER_DOMYSLNY = "mlx-community/whisper-large-v3-mlx"          # najcięższy,
 WHISPER_PODGLAD = "mlx-community/whisper-large-v3-turbo"          # szybki podgląd
 DIARYZACJA = "pyannote/speaker-diarization-3.1"
 FILTR_CZYSZCZENIA = "highpass=f=70,lowpass=f=7600,afftdn=nf=-25:tn=1,dynaudnorm=f=200:g=11:p=0.9"
-SLOWNIK_PROMPT = ("Szkolenie nowej firmie, dział obsługi klientów. Firma, BankowośćFirmowa24, Bank24, aplikacja AplikacjaMobilna, "
-                  "Autoryzator, JDG, spółka z o.o., przelew, BLIK, uprawnienia użytkowników, limit, karta firmowa, rachunek firmowy, "
-                  "CEIDG, KRS, NIP, REGON.")
+SLOWNIK_PROMPT = PRV.get("praca_slownik")
 LOCK = threading.Lock()
 
 
@@ -369,15 +369,17 @@ def assign_speakers(segs, turns):
     return segs, {v: v for v in names.values()}
 
 
-KOREKTA_PROMPT = """Poniżej kawałki automatycznej transkrypcji szkolenia w nowej firmie (dział obsługi).
-To jest bank Firma — gdy w kontekście „naszego banku” pojawia się „X”, „iX” albo podobnie brzmiące słowo, to zwykle źle
-rozpoznane „Firma” / „BankowośćFirmowa24” (ale nazw innych banków, o których mowa wprost jako o konkurencji, nie zmieniaj).
+KOREKTA_PROMPT = """Poniżej kawałki automatycznej transkrypcji szkolenia w nowej pracy (@@FIRMA@@).
+@@UWAGI@@
 Popraw TYLKO oczywiste błędy rozpoznawania mowy: przekręcone słowa i nazwy (np. bankowe nazwy systemów, produktów, skróty),
 interpunkcję i wielkie litery. NIE zmieniaj sensu, NIE dopisuj treści, NIE skracaj. Jeśli nie masz pewności — zostaw bez zmian.
 Zwróć JSON: {{"poprawki": {{"<nr>": "<poprawiony tekst>"}}}} — tylko kawałki, które naprawdę wymagają poprawy.
 
 {kawalki}
 """
+_esc = lambda t: str(t).replace("{", "{{").replace("}", "}}")                                    # noqa: E731
+KOREKTA_PROMPT = KOREKTA_PROMPT.replace("@@FIRMA@@", _esc(BANK)).replace("@@UWAGI@@", _esc(
+    PRV.get("praca_korekta_uwagi") or "Nazwy własne firmy i jej produktów mogły zostać źle rozpoznane — popraw je, gdy kontekst jest jasny."))
 
 
 def correct_segments(ctx, segs, on_progress=None, batch=40):
@@ -531,7 +533,7 @@ Poniżej fragment {co} ze szkolenia (w nawiasach kwadratowych czas w nagraniu al
 Nagranie mogło być słabej jakości — jeśli coś brzmi bez sensu, NIE zgaduj, oznacz to jako niepewne.
 
 Wypisz TEMATY omawiane w tym fragmencie (zwykle 1–4). Dla każdego tematu:
-- "tytul": krótki, rzeczowy tytuł hasła jak w encyklopedii (np. „Blokada dostępu do BankowośćFirmowa24”),
+- "tytul": krótki, rzeczowy tytuł hasła jak w encyklopedii (np. „Blokada dostępu do bankowości firmowej”),
 - "od": znacznik czasu z nawiasu, w którym temat się zaczyna (dokładnie tak, jak w tekście),
 - "prosto": 2–4 zdania prostym językiem — o co chodzi i po co to jest (Aga ma ROZUMIEĆ, nie wkuwać),
 - "punkty": najważniejsze informacje (lista krótkich zdań, fakty z nagrania, bez zmyślania),
@@ -1003,11 +1005,11 @@ def answer(ctx, question, slug=None, thread="ogolny"):
 
 # ================================================================ scenki (rozmowa z „klientem”)
 
-SCENE_SYSTEM = ("Grasz KLIENTA FIRMOWEGO dzwoniącego na infolinię nowej firmie dla firm. Rola: {klient}. Sytuacja: {sytuacja}. "
+SCENE_SYSTEM = ("Grasz KLIENTA (" + KLIENCI.replace("{", "(").replace("}", ")") + ", firma: " + BANK.replace("{", "(").replace("}", ")") + "). Rola: {klient}. Sytuacja: {sytuacja}. "
                 "Mów naturalnie, krótko (1–3 zdania), jak prawdziwy klient: czasem zdenerwowany, czasem niepewny, nie znasz "
-                "bankowych nazw. NIE podpowiadaj rozwiązania i nie wychodź z roli. Gdy konsultantka (Aga) rozwiąże problem — "
+                "fachowych nazw. NIE podpowiadaj rozwiązania i nie wychodź z roli. Gdy konsultantka (Aga) rozwiąże problem — "
                 "podziękuj i zakończ.")
-SCENE_EVAL = """Oceń, jak Aga (konsultantka infolinii nowej firmie dla firm) poprowadziła rozmowę. Scenka: {sytuacja}.
+SCENE_EVAL = """Oceń, jak Aga (@@STANOWISKO@@) poprowadziła rozmowę. Scenka: {sytuacja}.
 Wzorcowe kroki (z materiałów szkoleniowych): {kroki}
 Wiedza z wiki: {wiki}
 Rozmowa:
@@ -1016,6 +1018,7 @@ Rozmowa:
 Zwróć JSON: {{"ocena": 1-5, "dobrze": ["co zrobiła dobrze"], "popraw": ["co poprawić — konkretnie"],
 "wzorcowa_odpowiedz": "jak mogłaby brzmieć dobra odpowiedź (2–5 zdań)", "do_powtorki": ["tematy z wiki do powtórki"]}}
 Oceniaj życzliwie, ale rzetelnie. Nie wymyślaj procedur spoza materiałów."""
+SCENE_EVAL = SCENE_EVAL.replace("@@STANOWISKO@@", _esc(f"{STANOWISKO_KROTKO}, {BANK}"))
 
 
 def scene_reply(ctx, sid, aga_text=None):
@@ -1302,7 +1305,7 @@ def handbook_pdf(ctx, dest, slugs=None, title="Mój podręcznik", subtitle=""):
         canv.line(18 * mm, A4[1] - 12 * mm, A4[0] - 18 * mm, A4[1] - 12 * mm)
         canv.restoreState()
     story = [Spacer(1, 70 * mm), para(title, "t"), Spacer(1, 6 * mm)] + ([para(subtitle, "st"), Spacer(1, 4 * mm)] if subtitle else []) + [
-             para("Nowe stanowisko · Nowa firma", "st"), Spacer(1, 4 * mm),
+             para(H.escape(f"{STANOWISKO_KROTKO} · {BANK}"), "st"), Spacer(1, 4 * mm),
              para(f"Opracowane przez Sebastiana z Twoich szkoleń · {dt.date.today():%d.%m.%Y}", "st"), Spacer(1, 30 * mm),
              para("Wszystko prostym językiem. Procedury — krok po kroku, tak jak na szkoleniu. "
                   "Po każdym rozdziale: „Sprawdź się” i scenki z klientem do przećwiczenia.", "st"), PageBreak(),

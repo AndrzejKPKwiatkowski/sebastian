@@ -582,7 +582,7 @@ def _klient_internet(ctx, action):
 
 
 def cmd_praca(ctx, args):
-    """2.48: „Nowa praca” — wdrożenie Agi w nowej firmie (nagrania szkoleń → wiki, podręcznik, testy; wszystko lokalnie)."""
+    """2.48: „Nowa praca” — wdrożenie w nowej pracy (nagrania szkoleń → wiki, podręcznik, testy; wszystko lokalnie)."""
     from . import nowa_praca as NP, panel
     sub = (args[0] if args else "status").lower()
     if sub == "wlacz":

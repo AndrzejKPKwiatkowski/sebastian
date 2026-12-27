@@ -52,7 +52,7 @@
     }
   ],
   "ustawienia": {
-    "doradca": "Adam Właściciel",
+    "doradca": "@prywatne:wlasciciel_imie",
     "max_firm": 3,
     "kara_za_firme_zl": 5
   }

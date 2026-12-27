@@ -22,7 +22,10 @@ def normalized(value):
 def protected(r,extra=()):
     if (r['account'],r['sender'].casefold()) in extra:return True
     text=normalized(r.get('sender_name','')+' '+r['sender'])
-    return r['account']=='partners' and (('dawid' in text and 'nazwisko_a' in text) or ('tomasz' in text and 'nazwisko_b' in text))
+    # 2.57: lista „wazni_nadawcy” (imię i nazwisko) tylko w data/prywatne.json
+    import prywatne
+    people=[normalized(p).split() for p in prywatne.get('wazni_nadawcy') or [] if isinstance(p,str)]
+    return r['account']=='partners' and any(words and all(w in text for w in words) for words in people)
 
 def priority(d,today,extra=()):
     ai=d['ai'];is_protected=protected(d,extra)

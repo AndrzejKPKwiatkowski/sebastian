@@ -185,6 +185,7 @@ class VoiceNotes(AddonBase):
             self.assertIn("Długa sprawa", self.sent(con)[-1])
 
     def test_retro_only_witek_from_chosen_day_then_only_new(self):
+        self.ctx.set_setting("wstecz_osoba", "Witold Lipko; Witek Lipko; Lipko Witold; Lipko Witek")   # 2.57: domyślnie puste
         words = " ".join(["słowo"] * 300)                                # ok. 136 s mowy
         self.clock.t = dt.datetime.combine(dt.date(2026, 11, 22), dt.time(16, 30), TZ)
         self.old_voice(self.at(9, 0, dt.date(2026, 11, 21)), words, who="Witek Lipko", chat="483")         # wczoraj
@@ -206,6 +207,7 @@ class VoiceNotes(AddonBase):
             self.assertEqual([x["wstecz"] for x in self.packs()], [1, 0])
 
     def test_retro_nothing_found_tells_owner(self):
+        self.ctx.set_setting("wstecz_osoba", "Witold Lipko; Witek Lipko; Lipko Witold; Lipko Witek")   # 2.57: domyślnie puste
         self.clock.t = dt.datetime.combine(dt.date(2026, 11, 22), dt.time(16, 30), TZ)
         with self.con() as con:
             self.tick(con)

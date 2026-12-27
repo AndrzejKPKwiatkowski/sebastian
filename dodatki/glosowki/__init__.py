@@ -8,7 +8,7 @@ Przebieg:
   3. Gdy łączna długość ≥ `prog_sekund` (2 minuty): lokalny model robi podsumowanie — o czym, o co pyta,
      co jest do zrobienia — i Sebastian wysyła je właścicielowi, a zaraz potem pyta, czy przysłać całą treść.
   4. „tak” → cała treść (w częściach, jeśli długa); „nie” → nic; „treść 3” → dowolna wcześniejsza paczka.
-  Jedyne działanie wstecz: przy pierwszym uruchomieniu — wszystkie głosówki od `wstecz_osoba` (Witold Lipko)
+  Jedyne działanie wstecz: przy pierwszym uruchomieniu — wszystkie głosówki od `wstecz_osoba` (imię i nazwisko z ustawień)
   z dnia `wstecz_dzien` (22.11.2026), złożone w jedno podsumowanie (bez progu 2 minut).
   W godzinach ciszy podsumowania czekają do rana (chyba że `w_ciszy` = true).
   Nagrania nie są zapisywane — tylko tekst w lokalnej bazie na Macu.

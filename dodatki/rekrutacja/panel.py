@@ -1015,6 +1015,7 @@ def make_app(ctx, hosts=None, client=False):
     app.jinja_env.globals.update(STATUS=R.STATUS, STEPS=STEPS, TOOLS=R.TOOLS, LEVELS=R.LEVELS, WANT=R.WANT, AVOID=R.AVOID)
     app.jinja_env.filters["loads"] = lambda s: json.loads(s or "[]")
     app.jinja_env.globals["klient"] = client
+    app.jinja_env.globals["wlasciciel_dop"] = __import__("prywatne").get("wlasciciel_dopelniacz")   # 2.57
 
     def rz(fem, masc):
         """Forma zależna od płci osoby z bazy faktów (Aga i domyślnie: żeńska)."""
@@ -1421,7 +1422,8 @@ def make_app(ctx, hosts=None, client=False):
             f = R.load_facts(ctx) if k in (2, 3) else f
         me, seb = R.mailboxes(g.db)
         from . import cv_import as CVI
-        return render_template("witaj.html", k=k, f=f, error=error, me=me, seb=seb or "twoj.sebastian@gmail.com",
+        return render_template("witaj.html", k=k, f=f, error=error, me=me, seb=seb or __import__("prywatne").get("sebastian_gmail"),
+                               domyslna_skrzynka=__import__("prywatne").get("asystentka_email"),
                                seb_ok=bool(seb), has_photo=bool(photo_path(ctx, f)), cv=CVI.state(g.db), zgody=R.meta_get(g.db, "zgody"))
 
     def save_consent(f):
@@ -2128,7 +2130,7 @@ def make_app(ctx, hosts=None, client=False):
         sources = g.db.execute("SELECT * FROM zrodla ORDER BY id").fetchall()
         firms = g.db.execute("SELECT COUNT(*) n, SUM(uzyta) u FROM firmy").fetchone()
         keys = {k: bool(R.secret(ctx, k)) for k in ("adzuna_id", "adzuna_key", "jooble", "brave", "gemini")}
-        return render_template("ustawienia.html", prefs=PF.load(g.db), f=f, tab="ust", part=part, error=error, me=me, seb=seb, has_photo=bool(photo_path(ctx, f)), has_signature=bool(signature_path(ctx)), writer=D.writer_model(ctx), cbop_wynik=R.meta_get(g.db, "cbop_wynik"), gemini_status=GM.status(ctx),
+        return render_template("ustawienia.html", prefs=PF.load(g.db), f=f, tab="ust", part=part, error=error, me=me, seb=seb or __import__("prywatne").get("sebastian_gmail"), has_photo=bool(photo_path(ctx, f)), has_signature=bool(signature_path(ctx)), writer=D.writer_model(ctx), cbop_wynik=R.meta_get(g.db, "cbop_wynik"), gemini_status=GM.status(ctx),
                                sources=sources, firms=firms, keys=keys)
 
     try:                                                                     # 2.30: „Uczy się o Tobie” — tylko pamięć Agi

@@ -58,8 +58,8 @@
     }
   ],
   "ustawienia": {
-    "imie_nazwisko": "Adam Właściciel",
-    "telefon": "600 123 456",
+    "imie_nazwisko": "@prywatne:wlasciciel_imie",
+    "telefon": "@prywatne:planer_telefon",
     "co_minut": 6,
     "od_godziny": 8,
     "do_godziny": 16,

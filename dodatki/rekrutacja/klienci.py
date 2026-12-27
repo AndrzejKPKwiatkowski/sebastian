@@ -9,6 +9,7 @@ To samo narzędzie, którym szukała pracy Aga, ale dla wielu osób naraz:
 
 Dane Agi (główny folder dodatku) zostają nietknięte.
 """
+import prywatne as PRV                                           # 2.57: dane właściciela z data/prywatne.json
 import contextlib, datetime as dt, json, os, re, secrets, sqlite3, threading, time, unicodedata
 from pathlib import Path
 
@@ -226,14 +227,14 @@ def invite_mail(base, cl, link):
         return "brak skrzynki Sebastiana"
     first = cl["imie_nazwisko"].split()[0]
     fem = cl.get("plec") != "m"
-    intro = (f"Cześć, {first}! Tu Sebastian — asystent Adama Właściciela. Od dziś pomogę Ci szukać pracy: sam znajdę "
+    intro = (f"Cześć, {first}! Tu Sebastian — asystent {PRV.get('wlasciciel_dopelniacz')}. Od dziś pomogę Ci szukać pracy: sam znajdę "
              "pasujące oferty, do każdej przygotuję dopasowane CV i list motywacyjny, a gdy je zatwierdzisz, wyślę je z Twojej "
              "skrzynki i dopilnuję odpowiedzi.")
     rows = [("Jak zacząć", "kliknij przycisk poniżej, ustaw hasło i przejdź przez krótki start (ok. 15 minut)"),
             ("Co będzie potrzebne", "CV (PDF albo Word) i dostęp do swojej skrzynki Gmail"),
             ("Pierwszy tydzień", "spokojnie: kilka ofert dziennie, każdą aplikację zatwierdzasz jednym kliknięciem"),
             ("Prywatność", "dane leżą na komputerze Andrzeja, widzisz je tylko Ty; możesz je usunąć w każdej chwili")]
-    text = (f"Cześć, {first}!\n\nTu Sebastian — asystent Adama Właściciela. Od dziś pomogę w szukaniu pracy.\n\n"
+    text = (f"Cześć, {first}!\n\nTu Sebastian — asystent {PRV.get('wlasciciel_dopelniacz')}. Od dziś pomogę w szukaniu pracy.\n\n"
             f"Start: {link}\n\n" + "\n".join(f"• {a}: {b}" for a, b in rows) + "\n\nSebastian")
     html = MS.render("Zaczynamy szukać pracy", intro, rows, [("Zaczynam", link)],
                      "Link działa do ustawienia hasła. Gdyby wygasł — napisz do Andrzeja, wyśle nowy.")
@@ -325,7 +326,7 @@ class Dispatcher:
             return [b"ok"]
         body = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
                 "<title>Sebastian — szukanie pracy</title><body style='font-family:system-ui;max-width:520px;margin:12vh auto;"
-                "padding:0 20px;color:#262220'><h1 style='color:#6b2337'>Sebastian</h1><p>Asystent szukania pracy Adama Właściciela. "
+                "padding:0 20px;color:#262220'><h1 style='color:#6b2337'>Sebastian</h1><p>Asystent szukania pracy " + PRV.get("wlasciciel_dopelniacz") + ". "
                 "Do swojego panelu wchodzisz przez link z maila powitalnego.</p></body>").encode()
         start_response("404 Not Found" if path != "/" else "200 OK", [("Content-Type", "text/html; charset=utf-8")])
         return [body]

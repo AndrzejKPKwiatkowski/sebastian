@@ -27,7 +27,7 @@ SETTINGS_FILE = "learner.json"
 
 DEFAULTS = {
     # Kim jest właściciel — model zbiera fakty o tej osobie
-    "OWNER_NAME": "Adam Właściciel",
+    "OWNER_NAME": __import__("prywatne").get("wlasciciel_imie") or "Właściciel",   # 2.57: z data/prywatne.json
     "OWNER_CONTEXT": "Właściciel dysku i skrzynek. Planowanie finansowe w inPartners, sprawy prywatne i rodzinne. Pisze po polsku.",
     # Ollama
     "OLLAMA_URL": "http://127.0.0.1:11434",

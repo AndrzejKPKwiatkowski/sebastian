@@ -17,14 +17,16 @@ nie = odmawia; wypisz = prosi o usunięcie / nie wysyłanie; autoodpowiedz = aut
 ODPOWIEDŹ:
 {text}"""
 
-DRAFT = """Napisz krótką, ciepłą i konkretną odpowiedź mailową Adama Właściciela (inPartners) na wiadomość poniżej.
+DRAFT = """Napisz krótką, ciepłą i konkretną odpowiedź mailową @@DOP@@ (inPartners) na wiadomość poniżej.
 Kontekst kampanii: {typ} — „{temat}”. Etykieta odpowiedzi: {etykieta}. Cel: {cel}.
 Po polsku, forma „Pan/Pani” jeśli rozmówca jej używa. Bez obietnic finansowych i bez danych, których nie ma w wiadomości.
-Gdy ktoś prosi o wypisanie — tylko potwierdź usunięcie adresu i przeproś za kłopot. Zakończ podpisem „Adam Właściciel”.
+Gdy ktoś prosi o wypisanie — tylko potwierdź usunięcie adresu i przeproś za kłopot. Zakończ podpisem „@@IMIE@@”.
 Odpowiedz wyłącznie JSON-em: {{"temat": "Re: …", "tresc": "…"}}
 
 WIADOMOŚĆ ({kto}):
 {text}"""
+import prywatne as _P                                                           # 2.57: imię i nazwisko z data/prywatne.json
+DRAFT = DRAFT.replace("@@DOP@@", _P.get("wlasciciel_dopelniacz")).replace("@@IMIE@@", _P.get("wlasciciel_imie") or "podpis nadawcy")
 
 
 def rule_label(row):

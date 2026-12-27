@@ -31,7 +31,8 @@ class Ctx:
         return self.root
 
     def settings(self):
-        return dict(MANIFEST["ustawienia"])
+        import dodatki_host                                          # 2.57: „@prywatne:…” jak w prawdziwym hoście
+        return dodatki_host.resolve_private(dict(MANIFEST["ustawienia"]))
 
     def ask(self, prompt, as_json=False, **kw):
         self.asked.append(prompt)
@@ -234,7 +235,10 @@ class Prezentacja(unittest.TestCase):
         old = M.insurance_for
         M.insurance_for = lambda ctx_, kid: ins if str(kid) == "7" else None
         try:
-            out = M.generate(ctx, pid)
+            import prywatne as PRV                                   # 2.57: kontakt planera z data/prywatne.json
+            from unittest.mock import patch
+            with patch.object(PRV, "wczytaj", lambda: {"planer_telefon": "+48 600 123 456", "planer_email": "adam.wlasciciel@inpartners.pl"}):
+                out = M.generate(ctx, pid)
         finally:
             M.insurance_for = old
         from dodatki.plany import prezentacja as P

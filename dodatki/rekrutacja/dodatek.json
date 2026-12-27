@@ -64,7 +64,7 @@
     },
     {
       "nazwa": "praca",
-      "opis": "Nowa praca Agi (Nowa firma): praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--odsiew|--transkrypcja] · praca sprawdz [zastosuj] · praca ksiega [od-nowa|teraz] · praca (status). Nagrania szkoleń → transkrypcja, wiki, podręcznik, testy — lokalnie."
+      "opis": "Nowa praca (firma i stanowisko w data/prywatne.json): praca wlacz · praca powitanie adres@gmail.com · praca narzedzia [instaluj] · praca token · praca od-nowa [--odsiew|--transkrypcja] · praca sprawdz [zastosuj] · praca ksiega [od-nowa|teraz] · praca (status). Nagrania szkoleń → transkrypcja, wiki, podręcznik, testy — lokalnie."
     }
   ],
   "ustawienia": {

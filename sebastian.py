@@ -71,10 +71,11 @@ def init():
     if not (DATA/'config.json').exists():
         write_json(DATA/'config.json',{'model':'','ollama':'http://127.0.0.1:11434',
           'webui_container':'','docker_path':'','max_chars':12000,
-          'accounts':[
+          # 2.57: adresy skrzynek tylko z data/prywatne.json („konta_poczty”) — w repozytorium same przykłady
+          'accounts':__import__('prywatne').get('konta_poczty') or [
           {'id':'gmail','scope':'private','user':'twoj.adres@gmail.com','host':'imap.gmail.com','folders':['INBOX'],'sent_folder':''},
           {'id':'murena','scope':'private','user':'twoj.adres@e.email','host':'mail.ecloud.global','folders':['INBOX'],'sent_folder':''},
-          {'id':'partners','scope':'work','user':'adam.wlasciciel@inpartners.pl','host':'webmail.inpartners.pl','folders':['INBOX'],'sent_folder':''}]})
+          {'id':'partners','scope':'work','user':'imie.nazwisko@inpartners.pl','host':'webmail.inpartners.pl','folders':['INBOX'],'sent_folder':''}]})
     if not (DATA/'panel.token').exists(): (DATA/'panel.token').write_text(secrets.token_urlsafe(32))
     if not (DATA/'session.key').exists(): (DATA/'session.key').write_text(secrets.token_hex(32))
     db().close()
@@ -621,6 +622,7 @@ def main():
     a=sp.add_parser('learn-history'); a.add_argument('--limit',type=int,default=50)
     a=sp.add_parser('learn-rag'); a.add_argument('action',choices=['export','sync']); a.add_argument('--limit',type=int,default=100000)
     for name in ('init','doctor','serve','demo','report','bridge','backup','morning-setup'): sp.add_parser(name)
+    a=sp.add_parser('prywatne',help='Dane prywatne (data/prywatne.json, poza repozytorium): pokaż / ustaw KLUCZ WARTOŚĆ'); a.add_argument('reszta',nargs=argparse.REMAINDER)
     a=sp.add_parser('password'); a.add_argument('account',choices=['gmail','murena','partners'])
     a=sp.add_parser('folders'); a.add_argument('account',choices=['gmail','murena','partners'])
     a=sp.add_parser('sent'); a.add_argument('account'); a.add_argument('folder')
@@ -634,6 +636,8 @@ def main():
     a=sp.add_parser('schedule'); a.add_argument('action',choices=['install','remove'])
     a=sp.add_parser('morning-run'); a.add_argument('--force',action='store_true')
     args=p.parse_args()
+    if args.cmd=='prywatne':
+        import prywatne; sys.exit(prywatne.cmd(args.reszta))
     if args.cmd.startswith('wa-') or args.cmd in ('dodatki','dodatek'):
         if not (DATA/'config.json').exists(): raise RuntimeError('Najpierw python sebastian.py init')
         wa_command(args); return

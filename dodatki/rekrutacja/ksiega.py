@@ -15,7 +15,7 @@ from pathlib import Path
 from . import nowa_praca as NP
 
 TITLE = "Podręcznik nowej pracy"
-SUBTITLE = "Nowe stanowisko · Nowa firma"
+SUBTITLE = f"{NP.STANOWISKO_KROTKO} · {NP.BANK}"                     # 2.57: z data/prywatne.json
 WERSJA_PROMPTOW = "1"
 RAMKI = {"ZAPAMIĘTAJ": ("Zapamiętaj", "#f4ecdb", "#b8934a"), "UWAGA": ("Uwaga", "#f7ecee", "#7b1e2e"),
          "W PRAKTYCE": ("W praktyce", "#eaf3ee", "#2e7d4f"), "KROK PO KROKU": ("Krok po kroku", "#eef1f6", "#3d5a80")}
@@ -681,7 +681,7 @@ def cover_png(path):
         tw = d.textlength(line, font=fb)
         d.text(((w - tw) / 2, y), line, font=fb, fill="white")
         y += 160
-    for line in ("Inspektor w contact center", "dla klientów firmowych", "Nowa firma"):
+    for line in (NP.STANOWISKO_KROTKO, NP.BANK):
         tw = d.textlength(line, font=fr)
         d.text(((w - tw) / 2, y + 60), line, font=fr, fill="#f4ecdb")
         y += 80

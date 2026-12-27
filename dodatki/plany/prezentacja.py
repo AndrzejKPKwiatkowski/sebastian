@@ -182,8 +182,9 @@ def planer(dane, st):
     p = dict(dane.get("planer") or {})
     p.setdefault("imie_nazwisko", st.get("planer") or "")
     p.setdefault("licencja", st.get("planer_licencja") or "")
-    p.setdefault("telefon", st.get("planer_telefon") or "")
-    p.setdefault("email", st.get("planer_email") or "")
+    import prywatne as PRV                                         # 2.57: dane kontaktowe z data/prywatne.json
+    p.setdefault("telefon", st.get("planer_telefon") or PRV.get("planer_telefon") or "")
+    p.setdefault("email", st.get("planer_email") or PRV.get("planer_email") or "")
     p.setdefault("effp", bool(p.get("licencja")))
     for k in ("imie_nazwisko", "licencja", "telefon", "email"):
         p[k] = str(p.get(k) or "")

@@ -15,7 +15,7 @@ from pathlib import Path
 
 W = None                      # moduł whatsapp (związany przez bind)
 log = logging.getLogger("sebastian.dodatki")
-HOST_VERSION = "2.57.0"
+HOST_VERSION = "2.58.0"
 PERMISSIONS = {
     "whatsapp.wysylanie": "wysyła Ci wiadomości i głosówki na WhatsAppie",
     "whatsapp.obserwacja": "czyta (tylko odczyt) Twoje rozmowy z obserwowanego WhatsAppa",
@@ -31,6 +31,16 @@ PERMISSIONS = {
 _LOADED = {}
 _STATE = {}                   # id → {"errors": n, "paused_until": ts, "last_tick": ts}
 
+
+
+def resolve_private(values):
+    """2.57: wartość „@prywatne:klucz” w ustawieniach dodatku → data/prywatne.json (repozytorium nie zna danych osobowych)."""
+    out = dict(values)
+    for k, v in values.items():
+        if isinstance(v, str) and v.startswith("@prywatne:"):
+            import prywatne
+            out[k] = prywatne.get(v.split(":", 1)[1], "") or ""
+    return out
 
 class AddonError(RuntimeError):
     pass
@@ -305,7 +315,7 @@ class Context:
         merged = dict(self.manifest.get("ustawienia", {}))
         with contextlib.suppress(Exception):
             merged.update(json.loads((self.folder() / "ustawienia.json").read_text(encoding="utf-8")))
-        return merged
+        return resolve_private(merged)
 
     def set_setting(self, key, value):
         defaults = self.manifest.get("ustawienia", {})

@@ -156,7 +156,7 @@ footer.foot i{width:8px;height:8px;border-radius:50%;background:var(--gold);disp
   {% block content %}{% endblock %}
 </div>
 {% endblock %}
-{% block foot %}<footer class="foot"><i></i> Sebastian · asystent rekrutacji · {{ 'asystent Adama Właściciela' if klient else 'działa na Twoim Macu' }}, decyzja zawsze należy do Ciebie</footer>{% endblock %}
+{% block foot %}<footer class="foot"><i></i> Sebastian · asystent rekrutacji · {{ ('asystent ' ~ wlasciciel_dop) if klient else 'działa na Twoim Macu' }}, decyzja zawsze należy do Ciebie</footer>{% endblock %}
 <script>document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;const t=document.getElementById(b.dataset.copy);navigator.clipboard.writeText(t.innerText||t.value).then(()=>{const o=b.textContent;b.textContent='Skopiowane';setTimeout(()=>b.textContent=o,1200)})});</script>
 </body>
 </html>

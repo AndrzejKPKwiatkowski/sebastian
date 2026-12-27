@@ -43,7 +43,8 @@ def register(app, ctx):
             model_ok = ""
         except NP.Poufne as e:
             model_ok = str(e)
-        return page("praca_start.html", files=files, nxt=nxt, model_ok=model_ok, tab_np="start")
+        return page("praca_start.html", files=files, nxt=nxt, model_ok=model_ok, tab_np="start",
+                    praca_stanowisko=NP.STANOWISKO_KROTKO, praca_firma=NP.BANK)
 
     @app.route("/praca/stan")
     def praca_stan():

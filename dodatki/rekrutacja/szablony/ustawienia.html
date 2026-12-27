@@ -141,7 +141,7 @@
   <h2>Skrzynki</h2>
   <p>Twoja: <b>{{ me or 'niepodłączona' }}</b><br>Sebastiana: <b>{{ seb or 'niepodłączona' }}</b></p>
   <details {{ 'open' if part in ('aga','sebastian') }}><summary>Podłącz skrzynkę ponownie</summary>
-    {% for who, label, adres in (('aga', 'Twoja skrzynka', me), ('sebastian', 'Skrzynka Sebastiana', seb or 'twoj.sebastian@gmail.com')) if not (klient and who == 'sebastian') %}
+    {% for who, label, adres in (('aga', 'Twoja skrzynka', me), ('sebastian', 'Skrzynka Sebastiana', seb or '')) if not (klient and who == 'sebastian') %}
     <form method="post" style="margin-top:14px"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="co" value="{{ who }}">
       <h3>{{ label }}</h3>{% include "_skrzynka.html" %}<div class="actions"><button class="btn ghost">Sprawdź i zapisz</button></div></form>
     {% endfor %}

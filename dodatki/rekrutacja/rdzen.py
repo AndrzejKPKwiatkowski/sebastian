@@ -96,7 +96,7 @@ def fill_clause(text, stanowisko=""):
 
 
 def format_phone(tel):
-    """+48 601 222 333 — polski numer zawsze z kierunkowym."""
+    """+48 600 100 200 — polski numer zawsze z kierunkowym."""
     d = re.sub(r"\D", "", tel or "")
     if len(d) == 9:
         d = "48" + d

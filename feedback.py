@@ -4,7 +4,7 @@ import re
 
 DEFAULT_TOPICS = {
     'InPartners': ['Klienci', 'Zespół', 'Prawo', 'Marketing', 'Asystenci', 'Partnerzy'],
-    'Nieruchomości': [], 'Rodzina': [], 'Agnieszka': [], 'Wyjazdy': [],
+    'Nieruchomości': [], 'Rodzina': [], 'Wyjazdy': [],          # 2.57: kategorie osobiste — „kategorie_prywatne” w data/prywatne.json
     'Dom': [], 'Finanse osobiste': [], 'Zdrowie': [], 'Rozwój i nauka': [], 'Inne': []
 }
 
@@ -24,8 +24,10 @@ def migrate(c):
             (SELECT MAX(time) FROM events WHERE message_id=messages.id AND action='decision'),
             CASE WHEN status IN ('done','ignored') THEN imported ELSE '' END, '')""")
     c.execute('CREATE TABLE IF NOT EXISTS topics(scope TEXT, parent TEXT, name TEXT, UNIQUE(scope,parent,name))')
+    import prywatne
+    extra = {t: [] for t in prywatne.get('kategorie_prywatne') or [] if isinstance(t, str)}
     for scope in ('private', 'work'):
-        for topic, children in DEFAULT_TOPICS.items():
+        for topic, children in {**DEFAULT_TOPICS, **extra}.items():
             c.execute('INSERT OR IGNORE INTO topics VALUES(?,?,?)', (scope, '', topic))
             for child in children:
                 c.execute('INSERT OR IGNORE INTO topics VALUES(?,?,?)', (scope, topic, child))
