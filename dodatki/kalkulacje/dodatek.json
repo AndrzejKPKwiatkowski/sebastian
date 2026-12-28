@@ -1,7 +1,7 @@
 {
   "id": "kalkulacje",
   "nazwa": "Kalkulacje ubezpieczeń",
-  "wersja": "1.5.0",
+  "wersja": "1.6.0",
   "rdzen": "2.45",
   "opis": "Formularz o kliencie z sumami z analizy (choroby, uszczerbek, życie + dodatkowe ryzyka) → składki z Warty, Vie na Życie, Simplei i Leadenhalla (SquareLife — życie), 3 warianty z klocków tych czterech (Rozszerzony nieco ponad budżet, Dopasowany ★, Budżetowy), PDF-y kalkulacji, wycinki i slajdy PPTX w stylu „Audyt Ubezpieczeń” (do importu w Google Prezentacjach). Tylko liczy — nie składa wniosków i nic nie wysyła do klienta. Tylko panel Andrzeja.",
   "domyslnie_wlaczony": true,
@@ -27,6 +27,10 @@
     {
       "nazwa": "nagraj-kpp",
       "opis": "Nagranie liczenia KPP w Salsie (zapytania kalkulatora) — do automatu KPP. Klient testowy, bez wniosku."
+    },
+    {
+      "nazwa": "vienna-katalog",
+      "opis": "Umowy dodatkowe Vie na Życie z Salsy (kody, nazwy, warianty, limity sum) — m.in. kod umowy nowotworowej NZ i nazwa wariantu PZ."
     }
   ],
   "ustawienia": {
@@ -42,6 +46,9 @@
     "simplea_min": 43,
     "leadenhall_url": "https://lis.leadenhall.com/iau_live/bts/broker/dashboard",
     "vienna_pz_wariant": "PZ_2",
+    "vienna_nowotwor": "tak",
+    "vienna_nz_kod": "",
+    "vienna_nz_wariant": "",
     "vienna_szpital": 0,
     "cel_zycie": 200000,
     "cel_pz": 100000,

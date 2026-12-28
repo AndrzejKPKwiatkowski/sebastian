@@ -292,6 +292,39 @@ def cmd_sprawdz(ctx, args):
         return 1
 
 
+def cmd_vienna_katalog(ctx, args):
+    """2.59: umowy dodatkowe Vie na Życie z rider-setup Salsy — kody, nazwy, warianty i limity sum (osoba testowa, nic nie liczy).
+    Opcjonalnie: data urodzenia RRRR-MM-DD."""
+    dob = (args or ["1990-01-01"])[0]
+    st = settings(ctx)
+    try:
+        with PB.Driver(ctx, urls(st), visible=True, log=print) as drv:
+            drv.open("vienna")
+            res = drv.call("vkatalog", dob) or {}
+        if res.get("err"):
+            print(f"❌ rider-setup: {res.get('info')}")
+            return 1
+        kat = res.get("katalog") or []
+        print(f"Umowy dodatkowe Vie na Życie (rider-setup, data urodzenia {dob}):")
+        for line in L.katalog_txt(kat):
+            print("  " + line)
+        print()
+        try:
+            print(f"Poważne zachorowanie {st.get('vienna_pz_wariant', 'PZ_2')} = {L.pz_variant_name(kat, st)} (BEZ nowotworu)")
+        except Exception as e:
+            print(f"⚠ {e}")
+        try:
+            nz = L.nz_resolve(kat, st)
+            print(f"Nowotwór → umowa {nz['kod']}, wariant {nz['wariant']}" + (f" ({nz['wariant_nazwa']})" if nz.get("wariant_nazwa") else "")
+                  + (f", limity: {nz['limity']}" if nz.get("limity") else ""))
+        except Exception as e:
+            print(f"⚠ {e}")
+        return 0
+    except Exception as e:
+        print(f"❌ {e}")
+        return 1
+
+
 def cmd_nagraj_kpp(ctx, args):
     """2.54: nagranie rozmowy kalkulatora Salsy z serwerem Vienny przy liczeniu Kapitalnej Przyszłości Pro (do automatu KPP).
     Tylko zapis zapytań i odpowiedzi kalkulatora — bez haseł i ciasteczek. Klient testowy, NIE składaj wniosku."""
@@ -351,4 +384,4 @@ def cmd_l4(ctx, args):
         return 1
 
 
-COMMANDS = {"status": cmd_status, "licz": cmd_licz, "sprawdz": cmd_sprawdz, "nagraj-kpp": cmd_nagraj_kpp, "l4": cmd_l4}
+COMMANDS = {"status": cmd_status, "licz": cmd_licz, "sprawdz": cmd_sprawdz, "nagraj-kpp": cmd_nagraj_kpp, "vienna-katalog": cmd_vienna_katalog, "l4": cmd_l4}

@@ -15,7 +15,7 @@ NB = "\xa0"
 ZALETY = {
     "warta": ["Uszczerbki wypłacane od 1% sumy ubezpieczenia", "Poważne zachorowania wypłacane 3 razy", "Katalog otwarty poważnych zachorowań",
               "Ubezpieczenie wysokiej jakości"],
-    "vienna": ["Tanie ubezpieczenie poważnych zachorowań", "Uszczerbki wypłacane od 1% sumy ubezpieczenia"],
+    "vienna": ["Tanie ubezpieczenie poważnych zachorowań (nowotwór — osobna umowa NZ)", "Uszczerbki wypłacane od 1% sumy ubezpieczenia"],
     "simplea": ["Prosty wniosek, ochrona od razu", "Dokładka sum bez zmiany głównej polisy"],
     "leadenhall": ["Wysoka suma na życie za niską składkę", "Składka stała przez cały okres"],
 }

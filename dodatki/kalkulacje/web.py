@@ -14,7 +14,7 @@ _ENV.filters["zl"] = R.money
 STATUS = {"czeka": "w kolejce", "liczy": "liczę w portalach", "gotowa": "gotowa", "czesciowo": "gotowa (bez części portali)", "blad": "błąd"}
 POLA = ["doradca", "okno_przegladarki", "warta_url", "warta_api", "vienna_url", "simplea_url", "simplea_szablon", "leadenhall_url",
         "cel_zycie", "cel_pz", "cel_tu", "poziomy_zycie", "poziomy_pz", "poziomy_tu", "poziomy_lh", "lh_maks_proc", "simplea_zycie", "simplea_pz",
-        "simplea_tu", "vienna_szpital", "vienna_tu_mnoznik", "lh_zawod_zycie", "rozszerzony_proc", "budzetowy_proc"]
+        "simplea_tu", "vienna_szpital", "vienna_tu_mnoznik", "vienna_nowotwor", "vienna_pz_wariant", "vienna_nz_kod", "vienna_nz_wariant", "lh_zawod_zycie", "rozszerzony_proc", "budzetowy_proc"]
 
 
 def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"), owner=None, admin=True):
@@ -130,7 +130,7 @@ def register(app, ctx, prefix="/kalkulacje", back=("/", "← Panel Sebastiana"),
             bad = []
             for k in POLA:
                 v = request.form.get(k, "")
-                if k == "okno_przegladarki":
+                if k in ("okno_przegladarki", "vienna_nowotwor"):
                     v = "tak" if v else "nie"
                 if isinstance(ctx.manifest["ustawienia"].get(k), (int, float)) and not isinstance(ctx.manifest["ustawienia"].get(k), bool):
                     v = str(int(R.kwota(v))) if R.kwota(v) else str(ctx.manifest["ustawienia"][k])

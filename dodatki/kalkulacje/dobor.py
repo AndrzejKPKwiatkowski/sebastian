@@ -1,6 +1,6 @@
 """Dobór 3 wariantów propozycji (Sebastian 2.42).
 
-Klocki: Warta Ochrona i Vienna Vie na Życie (życie + poważne zachorowanie + uszczerbek NW), Simplea (dokładka wg szablonu)
+Klocki: Warta Ochrona i Vienna Vie na Życie (życie + poważne zachorowanie + uszczerbek NW; w Viennie nowotwór to osobna umowa NZ, doliczana do składki), Simplea (dokładka wg szablonu)
 i Leadenhall SquareLife (dokładka na życie). Dla każdej osoby Sebastian sam wybiera układ, który wychodzi lepiej:
 Warta albo Vienna (z jednym z policzonych poziomów sum) + ewentualnie Simplea + ewentualnie Leadenhall.
 
@@ -103,7 +103,11 @@ def pick(front, cap):
 
 
 def describe(pid, o):
-    if pid in ("warta", "vienna"):
+    if pid == "vienna":                                   # 2.59: PZ w Viennie bez nowotworu — nowotwór (NZ) osobno
+        war = f" ({o['pz_wariant_nazwa']})" if o.get("pz_wariant_nazwa") else ""
+        nz = f", nowotwór {R.money(o['nz'])}" if o.get("nz") else ", bez nowotworu"
+        return f"życie {R.money(o['zycie'])}, choroby{war} {R.money(o['pz'])}{nz}, uszczerbek {R.money(o.get('tu', 0))}, {o.get('lata', '')} lat"
+    if pid == "warta":
         return f"życie {R.money(o['zycie'])}, choroby {R.money(o['pz'])}, uszczerbek {R.money(o.get('tu', 0))}, {o.get('lata', '')} lat"
     if pid == "leadenhall":
         return f"życie {R.money(o['zycie'])} na {o.get('lata', '')} lat (SquareLife" + (", ponad analizę — minimum Leadenhalla)" if o.get("ponad_analize") else ")")

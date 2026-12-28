@@ -47,6 +47,14 @@ class FakeCtx:
         self.sent.append(text)
 
 
+VIENNA_KATALOG = [                                                               # 2.59: zmyślony katalog umów z rider-setup
+    {"kod": "PZ", "nazwa": "Poważne zachorowanie", "limity": {"minSumAssured": 10000, "maxSumAssured": 500000},
+     "warianty": [{"kod": "PZ_1", "nazwa": "Wariant A"}, {"kod": "PZ_2", "nazwa": "Wariant B"}, {"kod": "PZ_3", "nazwa": "Wariant C"}]},
+    {"kod": "NZ", "nazwa": "Zdiagnozowanie nowotworu", "limity": {"maxSumAssured": 300000}, "warianty": [{"kod": "NZ_1", "nazwa": ""}]},
+    {"kod": "TUNW", "nazwa": "Trwały uszczerbek NW", "warianty": [{"kod": "TUNW_1"}]},
+    {"kod": "SZP", "nazwa": "Pobyt w szpitalu", "warianty": [{"kod": "SZP_1"}]},
+]
+
 class FakeDriver:
     """Udaje portale: składka rośnie z sumą życia i PZ; Warta wymaga przeładowania po zmianie osoby."""
 
@@ -90,13 +98,19 @@ class FakeDriver:
                     "wiersze": [{"nazwa": "Śmierć ubezpieczonego", "wl": True, "wartosc": str(c["life"]), "cena": "1,00 zł"}]}
         if fn == "wpdf":
             return as_res(pdf(2, "Warta"))
+        if fn == "vkatalog":                                                     # 2.59: rider-setup (zmyślone nazwy)
+            return {"katalog": VIENNA_KATALOG}
         if fn == "vcalc":
             p = a[0]
             pz = next(r["sum"] for r in p["riders"] if r["code"] == "PZ")
             tu = next((r["sum"] for r in p["riders"] if r["code"] == "TUNW"), 0)
             szp = next((r["sum"] for r in p["riders"] if r["code"] == "SZP"), 0)
+            nz = next((r["sum"] for r in p["riders"] if r["code"] == "NZ"), 0)
             tot = round(p["life"] / 1000 * 0.35 + pz / 1000 * 0.6 + tu / 1000 * 0.35 + szp * 0.2 + age(p["dob"]) * 0.4, 2)
-            return {"docId": "doc-1" if a[1] else None, "podstawowa": tot - 20, "dodatki": [], "razem": tot}
+            nzp = round(nz / 1000 * 0.15, 2)
+            dod = [{"kod": r["code"], "wariant": r.get("v") or "", "suma": r["sum"], "skladka": nzp if r["code"] == "NZ" else 1.0}
+                   for r in p["riders"] if r["sum"]]
+            return {"docId": "doc-1" if a[1] else None, "podstawowa": tot - 20, "dodatki": dod, "razem": round(tot + nzp, 2)}
         if fn == "vpdf":
             return as_res(pdf(2, "Vienna"))
         if fn == "scalc":
@@ -1292,3 +1306,147 @@ class DymkiPasy(unittest.TestCase):
             c.save()
             import pymupdf as fitz
             self.assertEqual(len(fitz.open(str(out))), 1)
+
+
+# ───────────── 2.59: Vie na Życie — nowotwór (NZ) osobną umową, wyraźne błędy, nazwa wariantu PZ ─────────────
+def salsa_setup():
+    def rw(code, names, variants, lim=None):
+        return {"riderWithVariants": {"productCode": code, "productName": names, **(lim or {}),
+                                      "variants": [{"rider": {"productCode": code, "variantCode": v, "variantName": n}} for v, n in variants]}}
+    return {"participantsConfigMap": {"1": [
+        rw("PZ", "Poważne zachorowanie", [("PZ_1", "Wariant A"), ("PZ_2", "Wariant B")], {"maxSumAssured": 500000}),
+        rw("NZ", "Zdiagnozowanie nowotworu", [("NZ_1", "Nowotwór")], {"minSumAssured": 10000, "maxSumAssured": 300000}),
+        rw("TUNW", "Trwały uszczerbek", [("TUNW_1", "")])]}}
+
+
+class ViennaNZScript(unittest.TestCase):
+    """Skrypt Salsy w prawdziwej przeglądarce na atrapie API: NZ liczony osobno, brak umowy / zły wariant / odrzucona umowa = błąd."""
+
+    def run_page(self, fn, *args, drop=None):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("brak Playwright")
+        sent = []
+
+        def route(r):
+            u = r.request.url
+            if u.endswith("calculator/rider-setup"):
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps(salsa_setup()))
+            if u.endswith("VNZ/calculator/calculate"):
+                b = json.loads(r.request.post_data)
+                sent.append(b)
+                c = b["insuredContractForVnzDto"]
+                c["vnzDetailsDto"]["premiumAmount"] = 37.5
+                if b["calculatedPart"] == "RIDER":
+                    c["vnzRiders"] = [dict(x, premium={"PZ": 9.2, "NZ": 6.4, "TUNW": 15.1}[x["productCode"]])
+                                      for x in c["vnzRiders"] if x["productCode"] != drop]
+                return r.fulfill(status=200, content_type="application/json", body=json.dumps(b))
+            r.fulfill(status=200, content_type="text/html", body="<html><body>Salsa</body></html>")
+        try:
+            pw = sync_playwright().start()
+            try:
+                br = pw.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                br = pw.chromium.launch(headless=True)
+        except Exception as e:
+            self.skipTest(f"brak przeglądarki ({type(e).__name__})")
+        try:
+            page = br.new_page()
+            page.route("https://salsa.viennalife.pl/**", route)
+            page.goto("https://salsa.viennalife.pl/salsa/calculation")
+            page.add_script_tag(content=PB.script("vienna"))
+            return page.evaluate(f"async (a) => await window.{fn}(...a)", list(args)), sent
+        finally:
+            br.close()
+            pw.stop()
+
+    @staticmethod
+    def params(riders):
+        return {"dob": "1990-01-01", "prof": "P1", "fn": "Jan", "ln": "Testowy", "life": 250000, "years": 25, "riders": riders}
+
+    def test_nz_separate_rider_with_premium(self):
+        res, sent = self.run_page("vcalc", self.params([{"code": "PZ", "v": "PZ_2", "sum": 200000}, {"code": "NZ", "v": "NZ_1", "sum": 200000},
+                                                         {"code": "TUNW", "sum": 150000}]), None)
+        rid = sent[-1]["insuredContractForVnzDto"]["vnzRiders"]
+        self.assertEqual([(r["productCode"], r["variantCode"], r["sumAssured"]) for r in rid],
+                         [("PZ", "PZ_2", 200000), ("NZ", "NZ_1", 200000), ("TUNW", "TUNW_1", 150000)])
+        self.assertEqual(res["razem"], round(37.5 + 9.2 + 6.4 + 15.1, 2))
+        nz = next(d for d in res["dodatki"] if d["kod"] == "NZ")
+        self.assertEqual((nz["wariant"], nz["suma"], nz["skladka"]), ("NZ_1", 200000, 6.4))
+        self.assertEqual([k["kod"] for k in res["katalog"]], ["PZ", "NZ", "TUNW"])
+        self.assertEqual(res["katalog"][1]["limity"], {"minSumAssured": 10000, "maxSumAssured": 300000})
+        self.assertIn("Wariant B", [w["nazwa"] for w in res["katalog"][0]["warianty"]])
+
+    def test_missing_rider_is_error_not_silent(self):
+        res, _ = self.run_page("vcalc", self.params([{"code": "PZ", "v": "PZ_2", "sum": 100000}, {"code": "XNZ", "v": "X", "sum": 100000}]), None)
+        self.assertEqual(res["err"], "brak-umowy")
+        self.assertIn("PZ, NZ, TUNW", res["info"])
+
+    def test_unknown_variant_is_error_not_first(self):
+        res, _ = self.run_page("vcalc", self.params([{"code": "PZ", "v": "PZ_9", "sum": 100000}]), None)
+        self.assertEqual(res["err"], "wariant")
+        self.assertIn("PZ_1, PZ_2", res["info"])
+
+    def test_rejected_nz_gives_no_premium(self):
+        res, _ = self.run_page("vcalc", self.params([{"code": "PZ", "v": "PZ_2", "sum": 100000}, {"code": "NZ", "v": "NZ_1", "sum": 100000}]),
+                               None, drop="NZ")
+        self.assertEqual(res["err"], "odrzucona")
+        self.assertNotIn("razem", res)
+
+    def test_catalog(self):
+        res, _ = self.run_page("vkatalog", "1990-01-01")
+        self.assertEqual(res["katalog"][1]["kod"], "NZ")
+        self.assertIn("Zdiagnozowanie nowotworu", res["katalog"][1]["nazwa"])
+
+
+class ViennaNZLogic(unittest.TestCase):
+    def setUp(self):
+        self.st = json.loads((Path(__file__).resolve().parent / "dodatki" / "kalkulacje" / "dodatek.json").read_text(encoding="utf-8"))["ustawienia"]
+
+    def test_resolve_from_catalog_only(self):
+        nz = L.nz_resolve(VIENNA_KATALOG, self.st)
+        self.assertEqual((nz["kod"], nz["wariant"]), ("NZ", "NZ_1"))
+        self.assertEqual(L.pz_variant_name(VIENNA_KATALOG, self.st), "Wariant B")
+        with self.assertRaises(PB.PortalError) as e:
+            L.nz_resolve([k for k in VIENNA_KATALOG if k["kod"] != "NZ"], self.st)
+        self.assertIn("nie znalazłem umowy", str(e.exception))
+        with self.assertRaises(PB.PortalError):
+            L.nz_resolve(VIENNA_KATALOG, dict(self.st, vienna_nz_kod="NZX"))
+        two = [dict(VIENNA_KATALOG[1], warianty=[{"kod": "NZ_1"}, {"kod": "NZ_2"}])]
+        with self.assertRaises(PB.PortalError) as e:
+            L.nz_resolve(two, self.st)
+        self.assertIn("NZ_1; NZ_2", str(e.exception))
+        self.assertEqual(L.nz_resolve(two, dict(self.st, vienna_nz_wariant="NZ_2"))["wariant"], "NZ_2")
+        with self.assertRaises(PB.PortalError):
+            L.pz_variant_name(VIENNA_KATALOG, dict(self.st, vienna_pz_wariant="PZ_7"))
+
+    def run_vienna(self, st):
+        drv, log = FakeDriver(), []
+        p = R.osoba({"imie": "Jan", "nazwisko": "Testowy", "dob": "1990-01-01", "zawod": "biurowy", "klasa": "1", "lata": "25",
+                     "cel_zycie": "250000", "cel_pz": "200000", "cel_tu": "150000"})
+        p["zawod"] = "P1"
+        out = L.vienna(drv, st, [p], log.append, only={0: [(250000, 200000, 200000), (250000, 200000, 150000)]})
+        return out["0"], drv, log
+
+    def test_nz_in_options_price_and_log(self):
+        o, drv, log = self.run_vienna(self.st)
+        a = o["opcje"][0]
+        self.assertEqual((a["nz"], a["skladka_nz"], a["pz_wariant_nazwa"]), (200000, 30.0, "Wariant B"))
+        self.assertAlmostEqual(a["skladka"], a["skladka_bez_nz"] + a["skladka_nz"], places=2)
+        vc = [c[1][0] for c in drv.calls if c[0] == "vcalc"]
+        self.assertTrue(all({"code": "NZ", "v": "NZ_1", "sum": 200000} in v["riders"] for v in vc))
+        self.assertTrue(any("NZ" in line and "Zdiagnozowanie nowotworu" in line for line in log))
+        self.assertIn("nowotwór 200 000", D.describe("vienna", a).replace("\xa0", " "))
+        self.assertIn("(Wariant B)", D.describe("vienna", a))
+
+    def test_switch_off(self):
+        o, drv, log = self.run_vienna(dict(self.st, vienna_nowotwor="nie"))
+        self.assertEqual(o["opcje"][0]["nz"], 0)
+        self.assertIn("bez umowy nowotworowej", o["info"])
+        self.assertFalse(any(r["code"] == "NZ" for c in drv.calls if c[0] == "vcalc" for r in c[1][0]["riders"]))
+        self.assertIn("bez nowotworu", D.describe("vienna", o["opcje"][0]))
+        self.assertIn("nowotwór WYŁĄCZONY", " ".join(log))
+
+    def test_warta_untouched(self):
+        self.assertNotIn("nowotw", D.describe("warta", {"zycie": 1, "pz": 1, "tu": 1, "lata": 10}))

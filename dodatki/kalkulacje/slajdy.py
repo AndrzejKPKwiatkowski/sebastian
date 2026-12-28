@@ -232,7 +232,10 @@ def build(path, dane, propozycje, wyniki, wycinki, doradca="", dzis=None):
     def opis_opcji(portal, o):
         out = []
         if portal in ("warta", "vienna") and o:
-            out += [f"● Choroby (poważne zachorowanie): {R.money(o['pz'])}"]
+            out += [f"● Choroby (poważne zachorowanie{', ' + o['pz_wariant_nazwa'] if portal == 'vienna' and o.get('pz_wariant_nazwa') else ''}): {R.money(o['pz'])}"]
+            if portal == "vienna":                              # 2.59: nowotwór to osobna umowa NZ — nie część PZ
+                out.append(f"● Nowotwór (osobna umowa): {R.money(o['nz'])}" + (f" — {R.money(o['skladka_nz'])}/mies." if o.get("skladka_nz") else "")
+                           if o.get("nz") else "● Nowotwór: nie obejmuje")
             if o.get("tu"):
                 out.append(f"● Uszczerbek NW: {R.money(o['tu'])}")
             out.append(f"● Życie: {R.money(o['zycie'])}")

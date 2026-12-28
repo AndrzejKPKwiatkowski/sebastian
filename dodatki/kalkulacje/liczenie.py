@@ -249,14 +249,79 @@ def warta(drv, st, people, log, only=None):
     return out
 
 
-def _vienna_p(p, st, life, pz, tu):
+def nz_on(st):
+    """2.59: umowa „Zdiagnozowanie nowotworu” (NZ) w Vie na Życie — domyślnie włączona (Ustawienia Kalkulacji)."""
+    return str(st.get("vienna_nowotwor", "tak")).strip().lower() not in ("nie", "0", "false", "off", "")
+
+
+def _vienna_p(p, st, life, pz, tu, nz=None):
+    """2.59: PZ (poważne zachorowanie) w Vie na Życie NIE obejmuje nowotworu — to osobna umowa NZ (OWU ALL-OWDU-0625).
+    nz = {"kod", "wariant"} potwierdzone w rider-setup; suma NZ = suma PZ."""
     riders = [{"code": "PZ", "v": st.get("vienna_pz_wariant", "PZ_2"), "sum": pz}]
+    if nz and pz:
+        riders.append({"code": nz["kod"], "v": nz.get("wariant") or "", "sum": pz})
     if tu:
         riders.append({"code": "TUNW", "sum": tu})
     if R.szpital(p, st):
         riders.append({"code": "SZP", "sum": R.szpital(p, st)})
     return {"dob": p["dob"], "prof": p["zawod"], "fn": p["imie"], "ln": p.get("nazwisko") or "-", "life": life, "years": p["lata_ochrony"],
             "riders": riders}
+
+
+def katalog_txt(kat):
+    """Katalog umów z rider-setup do dziennika: kod — nazwa · warianty (kod — nazwa) · limity sum."""
+    out = []
+    for k in kat or []:
+        lim = ", ".join(f"{a}={b:g}" for a, b in (k.get("limity") or {}).items())
+        war = "; ".join(f"{w['kod']}" + (f" — {w['nazwa']}" if w.get("nazwa") else "")
+                        + (" [" + ", ".join(f"{a}={b:g}" for a, b in (w.get("limity") or {}).items()) + "]" if w.get("limity") else "")
+                        for w in k.get("warianty") or [])
+        out.append(f"{k.get('kod')}" + (f" — {k['nazwa']}" if k.get("nazwa") else "") + (f" · warianty: {war}" if war else "")
+                   + (f" · limity: {lim}" if lim else ""))
+    return out
+
+
+def nz_resolve(kat, st):
+    """Kod i wariant umowy „Zdiagnozowanie nowotworu” WYŁĄCZNIE z katalogu rider-setup (bez zgadywania).
+    Ustawienie vienna_nz_kod / vienna_nz_wariant wymusza konkretny kod; puste = umowa o kodzie NZ albo z „nowotw” w nazwie —
+    dokładnie jedna, inaczej błąd z listą dostępnych umów."""
+    kod = str(st.get("vienna_nz_kod") or "").strip()
+    if kod:
+        c = [k for k in kat or [] if k.get("kod") == kod]
+    else:
+        c = [k for k in kat or [] if str(k.get("kod") or "").upper() == "NZ"] or \
+            [k for k in kat or [] if re.search(r"nowotw|onkolog|cancer", str(k.get("nazwa") or ""), re.I)]
+    if len(c) != 1:
+        raise PB.PortalError("Vienna: " + ("nie znalazłem umowy „Zdiagnozowanie nowotworu” (NZ)" if not c else "kilka pasujących umów nowotworowych")
+                             + " w rider-setup. Dostępne umowy: " + " | ".join(katalog_txt(kat))
+                             + ". Ustaw kod w Kalkulacje → Ustawienia (Vie na Życie — kod umowy nowotworowej) albo wyłącz nowotwór.")
+    k = c[0]
+    vs = k.get("warianty") or []
+    want = str(st.get("vienna_nz_wariant") or "").strip()
+    if want:
+        v = [w for w in vs if w.get("kod") == want]
+    else:
+        v = vs if len(vs) == 1 else []
+    if len(v) != 1:
+        raise PB.PortalError(f"Vienna: umowa {k.get('kod')} ma {'wiele wariantów' if vs else 'brak wariantów'}"
+                             + (f" i nie ma wariantu {want}" if want else "") + " — dostępne: "
+                             + "; ".join(f"{w.get('kod')} {w.get('nazwa') or ''}".strip() for w in vs)
+                             + ". Wpisz właściwy w Kalkulacje → Ustawienia (wariant umowy nowotworowej).")
+    return {"kod": k["kod"], "wariant": v[0]["kod"], "nazwa": k.get("nazwa") or "Zdiagnozowanie nowotworu",
+            "wariant_nazwa": v[0].get("nazwa") or "", "limity": {**(k.get("limity") or {}), **(v[0].get("limity") or {})}}
+
+
+def pz_variant_name(kat, st):
+    """Nazwa wariantu PZ (np. Cardio / Vital / TotalMed) z rider-setup — do wyników; błąd, gdy wariantu nie ma."""
+    want = st.get("vienna_pz_wariant", "PZ_2")
+    k = next((k for k in kat or [] if k.get("kod") == "PZ"), None)
+    if not k:
+        raise PB.PortalError("Vienna: w rider-setup nie ma umowy PZ (poważne zachorowanie). Dostępne: " + " | ".join(katalog_txt(kat)))
+    w = next((w for w in k.get("warianty") or [] if w.get("kod") == want), None)
+    if not w:
+        raise PB.PortalError(f"Vienna: umowa PZ nie ma wariantu {want}. Dostępne: "
+                             + "; ".join(f"{x.get('kod')} {x.get('nazwa') or ''}".strip() for x in k.get("warianty") or []))
+    return w.get("nazwa") or want
 
 
 def vienna_limit(grid, st):
@@ -282,18 +347,36 @@ def vienna(drv, st, people, log, only=None):
     for i, p in enumerate(people):
         if only is not None and i not in only:
             continue
+        kat = drv.call("vkatalog", p["dob"]) or {}
+        if kat.get("err"):
+            raise PB.PortalError(f"Vienna (rider-setup): {str(kat.get('info'))[:200]}")
+        kat = kat.get("katalog") or []
+        log(f"vienna: {R.nazwa(p)} — umowy dodatkowe w rider-setup:")
+        for line in katalog_txt(kat):
+            log(f"vienna:   {line}")
+        pz_name = pz_variant_name(kat, st)
+        nz = nz_resolve(kat, st) if nz_on(st) else None
+        log(f"vienna: poważne zachorowanie = {st.get('vienna_pz_wariant', 'PZ_2')} ({pz_name}) — BEZ nowotworu; "
+            + (f"nowotwór = osobna umowa {nz['kod']}/{nz['wariant']} ({nz['nazwa']}), suma jak PZ" if nz
+               else "nowotwór WYŁĄCZONY w Ustawieniach — składka nie obejmuje nowotworu"))
         opts, pdfs = [], {}
         grid = vienna_limit(only[i] if only is not None else grid_for(p, st), st)
         for life, pz, tu in grid:
-            res = drv.call("vcalc", _vienna_p(p, st, life, pz, tu), (R.slug(R.nazwa(p)) if only is not None else None))
+            res = drv.call("vcalc", _vienna_p(p, st, life, pz, tu, nz), (R.slug(R.nazwa(p)) if only is not None else None))
             if not isinstance(res, dict) or res.get("err"):
-                raise PB.PortalError(f"Vienna ({(res or {}).get('err')}): {str((res or {}).get('info', res))[:200]}")
-            opts.append({"zycie": life, "pz": pz, "tu": tu, "lata": p["lata_ochrony"], "skladka": float(res["razem"]),
-                         "szpital": R.szpital(p, st), "dodatki": res.get("dodatki", [])})
-            log(f"vienna: {R.nazwa(p)} życie {life} choroby {pz} uszczerbek {tu} → {R.money(res['razem'])}")
+                raise PB.PortalError(f"Vienna ({(res or {}).get('err')}): {str((res or {}).get('info', res))[:300]}")
+            dod = res.get("dodatki", [])
+            nzp = sum(float(d.get("skladka") or 0) for d in dod if nz and d.get("kod") == nz["kod"])
+            opts.append({"zycie": life, "pz": pz, "tu": tu, "nz": pz if nz and pz else 0, "lata": p["lata_ochrony"], "skladka": float(res["razem"]),
+                         "skladka_bez_nz": round(float(res["razem"]) - nzp, 2), "skladka_nz": round(nzp, 2),
+                         "podstawowa": float(res.get("podstawowa") or 0), "pz_wariant": st.get("vienna_pz_wariant", "PZ_2"),
+                         "pz_wariant_nazwa": pz_name, "szpital": R.szpital(p, st), "dodatki": dod})
+            log(f"vienna: {R.nazwa(p)} życie {life} choroby {pz}" + (f" nowotwór {pz}" if nz and pz else "") + f" uszczerbek {tu} → "
+                + f"{R.money(res['razem'])} (życie {R.money(res.get('podstawowa') or 0)}; "
+                + "; ".join(f"{d.get('kod')}{'/' + d['wariant'] if d.get('wariant') else ''} {R.money(d.get('skladka') or 0)}" for d in dod) + ")")
             if only is not None:
                 pdfs[f"{life}_{pz}_{tu}"] = PB.pdf_bytes(drv.call("vpdf", res.get("docId")))
-        out[str(i)] = {"opcje": opts, "pdfy": pdfs}
+        out[str(i)] = {"opcje": opts, "pdfy": pdfs, "info": "" if nz else "bez umowy nowotworowej (wyłączona w Ustawieniach)"}
     return out
 
 
