@@ -15,6 +15,10 @@ Wynik: 8 testów automatycznych zaliczonych.
 
 Dodatkowo: kompilacja składni Python, kontrola składni skryptów Bash, uruchomienie lokalnego serwera panelu, przegląd renderów wszystkich 30 stron PDF.
 
+## 2.59.1 — Najwyższe warianty w Viennie
+
+`ViennaNZLogic`: domyślnie TotalMed (po nazwie), brak TotalMed = błąd z listą wariantów, kod z Ustawień ma pierwszeństwo; nowotwór domyślnie w najwyższym wariancie, zły kod = błąd.
+
 ## 2.59.0 — Vie na Życie: nowotwór (NZ)
 
 `test_kalkulacje.ViennaNZScript` (skrypt Salsy w przeglądarce na atrapie API, zmyślone dane): NZ wysyłany jako osobna umowa z sumą PZ, składka każdej umowy w wyniku, katalog z rider-setup (kody, nazwy, limity); brak umowy, nieznany wariant i umowa pominięta w odpowiedzi Vienny = błąd bez składki. `ViennaNZLogic`: kod i wariant NZ tylko z katalogu (brak / kilka wariantów = błąd z listą), nazwa wariantu PZ, NZ w opcjach i opisie wariantu, przełącznik „bez nowotworu”, Warta bez zmian.

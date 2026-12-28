@@ -49,7 +49,7 @@ class FakeCtx:
 
 VIENNA_KATALOG = [                                                               # 2.59: zmyślony katalog umów z rider-setup
     {"kod": "PZ", "nazwa": "Poważne zachorowanie", "limity": {"minSumAssured": 10000, "maxSumAssured": 500000},
-     "warianty": [{"kod": "PZ_1", "nazwa": "Wariant A"}, {"kod": "PZ_2", "nazwa": "Wariant B"}, {"kod": "PZ_3", "nazwa": "Wariant C"}]},
+     "warianty": [{"kod": "PZ_1", "nazwa": "Wariant A"}, {"kod": "PZ_2", "nazwa": "Wariant B"}, {"kod": "PZ_3", "nazwa": "TotalMed"}]},
     {"kod": "NZ", "nazwa": "Zdiagnozowanie nowotworu", "limity": {"maxSumAssured": 300000}, "warianty": [{"kod": "NZ_1", "nazwa": ""}]},
     {"kod": "TUNW", "nazwa": "Trwały uszczerbek NW", "warianty": [{"kod": "TUNW_1"}]},
     {"kod": "SZP", "nazwa": "Pobyt w szpitalu", "warianty": [{"kod": "SZP_1"}]},
@@ -1407,17 +1407,24 @@ class ViennaNZLogic(unittest.TestCase):
     def test_resolve_from_catalog_only(self):
         nz = L.nz_resolve(VIENNA_KATALOG, self.st)
         self.assertEqual((nz["kod"], nz["wariant"]), ("NZ", "NZ_1"))
-        self.assertEqual(L.pz_variant_name(VIENNA_KATALOG, self.st), "Wariant B")
+        pz = L.pz_resolve(VIENNA_KATALOG, self.st)                       # domyślnie TotalMed
+        self.assertEqual((pz["kod"], pz["nazwa"]), ("PZ_3", "TotalMed"))
+        bez = [dict(VIENNA_KATALOG[0], warianty=[{"kod": "PZ_1", "nazwa": "Cardio"}, {"kod": "PZ_2", "nazwa": "Vital"}])]
+        with self.assertRaises(PB.PortalError) as e:                     # bez TotalMed — błąd, nie słabszy wariant po cichu
+            L.pz_resolve(bez, self.st)
+        self.assertIn("PZ_2 Vital", str(e.exception))
+        self.assertEqual(L.pz_variant_name(VIENNA_KATALOG, dict(self.st, vienna_pz_wariant="PZ_2")), "Wariant B")
         with self.assertRaises(PB.PortalError) as e:
             L.nz_resolve([k for k in VIENNA_KATALOG if k["kod"] != "NZ"], self.st)
         self.assertIn("nie znalazłem umowy", str(e.exception))
         with self.assertRaises(PB.PortalError):
             L.nz_resolve(VIENNA_KATALOG, dict(self.st, vienna_nz_kod="NZX"))
         two = [dict(VIENNA_KATALOG[1], warianty=[{"kod": "NZ_1"}, {"kod": "NZ_2"}])]
+        self.assertEqual(L.nz_resolve(two, self.st)["wariant"], "NZ_2")                    # 2.59.1: domyślnie najwyższy
+        self.assertEqual(L.nz_resolve(two, dict(self.st, vienna_nz_wariant="NZ_1"))["wariant"], "NZ_1")
         with self.assertRaises(PB.PortalError) as e:
-            L.nz_resolve(two, self.st)
+            L.nz_resolve(two, dict(self.st, vienna_nz_wariant="NZ_7"))
         self.assertIn("NZ_1; NZ_2", str(e.exception))
-        self.assertEqual(L.nz_resolve(two, dict(self.st, vienna_nz_wariant="NZ_2"))["wariant"], "NZ_2")
         with self.assertRaises(PB.PortalError):
             L.pz_variant_name(VIENNA_KATALOG, dict(self.st, vienna_pz_wariant="PZ_7"))
 
@@ -1432,13 +1439,19 @@ class ViennaNZLogic(unittest.TestCase):
     def test_nz_in_options_price_and_log(self):
         o, drv, log = self.run_vienna(self.st)
         a = o["opcje"][0]
-        self.assertEqual((a["nz"], a["skladka_nz"], a["pz_wariant_nazwa"]), (200000, 30.0, "Wariant B"))
+        self.assertEqual((a["nz"], a["skladka_nz"], a["pz_wariant"], a["pz_wariant_nazwa"]), (200000, 30.0, "PZ_3", "TotalMed"))
         self.assertAlmostEqual(a["skladka"], a["skladka_bez_nz"] + a["skladka_nz"], places=2)
         vc = [c[1][0] for c in drv.calls if c[0] == "vcalc"]
         self.assertTrue(all({"code": "NZ", "v": "NZ_1", "sum": 200000} in v["riders"] for v in vc))
         self.assertTrue(any("NZ" in line and "Zdiagnozowanie nowotworu" in line for line in log))
         self.assertIn("nowotwór 200 000", D.describe("vienna", a).replace("\xa0", " "))
-        self.assertIn("(Wariant B)", D.describe("vienna", a))
+        self.assertIn("(TotalMed)", D.describe("vienna", a))
+        self.assertTrue(all({"code": "PZ", "v": "PZ_3", "sum": 200000} in v["riders"] for v in vc))
+
+    def test_totalmed_by_name(self):
+        kat = [{"kod": "PZ", "warianty": [{"kod": "PZ_1", "nazwa": "Cardio"}, {"kod": "PZ_2", "nazwa": "Total Med"}, {"kod": "PZ_3", "nazwa": "Vital"}]}]
+        v = L.pz_resolve(kat, self.st)
+        self.assertEqual((v["kod"], v["powod"]), ("PZ_2", "TotalMed — najwyższy wariant"))
 
     def test_switch_off(self):
         o, drv, log = self.run_vienna(dict(self.st, vienna_nowotwor="nie"))

@@ -310,12 +310,14 @@ def cmd_vienna_katalog(ctx, args):
             print("  " + line)
         print()
         try:
-            print(f"Poważne zachorowanie {st.get('vienna_pz_wariant', 'PZ_2')} = {L.pz_variant_name(kat, st)} (BEZ nowotworu)")
+            v = L.pz_resolve(kat, st)
+            print(f"Poważne zachorowanie → {v['kod']} = {v['nazwa']} ({v['powod']}) — BEZ nowotworu")
         except Exception as e:
             print(f"⚠ {e}")
         try:
             nz = L.nz_resolve(kat, st)
             print(f"Nowotwór → umowa {nz['kod']}, wariant {nz['wariant']}" + (f" ({nz['wariant_nazwa']})" if nz.get("wariant_nazwa") else "")
+                  + f" — {nz['powod']}"
                   + (f", limity: {nz['limity']}" if nz.get("limity") else ""))
         except Exception as e:
             print(f"⚠ {e}")
